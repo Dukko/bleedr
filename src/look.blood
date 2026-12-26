@@ -1,0 +1,47 @@
+namespace app
+
+@derive(Copy, Eq)
+pub struct Look {
+    pub paper: native.Color
+    pub surface: native.Color
+    pub surface_alt: native.Color
+    pub ink: native.Color
+    pub muted: native.Color
+    pub line: native.Color
+    pub read: native.Color
+    pub save: native.Color
+    pub reader: native.Color
+    pub amber: native.Color
+    pub dark: bool
+}
+
+pub fn Look.of(dark: bool) -> Look {
+    if dark {
+        return Look {
+            paper: native.rgb(0x0E0F12)
+            surface: native.rgb(0x181A20)
+            surface_alt: native.rgb(0x22252D)
+            ink: native.rgb(0xF4F4F5)
+            muted: native.rgb(0x9CA3AF)
+            line: native.rgb(0x2A2D36)
+            read: native.rgb(0xF87171)
+            save: native.rgb(0x34D399)
+            reader: native.rgb(0x818CF8)
+            amber: native.rgb(0xFBBF24)
+            dark: true
+        }
+    }
+    Look {
+        paper: native.rgb(0xF7F5F0)
+        surface: native.rgb(0xFFFFFF)
+        surface_alt: native.rgb(0xEFECE4)
+        ink: native.rgb(0x18181B)
+        muted: native.rgb(0x6B7280)
+        line: native.rgb(0xE5E2DA)
+        read: native.rgb(0xDC2626)
+        save: native.rgb(0x059669)
+        reader: native.rgb(0x4F46E5)
+        amber: native.rgb(0xD97706)
+        dark: false
+    }
+}

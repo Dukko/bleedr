@@ -1,0 +1,354 @@
+namespace app
+
+@derive(Copy, Eq, std.Json)
+pub enum SaveMode { DirectKarakeep, MinifluxIntegration }
+
+@derive(Copy, Eq, std.Json)
+pub enum SortOrder { Newest, Oldest }
+
+@derive(Copy, Eq, std.Json)
+pub enum ReaderFont { Serif, Sans }
+
+@derive(Copy, Eq, std.Json)
+pub enum TabPlace { Stack, Insights, Settings }
+
+@derive(Copy, Eq, std.Json)
+pub enum JobKind { MarkRead, MarkUnread, KarakeepDirect, MinifluxSave, ReportUsage }
+
+@derive(Copy, Eq, std.Json)
+pub enum UndoAction { Skip, Read, Saved }
+
+@derive(Copy, Eq)
+pub enum SwipeOutcome { None, Left, Right, Up }
+
+@derive(Eq, std.Json)
+pub struct Config {
+    pub miniflux_url: str = ""
+    pub miniflux_api_key: str = ""
+    pub save_mode: SaveMode = .DirectKarakeep
+    pub karakeep_url: str = ""
+    pub karakeep_api_key: str = ""
+    pub telemetry_url: str = ""
+    pub telemetry_token: str = ""
+    pub telemetry_enabled: bool = true
+    pub sort_order: SortOrder = .Newest
+    pub reader_font: ReaderFont = .Serif
+    pub reader_size: f32 = 18.0
+}
+
+@derive(Eq, std.Json)
+pub struct FeedInfo {
+    pub id: u64 = 0
+    pub title: str = ""
+    pub site_url: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct Entry {
+    pub id: u64 = 0
+    pub feed_id: u64 = 0
+    pub status: str = "unread"
+    pub title: str = ""
+    pub url: str = ""
+    pub author: str = ""
+    pub published_at: str = ""
+    pub content: str = ""
+    pub reading_time: u64 = 0
+    pub starred: bool = false
+    pub tags: Vec<str> = []
+    pub feed: FeedInfo = FeedInfo {}
+}
+
+@derive(std.Json)
+pub struct EntriesResponse {
+    pub total: u64 = 0
+    pub entries: Vec<Entry> = []
+}
+
+@derive(std.Json)
+pub struct FetchContentResponse {
+    pub content: str = ""
+    pub reading_time: u64 = 0
+}
+
+@derive(std.Json)
+pub struct MeResponse {
+    pub id: u64 = 0
+    pub username: str = ""
+}
+
+@derive(std.Json)
+pub struct UpdateEntriesReq {
+    pub entry_ids: Vec<u64> = []
+    pub status: str = "read"
+}
+
+@derive(Eq, std.Json)
+pub struct UsageEvent {
+    pub id: u64 = 0
+    pub timestamp_ms: i64 = 0
+    pub action: str = ""
+    pub signal: i64 = 0
+    pub entry_id: u64 = 0
+    pub title: str = ""
+    pub url: str = ""
+    pub domain: str = ""
+    pub feed_id: u64 = 0
+    pub feed_title: str = ""
+    pub author: str = ""
+    pub tags: Vec<str> = []
+    pub reading_time: u64 = 0
+    pub dwell_ms: i64 = 0
+    pub read_pct: u64 = 0
+    pub reported: bool = false
+}
+
+@derive(Eq)
+pub struct FeedStat {
+    pub feed_title: str
+    pub liked: u64 = 0
+    pub read: u64 = 0
+    pub skipped: u64 = 0
+    pub skimmed: u64 = 0
+    pub total_read_ms: i64 = 0
+    pub total_read_pct: u64 = 0
+    pub read_count: u64 = 0
+    pub score: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct SyncJob {
+    pub id: u64 = 0
+    pub kind: JobKind = .MarkRead
+    pub entry_id: u64 = 0
+    pub event_id: u64 = 0
+    pub url: str = ""
+    pub title: str = ""
+    pub payload: str = ""
+    pub failed: bool = false
+    pub error: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct UndoItem {
+    pub entry_id: u64 = 0
+    pub prev_index: u64 = 0
+    pub action: UndoAction = .Skip
+}
+
+@derive(Copy, Eq, std.Json)
+pub struct Deck {
+    pub top: u64 = 0
+    pub x: native.Hand = native.Hand {}
+    pub y: native.Hand = native.Hand {}
+    pub thrown_x: native.Hand = native.Hand {}
+    pub thrown_y: native.Hand = native.Hand {}
+    pub drag_x: f32 = 0.0
+    pub drag_y: f32 = 0.0
+    pub dragging: bool = false
+    pub has_thrown: bool = false
+    pub thrown_index: u64 = 0
+    pub throw_side: f32 = 1.0
+}
+
+@derive(std.Json)
+pub struct State {
+    pub booting: bool = true
+    pub config_loaded: bool = false
+    pub usage_loaded: bool = false
+    pub place: TabPlace = .Stack
+    pub config: Config = Config {}
+    pub demo_mode: bool = false
+    pub entries: Vec<Entry> = []
+    pub total_unread: u64 = 0
+    pub deck: Deck = Deck {}
+    pub session_skipped: u64 = 0
+    pub session_read: u64 = 0
+    pub session_saved: u64 = 0
+    pub undo_stack: Vec<UndoItem> = []
+    pub jobs: Vec<SyncJob> = []
+    pub next_job_id: u64 = 1
+    pub usage_log: Vec<UsageEvent> = []
+    pub next_event_id: u64 = 1
+    pub card_shown_at: i64 = 0
+    pub reader_open: bool = false
+    pub reader_entry: Entry = Entry {}
+    pub reader_accum_ms: i64 = 0
+    pub reader_resumed_at: i64 = 0
+    pub reader_est_ms: i64 = 12000
+    pub reader_now: i64 = 0
+    pub loading_entries: bool = false
+    pub fetch_seq: u64 = 0
+    pub load_error: str = ""
+    pub fetching_full_id: u64 = 0
+    pub full_error: str = ""
+    pub testing_miniflux: bool = false
+    pub testing_karakeep: bool = false
+    pub testing_telemetry: bool = false
+    pub test_seq: u64 = 0
+    pub test_status: str = ""
+    pub test_ok: bool = false
+    pub toast: str = ""
+    pub toast_seq: u64 = 0
+}
+
+@derive(Eq)
+pub enum Msg {
+    LoadedConfig(bool, str)
+    LoadedUsage(bool, str)
+    ShowTab(TabPlace)
+    OpenTopReader
+    CloseReader
+    ReaderTick
+    OpenUrl(str)
+    ShareUrl(str)
+    CardDrag(native.Drag)
+    SwipeLeft
+    SwipeRight
+    Undo
+    ReaderMarkRead
+    ReaderSave
+    Refresh
+    LoadDemo
+    ExitDemo
+    EntriesLoaded(bool, u32, str)
+    JobDone(u64, bool, u32, str)
+    RetryFailedJobs
+    ClearFailedJobs
+    FetchFullArticle
+    FullArticleLoaded(bool, u32, str)
+    FontSmaller
+    FontLarger
+    ToggleFont
+    SetMinifluxUrl(str)
+    SetMinifluxKey(str)
+    SetSaveMode(SaveMode)
+    SetKarakeepUrl(str)
+    SetKarakeepKey(str)
+    SetTelemetryUrl(str)
+    SetTelemetryToken(str)
+    ToggleTelemetry(bool)
+    SetSortOrder(SortOrder)
+    TestConnection
+    MinifluxTested(bool, u32, str)
+    KarakeepTested(bool, u32, str)
+    TelemetryTested(bool, u32, str)
+    SaveSettings
+    FlushUsage
+    ExportTasteMarkdown
+    ExportUsageJson
+    AskClearUsage
+    ClearUsageLog
+    KeepUsageLog
+    Leave
+    Return
+    HideToast
+}
+
+pub fn trim_slash(raw: str) -> str {
+    let trimmed = raw.trim()
+    let end = trimmed.len()
+    while end > 0 && trimmed.byte(end - 1) == '/' { end -= 1 }
+    let s: view str = trimmed[0..end]
+    s.to_owned()
+}
+
+pub fn domain_of(url: str) -> str {
+    let start: u64 = if url.starts_with("https://www.") { 12 } else if url.starts_with("https://") { 8 } else if url.starts_with("http://www.") { 11 } else if url.starts_with("http://") { 7 } else { 0 }
+    if start >= url.len() { return "" }
+    let end = start
+    while end < url.len() && url.byte(end) != '/' && url.byte(end) != '?' && url.byte(end) != '#' { end += 1 }
+    let s: view str = url[start..end]
+    s.to_owned()
+}
+
+pub fn Config.miniflux_ready(c: Config) -> bool {
+    !trim_slash(c.miniflux_url).is_empty() && !c.miniflux_api_key.trim().is_empty()
+}
+
+pub fn Config.karakeep_direct_ready(c: Config) -> bool {
+    !trim_slash(c.karakeep_url).is_empty() && !c.karakeep_api_key.trim().is_empty()
+}
+
+pub fn Config.telemetry_ready(c: Config) -> bool {
+    c.telemetry_enabled && !trim_slash(c.telemetry_url).is_empty()
+}
+
+pub fn karakeep_bookmark_json(url: str, title: str) -> str {
+    let u = native.quoted(url)
+    let t = native.quoted(title)
+    "{\"type\":\"link\",\"url\":$u,\"title\":$t}"
+}
+
+pub fn feed_label(entry: Entry) -> str {
+    let title = entry.feed.title.trim()
+    if !title.is_empty() { return title.clone() }
+    let dom = domain_of(entry.url)
+    if !dom.is_empty() { return dom }
+    "RSS Feed"
+}
+
+pub fn telemetry_health_url(raw: str) -> str {
+    let base = trim_slash(raw)
+    if base.ends_with("/events") {
+        let prefix: view str = base[0..(base.len() - 7)]
+        return "${prefix}/health"
+    }
+    base
+}
+
+pub fn is_mcp_endpoint(raw: str) -> bool {
+    trim_slash(raw).ends_with("/mcp")
+}
+
+pub fn mcp_record_event_json(job_id: u64, event_json: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$job_id,\"method\":\"tools/call\",\"params\":{\"name\":\"record_reading_event\",\"arguments\":{\"event\":$event_json}}}"
+}
+
+pub fn mcp_tools_list_json() -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}"
+}
+
+pub fn remaining_count(s: State) -> u64 {
+    if s.deck.top >= s.entries.len() { return 0 }
+    s.entries.len() - s.deck.top
+}
+
+pub fn failed_job_count(s: State) -> u64 {
+    let n: u64 = 0
+    for j in s.jobs {
+        if j.failed { n += 1 }
+    }
+    n
+}
+
+pub fn pending_job_count(s: State) -> u64 {
+    let n: u64 = 0
+    for j in s.jobs {
+        if !j.failed { n += 1 }
+    }
+    n
+}
+
+pub fn show_toast(mut s: State, text: str) {
+    s.toast = text.clone()
+    s.toast_seq += 1
+}
+
+pub fn enqueue_job(mut s: State, kind: JobKind, entry_id: u64, event_id: u64, url: str, title: str, payload: str) {
+    let id = s.next_job_id
+    s.next_job_id += 1
+    s.jobs.push(SyncJob { id, kind, entry_id, event_id, url: url.clone(), title: title.clone(), payload: payload.clone() })
+}
+
+pub fn active_read_ms(s: State, now: i64) -> i64 {
+    let extra: i64 = if s.reader_resumed_at > 0 && now > s.reader_resumed_at { now - s.reader_resumed_at } else { 0 }
+    s.reader_accum_ms + extra
+}
+
+pub fn calc_read_pct(read_ms: i64, est_ms: i64) -> u64 {
+    if read_ms <= 0 { return 0 }
+    let denom: i64 = if est_ms < 1000 { 1000 } else { est_ms }
+    let pct = (read_ms * 100) / denom
+    if pct <= 0 { 0 } else if pct >= 100 { 100 } else { pct.to_u64() }
+}

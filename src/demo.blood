@@ -1,0 +1,66 @@
+namespace app
+
+pub fn demo_entries() -> Vec<Entry> {
+    [
+        Entry {
+            id: 1001
+            feed_id: 10
+            title: "Why Native Gesture Physics Still Beat Web Wrappers"
+            url: "https://systems.example.org/native-gesture-physics"
+            author: "Elena Vance"
+            published_at: "2026-12-24T14:30:00Z"
+            reading_time: 5
+            tags: ["systems", "mobile", "performance"]
+            feed: FeedInfo { id: 10, title: "Systems Weekly", site_url: "https://systems.example.org" }
+            content: "<p>A finger moving across glass expects the screen to respond inside a single frame. When a gesture crosses through a garbage-collected script bridge, even a four-millisecond pause breaks the illusion of touching a physical card.</p><h2>Velocity is half the gesture</h2><p>Deciding whether a card should fly away isn&rsquo;t just about distance. Projecting the pointer&rsquo;s current speed forward by 140 milliseconds makes short, decisive flicks feel effortless while slow drifts settle safely back to center.</p><blockquote>Good interfaces inherit their physics from paper and spring steel, not from timers.</blockquote><pre>let reach_x = drag.x + drag.speed_x * 0.14\nif reach_x &lt; -110.0 { mark_read() }</pre><ul><li>Zero JS bridge overhead in release builds</li><li>Interruptible springs preserve momentum mid-flight</li><li>Accessible button fallbacks mirror every gesture</li></ul>"
+        }
+        Entry {
+            id: 1002
+            feed_id: 11
+            title: "Quiet Typography for Long-Form Mobile Reading"
+            url: "https://press.example.org/quiet-typography"
+            author: "Marcus Chen"
+            published_at: "2026-12-23T09:15:00Z"
+            reading_time: 4
+            tags: ["design", "typography", "reading"]
+            feed: FeedInfo { id: 11, title: "Marginalia", site_url: "https://press.example.org" }
+            content: "<p>Most news apps shout. Badges, carousels, and autoplay thumbnails compete for peripheral vision while you&rsquo;re just trying to finish three paragraphs on the train.</p><h2>Measure and breathing room</h2><p>On a phone screen, a line height between 1.5&times; and 1.6&times; the font size keeps the eye from skipping back to the same line. Warm paper backgrounds lower glare without feeling muddy.</p><blockquote>Reading is a conversation with the author; the UI should leave the room quietly.</blockquote><p>Try tapping the Serif toggle in the reader bar above to compare optical rhythm while reading this demo article.</p>"
+        }
+        Entry {
+            id: 1003
+            feed_id: 12
+            title: "Building a Personal Taste Graph for AI Agents"
+            url: "https://agents.example.org/personal-taste-graph"
+            author: "Priya Nair"
+            published_at: "2026-12-22T18:00:00Z"
+            reading_time: 7
+            tags: ["ai", "agents", "data-stack"]
+            feed: FeedInfo { id: 12, title: "Local First Notes", site_url: "https://agents.example.org" }
+            content: "<p>Every swipe in your RSS reader is a crisp preference signal. Unlike passive pageviews, actively dismissing a headline versus sending it to Karakeep creates high-signal labeled data tailored to your actual curiosity.</p><h2>Append-only JSONL as a data stack</h2><p>You don&rsquo;t need a cluster to analyze your reading habits. An append-only <code>usage.jsonl</code> file feeds directly into DuckDB, SQLite, or any agent prompt in milliseconds.</p><ul><li>Swipe left: -1 signal (skip / noise)</li><li>Open in Reader: +1 signal + dwell duration</li><li>Save to Karakeep: +2/+3 strong positive signal</li></ul><p>Check the <strong>Insights</strong> tab after swiping a few cards to export your live Markdown Taste Profile.</p>"
+        }
+        Entry {
+            id: 1004
+            feed_id: 13
+            title: "Deep-Sea Hydrothermal Vents and Early Metabolism"
+            url: "https://science.example.org/vents-metabolism"
+            author: "Dr. Jonah Lind"
+            published_at: "2026-12-21T11:45:00Z"
+            reading_time: 6
+            tags: ["science", "biology", "deep-sea"]
+            feed: FeedInfo { id: 13, title: "Field & Bench", site_url: "https://science.example.org" }
+            content: "<p>Far beneath sunlight, alkaline vents release warm mineral-rich plumes through porous chimney walls. Natural proton gradients across those thin mineral membranes closely mirror the energy engines inside living cells today.</p><h2>Catalysts before enzymes</h2><p>Iron-sulfur minerals lining the microscopic pores can reduce carbon dioxide into simple organic molecules under mild pressure, hinting that chemistry got organized long before genetics took over.</p>"
+        }
+        Entry {
+            id: 1005
+            feed_id: 14
+            title: "Dialing In Winter Pour-Over Coffee"
+            url: "https://roast.example.org/winter-pour-over"
+            author: "Hannah Sato"
+            published_at: "2026-12-20T07:20:00Z"
+            reading_time: 3
+            tags: ["coffee", "craft"]
+            feed: FeedInfo { id: 14, title: "Morning Ritual", site_url: "https://roast.example.org" }
+            content: "<p>Cold ceramic drippers steal up to six degrees Celsius from the first pour. A generous hot rinse before grinding stabilizes extraction and wakes up delicate citrus aromatics in washed Ethiopians.</p><ul><li>Ratio: 16g coffee to 260g water</li><li>Bloom: 45g for 40 seconds</li><li>Finish: gentle circular pours ending at 2:45</li></ul>"
+        }
+    ]
+}

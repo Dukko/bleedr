@@ -1,0 +1,393 @@
+namespace app
+
+@derive(Copy, Eq)
+pub enum BlockKind { Heading, Paragraph, Quote, Code, Bullet, Image, Rule }
+
+@derive(Eq)
+pub struct Block {
+    pub kind: BlockKind
+    pub text: str
+}
+
+priv fn ascii_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+
+priv fn is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn push_collapsed_ws(mut out: std.bytes.Bytes) {
+    if out.is_empty() { return }
+    let v = out.view_of()
+    if v[v.len() - 1] != ' ' { out.push_byte(' ') }
+}
+
+priv fn push_entity(mut out: std.bytes.Bytes, entity: str) {
+    if entity == "amp" { out.push_byte('&') }
+    else if entity == "lt" { out.push_byte('<') }
+    else if entity == "gt" { out.push_byte('>') }
+    else if entity == "quot" { out.push_byte('"') }
+    else if entity == "apos" || entity == "#39" || entity == "#x27" || entity == "#X27" { out.push_byte('\'') }
+    else if entity == "nbsp" { out.push_byte(' ') }
+    else if entity == "mdash" || entity == "#8212" { out.push_str("—") }
+    else if entity == "ndash" || entity == "#8211" { out.push_str("–") }
+    else if entity == "hellip" || entity == "#8230" { out.push_str("…") }
+    else if entity == "lsquo" || entity == "#8216" { out.push_str("'") }
+    else if entity == "rsquo" || entity == "#8217" { out.push_str("'") }
+    else if entity == "ldquo" || entity == "#8220" { out.push_str("\"") }
+    else if entity == "rdquo" || entity == "#8221" { out.push_str("\"") }
+    else if entity == "bull" || entity == "#8226" { out.push_str("•") }
+    else if entity.starts_with("#x") || entity.starts_with("#X") {
+        let code = parse_hex_u64(entity, 2)
+        if code >= 32 && code < 127 { out.push_byte(code.to_u8()) }
+        else if code == 160 { out.push_byte(' ') }
+        else { out.push_str("&$entity;") }
+    } else if entity.starts_with("#") {
+        let num_s: view str = entity[1..entity.len()]
+        let code = std.num.parse_u64(num_s) catch { _ => 0 }
+        if code >= 32 && code < 127 { out.push_byte(code.to_u8()) }
+        else if code == 160 { out.push_byte(' ') }
+        else { out.push_str("&$entity;") }
+    } else {
+        out.push_str("&$entity;")
+    }
+}
+
+priv fn parse_hex_u64(s: str, from: u64) -> u64 {
+    let val: u64 = 0
+    let i = from
+    while i < s.len() {
+        let b = ascii_lower(s.byte(i))
+        let d: u64 = if b >= '0' && b <= '9' { (b - '0').to_u64() } else if b >= 'a' && b <= 'f' { (b - 'a' + 10).to_u64() } else { return 0 }
+        val = val * 16 + d
+        if val > 0x10FFFF { return 0 }
+        i += 1
+    }
+    val
+}
+
+pub fn decode_entities(input: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = input.len()
+    while i < n {
+        let b = input.byte(i)
+        if b == '&' {
+            let j = i + 1
+            let limit = if n < i + 12 { n } else { i + 12 }
+            let found = false
+            while j < limit {
+                let c = input.byte(j)
+                if c == ';' {
+                    found = true
+                    break
+                }
+                if is_ws(c) || c == '&' { break }
+                j += 1
+            }
+            if found && j > i + 1 {
+                let ent: view str = input[(i + 1)..j]
+                push_entity(mut out, ent)
+                i = j + 1
+                continue
+            }
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    out.to_str() catch { _ => input.clone() }
+}
+
+priv fn extract_tag_name(raw: str, start: u64, end: u64) -> str {
+    let i = start
+    while i < end && is_ws(raw.byte(i)) { i += 1 }
+    if i < end && raw.byte(i) == '/' { i += 1 }
+    let out = std.bytes.Bytes.new()
+    while i < end {
+        let b = raw.byte(i)
+        if is_ws(b) || b == '/' || b == '>' { break }
+        out.push_byte(ascii_lower(b))
+        i += 1
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn is_closing_tag(raw: str, start: u64, end: u64) -> bool {
+    let i = start
+    while i < end && is_ws(raw.byte(i)) { i += 1 }
+    i < end && raw.byte(i) == '/'
+}
+
+priv fn find_tag_end(html: str, from: u64) -> u64 {
+    let i = from
+    let n = html.len()
+    let quote: u8 = 0
+    while i < n {
+        let b = html.byte(i)
+        if quote != 0 {
+            if b == quote { quote = 0 }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == '>' {
+            return i
+        }
+        i += 1
+    }
+    n
+}
+
+priv fn extract_attr(raw: str, start: u64, end: u64, attr: str) -> str {
+    let i = start
+    let alen = attr.len()
+    while i < end {
+        while i < end && is_ws(raw.byte(i)) { i += 1 }
+        if i >= end || raw.byte(i) == '/' { break }
+        let name_start = i
+        while i < end && !is_ws(raw.byte(i)) && raw.byte(i) != '=' && raw.byte(i) != '/' { i += 1 }
+        let name_end = i
+        while i < end && is_ws(raw.byte(i)) { i += 1 }
+        if i >= end || raw.byte(i) != '=' { continue }
+        i += 1
+        while i < end && is_ws(raw.byte(i)) { i += 1 }
+        let val_start = i
+        let val_end = i
+        if i < end && (raw.byte(i) == '"' || raw.byte(i) == '\'') {
+            let q = raw.byte(i)
+            i += 1
+            val_start = i
+            while i < end && raw.byte(i) != q { i += 1 }
+            val_end = i
+            if i < end { i += 1 }
+        } else {
+            while i < end && !is_ws(raw.byte(i)) && raw.byte(i) != '>' { i += 1 }
+            val_end = i
+        }
+        let matched = name_end - name_start == alen
+        if matched {
+            let k: u64 = 0
+            while k < alen {
+                if ascii_lower(raw.byte(name_start + k)) != ascii_lower(attr.byte(k)) {
+                    matched = false
+                    break
+                }
+                k += 1
+            }
+        }
+        if matched {
+            let v: view str = raw[val_start..val_end]
+            return decode_entities(v.to_owned())
+        }
+    }
+    ""
+}
+
+pub fn first_image_url(html: str) -> str {
+    let i: u64 = 0
+    let n = html.len()
+    while i < n {
+        if html.byte(i) == '<' {
+            let end = find_tag_end(html, i + 1)
+            let name = extract_tag_name(html, i + 1, end)
+            if name == "img" {
+                let src = extract_attr(html, i + 1, end, "src")
+                let low_ok = src.starts_with("https://") || src.starts_with("http://")
+                let not_pixel = !src.contains("pixel") && !src.contains("1x1") && !src.contains("tracker")
+                if low_ok && not_pixel { return src }
+            }
+            i = if end < n { end + 1 } else { n }
+        } else {
+            i += 1
+        }
+    }
+    ""
+}
+
+pub fn strip_html(html: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = html.len()
+    let skip_tag: str = ""
+    while i < n {
+        let b = html.byte(i)
+        if b == '<' {
+            let end = find_tag_end(html, i + 1)
+            let closing = is_closing_tag(html, i + 1, end)
+            let name = extract_tag_name(html, i + 1, end)
+            if !skip_tag.is_empty() {
+                if closing && name == skip_tag { skip_tag = "" }
+            } else if !closing && (name == "script" || name == "style" || name == "noscript") {
+                skip_tag = name
+            } else if name == "p" || name == "br" || name == "div" || name == "li" || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "blockquote" || name == "tr" {
+                push_collapsed_ws(mut out)
+            }
+            i = if end < n { end + 1 } else { n }
+        } else if !skip_tag.is_empty() {
+            i += 1
+        } else if is_ws(b) {
+            push_collapsed_ws(mut out)
+            i += 1
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    let raw = out.to_str() catch { _ => "" }
+    decode_entities(raw).trim().clone()
+}
+
+priv fn flush_block(mut blocks: Vec<Block>, mut buf: std.bytes.Bytes, kind: BlockKind) {
+    let raw = buf.to_str() catch { _ => "" }
+    buf.clear()
+    let clean = decode_entities(raw).trim().clone()
+    if !clean.is_empty() { blocks.push(Block { kind, text: clean }) }
+}
+
+priv fn is_heading_tag(name: str) -> bool {
+    name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6"
+}
+
+pub fn parse_blocks(html: str) -> Vec<Block> {
+    let blocks: Vec<Block> = []
+    let buf = std.bytes.Bytes.new()
+    let cur: BlockKind = .Paragraph
+    let in_code = false
+    let skip_tag: str = ""
+    let i: u64 = 0
+    let n = html.len()
+    while i < n {
+        let b = html.byte(i)
+        if b == '<' {
+            let end = find_tag_end(html, i + 1)
+            let closing = is_closing_tag(html, i + 1, end)
+            let name = extract_tag_name(html, i + 1, end)
+            if !skip_tag.is_empty() {
+                if closing && name == skip_tag { skip_tag = "" }
+            } else if !closing && (name == "script" || name == "style" || name == "noscript") {
+                skip_tag = name
+            } else if name == "hr" {
+                flush_block(mut blocks, mut buf, cur)
+                blocks.push(Block { kind: .Rule, text: "" })
+                cur = .Paragraph
+            } else if name == "img" && !closing {
+                let src = extract_attr(html, i + 1, end, "src")
+                let ok_url = src.starts_with("https://") || src.starts_with("http://")
+                if ok_url && !src.contains("pixel") && !src.contains("1x1") {
+                    flush_block(mut blocks, mut buf, cur)
+                    blocks.push(Block { kind: .Image, text: src })
+                    cur = .Paragraph
+                }
+            } else if name == "br" {
+                if in_code { buf.push_byte('\n') } else { push_collapsed_ws(mut buf) }
+            } else if name == "pre" {
+                if closing {
+                    flush_block(mut blocks, mut buf, .Code)
+                    in_code = false
+                    cur = .Paragraph
+                } else {
+                    flush_block(mut blocks, mut buf, cur)
+                    in_code = true
+                    cur = .Code
+                }
+            } else if is_heading_tag(name) {
+                if closing {
+                    flush_block(mut blocks, mut buf, .Heading)
+                    cur = .Paragraph
+                } else {
+                    flush_block(mut blocks, mut buf, cur)
+                    cur = .Heading
+                }
+            } else if name == "blockquote" {
+                if closing {
+                    flush_block(mut blocks, mut buf, .Quote)
+                    cur = .Paragraph
+                } else {
+                    flush_block(mut blocks, mut buf, cur)
+                    cur = .Quote
+                }
+            } else if name == "li" {
+                if closing {
+                    flush_block(mut blocks, mut buf, .Bullet)
+                    cur = .Paragraph
+                } else {
+                    flush_block(mut blocks, mut buf, cur)
+                    cur = .Bullet
+                }
+            } else if name == "p" || name == "div" || name == "section" || name == "article" || name == "ul" || name == "ol" || name == "figure" {
+                if !in_code {
+                    flush_block(mut blocks, mut buf, cur)
+                    cur = .Paragraph
+                }
+            }
+            i = if end < n { end + 1 } else { n }
+        } else if !skip_tag.is_empty() {
+            i += 1
+        } else if in_code {
+            buf.push_byte(b)
+            i += 1
+        } else if is_ws(b) {
+            push_collapsed_ws(mut buf)
+            i += 1
+        } else {
+            buf.push_byte(b)
+            i += 1
+        }
+    }
+    flush_block(mut blocks, mut buf, cur)
+    blocks
+}
+
+pub fn format_date(iso: str) -> str {
+    if iso.len() < 10 || iso.byte(4) != '-' || iso.byte(7) != '-' { return "" }
+    let month_s: view str = iso[5..7]
+    let day_s: view str = iso[8..10]
+    let m = std.num.parse_u64(month_s) catch { _ => return "" }
+    let d = std.num.parse_u64(day_s) catch { _ => return "" }
+    let name = match m {
+        1 => "Jan"
+        2 => "Feb"
+        3 => "Mar"
+        4 => "Apr"
+        5 => "May"
+        6 => "Jun"
+        7 => "Jul"
+        8 => "Aug"
+        9 => "Sep"
+        10 => "Oct"
+        11 => "Nov"
+        12 => "Dec"
+        _ => return ""
+    }
+    "$name $d"
+}
+
+pub fn word_count(text: str) -> u64 {
+    let count: u64 = 0
+    let in_word = false
+    let i: u64 = 0
+    while i < text.len() {
+        let ws = is_ws(text.byte(i))
+        if !ws && !in_word {
+            count += 1
+            in_word = true
+        } else if ws {
+            in_word = false
+        }
+        i += 1
+    }
+    count
+}
+
+pub fn estimate_read_ms(entry: Entry) -> i64 {
+    let words = word_count(strip_html(entry.content))
+    let from_words = (words * 240).to_i64()
+    let from_meta = (entry.reading_time * 60000).to_i64()
+    let est: i64 = if words >= 40 {
+        from_words
+    } else if from_meta > from_words {
+        from_meta
+    } else {
+        from_words
+    }
+    if est < 12000 { 12000 } else if est > 1800000 { 1800000 } else { est }
+}
