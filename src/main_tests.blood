@@ -697,3 +697,27 @@ test "settings app icon picker calls BleedrStore.setAppIcon and updates active i
     assert t.app.state.setting_app_icon.is_empty()
     assert t.app.state.app_icon == "AppIconBleeding"
 }
+
+test "telemetry resolves duplicate article events (skim->read, read->skip, read->save, skip->undo->save)" {
+    let events: Vec<UsageEvent> = [
+        UsageEvent { id: 1, entry_id: 10, action: "skim", signal: 0, title: "A", url: "https://a.test/10", feed_title: "FA", dwell_ms: 5000, read_pct: 11 }
+        UsageEvent { id: 2, entry_id: 10, action: "read", signal: 2, title: "A", url: "https://a.test/10", feed_title: "FA", dwell_ms: 18000, read_pct: 27 }
+        UsageEvent { id: 3, entry_id: 20, action: "read", signal: 2, title: "B", url: "https://b.test/20", feed_title: "FB", dwell_ms: 25000, read_pct: 40 }
+        UsageEvent { id: 4, entry_id: 20, action: "skip", signal: -1, title: "B", url: "https://b.test/20", feed_title: "FB", dwell_ms: 500, read_pct: 0 }
+        UsageEvent { id: 5, entry_id: 30, action: "read", signal: 2, title: "C", url: "https://c.test/30", feed_title: "FC", dwell_ms: 30000, read_pct: 55 }
+        UsageEvent { id: 6, entry_id: 30, action: "save", signal: 3, title: "C", url: "https://c.test/30", feed_title: "FC", dwell_ms: 800, read_pct: 0 }
+        UsageEvent { id: 7, entry_id: 40, action: "skip", signal: -1, title: "D", url: "https://d.test/40", feed_title: "FD" }
+        UsageEvent { id: 8, entry_id: 40, action: "undo", signal: 0, title: "D", url: "https://d.test/40", feed_title: "FD" }
+        UsageEvent { id: 9, entry_id: 40, action: "save", signal: 3, title: "D", url: "https://d.test/40", feed_title: "FD" }
+    ]
+    let resolved = resolve_usage_events(events.clone())
+    assert resolved.len() == 4
+    let md = format_taste_markdown(events)
+    assert md.contains("Total signals: 4")
+    assert md.contains("Actually read (>=25%): 3")
+    assert md.contains("Saved: 2")
+    assert md.contains("Skipped: 0")
+    assert md.contains("Skimmed (<25%): 0")
+    assert md.contains("score +4")
+    assert md.contains("55%")
+}

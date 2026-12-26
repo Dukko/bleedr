@@ -623,3 +623,47 @@ test('public landing, privacy, and support routes return 200 text/html', async (
     assert.match(res.text, new RegExp(needle))
   }
 })
+
+test('taste stats resolve duplicate article events cleanly', async () => {
+  const env = makeEnv(chain, { API_TOKEN: 'dedup-tok', MAX_EVENTS_PER_USER: '50' })
+  const batch = [
+    // skim -> read
+    { id: 1, entry_id: 10, action: 'skim', signal: 0, title: 'A', url: 'https://a.test/10', feed_title: 'FA', read_pct: 11, dwell_ms: 5000 },
+    { id: 2, entry_id: 10, action: 'read', signal: 2, title: 'A', url: 'https://a.test/10', feed_title: 'FA', read_pct: 27, dwell_ms: 18000 },
+    // read -> skip (should preserve read)
+    { id: 3, entry_id: 20, action: 'read', signal: 2, title: 'B', url: 'https://b.test/20', feed_title: 'FB', read_pct: 40, dwell_ms: 25000 },
+    { id: 4, entry_id: 20, action: 'skip', signal: -1, title: 'B', url: 'https://b.test/20', feed_title: 'FB', read_pct: 0, dwell_ms: 500 },
+    // read -> save (should upgrade to read_and_save +4)
+    { id: 5, entry_id: 30, action: 'read', signal: 2, title: 'C', url: 'https://c.test/30', feed_title: 'FC', read_pct: 55, dwell_ms: 30000 },
+    { id: 6, entry_id: 30, action: 'save', signal: 3, title: 'C', url: 'https://c.test/30', feed_title: 'FC', read_pct: 0, dwell_ms: 800 },
+    // skip -> undo -> save
+    { id: 7, entry_id: 40, action: 'skip', signal: -1, title: 'D', url: 'https://d.test/40', feed_title: 'FD' },
+    { id: 8, entry_id: 40, action: 'undo', signal: 0, title: 'D', url: 'https://d.test/40', feed_title: 'FD' },
+    { id: 9, entry_id: 40, action: 'save', signal: 3, title: 'D', url: 'https://d.test/40', feed_title: 'FD' },
+  ]
+  const post = await req(env, '/events', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer dedup-tok' },
+    body: batch,
+  })
+  assert.equal(post.status, 201)
+
+  const statsRes = await req(env, '/mcp', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer dedup-tok' },
+    body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_feed_stats' } },
+  })
+  const stats = JSON.parse(statsRes.json.result.content[0].text)
+  assert.equal(stats.total, 4)
+  assert.equal(stats.skimmed, 0)
+  assert.equal(stats.skipped, 0)
+  assert.equal(stats.read, 3)
+  assert.equal(stats.saved, 2)
+  const fc = stats.feeds.find((f) => f.feed === 'FC')
+  assert.equal(fc.score, 4)
+  assert.equal(fc.avgReadPct, 55)
+
+  const md = await req(env, '/profile.md', { headers: { Authorization: 'Bearer dedup-tok' } })
+  assert.match(md.text, /Total signals: 4/)
+  assert.match(md.text, /Skimmed \(<25%\): 0/)
+})
