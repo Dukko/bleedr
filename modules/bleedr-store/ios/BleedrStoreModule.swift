@@ -17,7 +17,8 @@ public final class BleedrStoreModule: Module {
           await transaction.finish()
           self?.sendEvent("entitlementChanged", [
             "productId": transaction.productID,
-            "unlocked": transaction.revocationDate == nil
+            "unlocked": transaction.revocationDate == nil,
+            "jws": result.jwsRepresentation
           ])
         }
       }
@@ -52,8 +53,8 @@ public final class BleedrStoreModule: Module {
     }
 
     AsyncFunction("checkEntitlement") { (productId: String) async throws -> [String: Any] in
-      let unlocked = await Self.isEntitled(to: productId)
-      return ["unlocked": unlocked, "productId": productId]
+      let (unlocked, jws) = await Self.entitlementInfo(to: productId)
+      return ["unlocked": unlocked, "productId": productId, "jws": jws]
     }
 
     AsyncFunction("purchase") { (productId: String) async throws -> [String: Any] in
@@ -71,7 +72,11 @@ public final class BleedrStoreModule: Module {
         switch verification {
         case .verified(let transaction):
           await transaction.finish()
-          return ["unlocked": transaction.revocationDate == nil, "status": "purchased"]
+          return [
+            "unlocked": transaction.revocationDate == nil,
+            "status": "purchased",
+            "jws": verification.jwsRepresentation
+          ]
         case .unverified:
           return ["unlocked": false, "status": "unverified"]
         }
@@ -86,18 +91,18 @@ public final class BleedrStoreModule: Module {
 
     AsyncFunction("restore") { (productId: String) async throws -> [String: Any] in
       try await AppStore.sync()
-      let unlocked = await Self.isEntitled(to: productId)
-      return ["unlocked": unlocked, "productId": productId]
+      let (unlocked, jws) = await Self.entitlementInfo(to: productId)
+      return ["unlocked": unlocked, "productId": productId, "jws": jws]
     }
   }
 
-  private static func isEntitled(to productId: String) async -> Bool {
+  private static func entitlementInfo(to productId: String) async -> (Bool, String) {
     for await result in Transaction.currentEntitlements {
       guard case .verified(let transaction) = result else { continue }
       if transaction.productID == productId && transaction.revocationDate == nil {
-        return true
+        return (true, result.jwsRepresentation)
       }
     }
-    return false
+    return (false, "")
   }
 }

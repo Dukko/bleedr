@@ -390,6 +390,75 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .SetTelemetryUrl(text) => { s.config.telemetry_url = move text }
         .SetTelemetryToken(text) => { s.config.telemetry_token = move text }
         .ToggleTelemetry(on) => { s.config.telemetry_enabled = on }
+        .SetMcpMode(mode) => {
+            s.config.mcp_mode = mode
+            cmds.save("bleedr_config", std.json.encode(s.config))
+        }
+        .SetCloudMcpBase(text) => { s.config.cloud_mcp_base = move text }
+        .ProvisionCloudMcp => {
+            if !s.pro_unlocked {
+                open_paywall(mut s)
+                return
+            }
+            if s.iap_jws.is_empty() {
+                s.cloud_error = "StoreKit receipt not ready yet. Tap Restore Purchases or try again."
+                return
+            }
+            start_cloud_provision(mut s, false)
+        }
+        .RotateCloudMcp => {
+            if !s.pro_unlocked {
+                open_paywall(mut s)
+                return
+            }
+            if s.iap_jws.is_empty() {
+                s.cloud_error = "StoreKit receipt not ready yet. Tap Restore Purchases or try again."
+                return
+            }
+            start_cloud_provision(mut s, true)
+        }
+        .CloudProvisioned(ok, status, body) => {
+            let rotated = s.cloud_rotating
+            s.cloud_provisioning = false
+            s.cloud_rotating = false
+            let res = std.json.decode<CloudProvisionResp>(body) catch { _ => CloudProvisionResp {} }
+            if ok && res.ok && !res.mcp_url.is_empty() {
+                s.config.cloud_mcp_url = res.mcp_url
+                s.config.cloud_mcp_token = res.token
+                s.cloud_error = ""
+                cmds.save("bleedr_config", std.json.encode(s.config))
+                cmds.haptic(.Success)
+                show_toast(mut s, if rotated { "Cloud MCP link rotated" } else { "Cloud MCP link ready" })
+            } else {
+                s.cloud_error = if !res.error.is_empty() {
+                    res.error
+                } else if status > 0 {
+                    "Provisioning failed (HTTP $status)"
+                } else {
+                    "Could not reach Bleedr Cloud MCP."
+                }
+            }
+        }
+        .CopyMcpUrl => {
+            let url = s.config.effective_telemetry_url()
+            if url.is_empty() {
+                show_toast(mut s, "No MCP URL configured yet")
+                return
+            }
+            cmds.copy_text(url)
+            cmds.haptic(.Success)
+            show_toast(mut s, "Copied MCP URL")
+        }
+        .CopyMcpJson => {
+            let url = s.config.effective_telemetry_url()
+            if url.is_empty() {
+                show_toast(mut s, "No MCP URL configured yet")
+                return
+            }
+            cmds.copy_text(mcp_client_config_json(url))
+            cmds.haptic(.Success)
+            show_toast(mut s, "Copied MCP client JSON")
+        }
         .SetSortOrder(order) => { s.config.sort_order = order }
         .TestConnection => {
             s.test_seq += 1
@@ -440,6 +509,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.config.readeck_url = trim_slash(s.config.readeck_url)
             s.config.linkwarden_url = trim_slash(s.config.linkwarden_url)
             s.config.telemetry_url = trim_slash(s.config.telemetry_url)
+            s.config.cloud_mcp_base = trim_slash(s.config.cloud_mcp_base)
+            if s.config.cloud_mcp_base.is_empty() { s.config.cloud_mcp_base = CLOUD_MCP_BASE_URL }
             cmds.save("bleedr_config", std.json.encode(s.config))
             if s.config.source_ready() {
                 s.demo_mode = false
@@ -519,6 +590,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if ok && !body.is_empty() {
                 let ent = std.json.decode<StoreEntitlementResp>(body) catch { _ => StoreEntitlementResp {} }
                 s.pro_unlocked = ent.unlocked
+                if !ent.jws.is_empty() { s.iap_jws = ent.jws }
             }
         }
         .PurchaseDone(ok, body) => {
@@ -531,6 +603,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if res.unlocked {
                 s.pro_unlocked = true
                 s.paywall_open = false
+                if !res.jws.is_empty() { s.iap_jws = res.jws }
+                if s.config.mcp_mode is .BleedrCloud && s.config.cloud_mcp_url.is_empty() && !s.iap_jws.is_empty() {
+                    start_cloud_provision(mut s, false)
+                }
                 cmds.haptic(.Success)
                 show_toast(mut s, "Bleedr AI unlocked")
             } else if res.status == "cancelled" {
@@ -551,6 +627,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if ent.unlocked {
                 s.pro_unlocked = true
                 s.paywall_open = false
+                if !ent.jws.is_empty() { s.iap_jws = ent.jws }
+                if s.config.mcp_mode is .BleedrCloud && s.config.cloud_mcp_url.is_empty() && !s.iap_jws.is_empty() {
+                    start_cloud_provision(mut s, false)
+                }
                 cmds.haptic(.Success)
                 show_toast(mut s, "Bleedr AI restored")
             } else {
@@ -563,6 +643,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             let ent = std.json.decode<StoreEntitlementResp>(body) catch { _ => StoreEntitlementResp {} }
             if ent.productId == PRO_PRODUCT_ID {
                 s.pro_unlocked = ent.unlocked
+                if !ent.jws.is_empty() { s.iap_jws = ent.jws }
                 if ent.unlocked { s.paywall_open = false }
             }
         }
@@ -609,6 +690,13 @@ priv fn open_paywall(mut s: State) {
     s.paywall_open = true
     s.iap_error = ""
     s.iap_notice = ""
+}
+
+priv fn start_cloud_provision(mut s: State, rotate: bool) {
+    s.cloud_error = ""
+    s.cloud_rotating = rotate
+    s.cloud_seq += 1
+    s.cloud_provisioning = true
 }
 
 priv fn reset_reader(mut s: State) {
@@ -967,16 +1055,29 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
             headers: [("Authorization", "Bearer ${s.config.karakeep_api_key.trim()}"), ("Accept", "application/json")]
         }) { move r => .KarakeepTested(r.ok, r.status, r.body.clone()) }
     }
+    if s.cloud_provisioning {
+        let base = trim_slash(s.config.cloud_mcp_base)
+        let path = if s.cloud_rotating { "rotate" } else { "provision" }
+        let body = "{\"jws\":${native.quoted(s.iap_jws)}}"
+        v.fetch("cloud_prov_${s.cloud_seq}", native.Request {
+            url: "$base/v1/$path"
+            method: "POST"
+            headers: [("Content-Type", "application/json")]
+            body
+        }) { move r => .CloudProvisioned(r.ok, r.status, r.body.clone()) }
+    }
     if s.testing_telemetry && s.pro_unlocked {
-        let mcp = is_mcp_endpoint(s.config.telemetry_url)
-        let url = if mcp { trim_slash(s.config.telemetry_url) } else { telemetry_health_url(s.config.telemetry_url) }
+        let target_url = s.config.effective_telemetry_url()
+        let target_token = s.config.effective_telemetry_token()
+        let mcp = is_mcp_endpoint(target_url)
+        let url = if mcp { target_url } else { telemetry_health_url(target_url) }
         let headers: Vec<(str, str)> = []
         if mcp {
             headers.push(("Content-Type", "application/json"))
             headers.push(("Accept", "application/json, text/event-stream"))
         }
-        if !s.config.telemetry_token.trim().is_empty() {
-            headers.push(("Authorization", "Bearer ${s.config.telemetry_token.trim()}"))
+        if !target_token.is_empty() {
+            headers.push(("Authorization", "Bearer $target_token"))
         }
         let method = if mcp { "POST" } else { "GET" }
         let body = if mcp { mcp_tools_list_json() } else { "" }
@@ -1071,12 +1172,13 @@ priv fn draw_job(cfg: Config, fr_auth: str, fr_tok: str, pro_unlocked: bool, job
         }
         .ReportUsage => {
             if !pro_unlocked { return }
-            let url = trim_slash(cfg.telemetry_url)
-            let mcp = is_mcp_endpoint(cfg.telemetry_url)
+            let url = cfg.effective_telemetry_url()
+            let token = cfg.effective_telemetry_token()
+            let mcp = is_mcp_endpoint(url)
             let headers: Vec<(str, str)> = [("Content-Type", "application/json")]
             if mcp { headers.push(("Accept", "application/json, text/event-stream")) }
-            if !cfg.telemetry_token.trim().is_empty() {
-                headers.push(("Authorization", "Bearer ${cfg.telemetry_token.trim()}"))
+            if !token.is_empty() {
+                headers.push(("Authorization", "Bearer $token"))
             }
             let body = if mcp { mcp_record_event_json(jid, job.payload) } else { job.payload.clone() }
             v.fetch("job_$jid", native.Request {

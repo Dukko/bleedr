@@ -17,7 +17,7 @@ pub fn draw_paywall_sheet(s: State, mut v: native.View<Msg>, look: Look) {
             v.col("pw_features", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 16.0 }) { v =>
                 pw_row("f1", "Auto-Sync to MCP Server", "Streams every skip, verified ≥25% read, and save straight to your MCP endpoint.", look.save, mut v, look)
                 pw_row("f2", "Markdown & JSONL Exports", "Share your ranked feed affinity profile with Claude, Gemini, OpenCode, or DuckDB.", look.reader, mut v, look)
-                pw_row("f3", "Self-Hosted & Private", "Includes the zero-dependency Bleedr MCP server. Zero tracking or cloud lock-in.", look.read, mut v, look)
+                pw_row("f3", "Instant Cloud MCP or Self-Host", "One-tap personal MCP URL for Claude, ChatGPT, and Cursor — or point at your own server.", look.read, mut v, look)
                 pw_row("f4", "Pay Once, Own Forever", "Single non-consumable purchase billed by Apple. Family & device restores supported.", look.amber, mut v, look)
             }
 

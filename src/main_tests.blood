@@ -11,6 +11,7 @@ priv fn sample_config_direct() -> Config {
         telemetry_url: "https://data.test/events/"
         telemetry_token: "tel-secret"
         telemetry_enabled: true
+        mcp_mode: .SelfHosted
         sort_order: .Newest
     }
 }
@@ -363,6 +364,7 @@ test "telemetry aggregates skips, reads >=25%, saves, and skimmed separately" {
 
 test "report usage and test connection use JSON-RPC for MCP endpoints when unlocked" {
     let cfg = Config {
+        mcp_mode: .SelfHosted
         telemetry_url: "https://mcp.test/bleedr/mcp"
         telemetry_token: "gw-key"
         telemetry_enabled: true
@@ -421,4 +423,71 @@ test "settings trims slashes, saves config, and tests miniflux connection" {
     assert t.app.state.config.miniflux_url == "https://rss.test"
     assert t.app.state.place is .Stack
     assert t.app.state.loading_entries
+}
+
+test "purchase auto-provisions Bleedr Cloud MCP, rotates link, copies URL/JSON, and reports usage" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: false
+        place: .Settings
+        iap_purchasing: true
+        iap_seq: 1
+        config: Config { mcp_mode: .BleedrCloud, cloud_mcp_base: "https://mcp.bleedr.test/" }
+    }, draw, on)
+
+    t.reply("BleedrStore", 200, "{\"unlocked\":true,\"status\":\"purchased\",\"jws\":\"hdr.pld.sig\"}")
+    assert t.app.state.pro_unlocked
+    assert t.app.state.iap_jws == "hdr.pld.sig"
+    assert t.app.state.cloud_provisioning
+
+    let prov_req = t.called("http", "fetch")
+    assert prov_req.contains("https://mcp.bleedr.test/v1/provision")
+    assert prov_req.contains("hdr.pld.sig")
+
+    t.reply("http", 200, "{\"ok\":true,\"mcp_url\":\"https://mcp.bleedr.test/u/bdr_abc123/mcp\",\"token\":\"bdr_abc123\"}")
+    assert !t.app.state.cloud_provisioning
+    assert t.app.state.config.cloud_mcp_url == "https://mcp.bleedr.test/u/bdr_abc123/mcp"
+    assert t.app.state.config.effective_telemetry_url() == "https://mcp.bleedr.test/u/bdr_abc123/mcp"
+    assert t.app.state.config.effective_telemetry_token() == ""
+
+    // Copy URL and Copy JSON buttons write to clipboard
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_tel/cl_copy_row/copy_mcp_url")
+    let copied_url = t.called("clipboard", "copy")
+    assert copied_url.contains("https://mcp.bleedr.test/u/bdr_abc123/mcp")
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_tel/cl_copy_row/copy_mcp_json")
+    let copied_json = t.called("clipboard", "copy")
+    assert copied_json.contains("mcpServers")
+    assert copied_json.contains("bdr_abc123")
+
+    // Rotate secret link
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_tel/rotate_mcp")
+    assert t.app.state.cloud_provisioning
+    assert t.app.state.cloud_rotating
+    let rot_req = t.called("http", "fetch")
+    assert rot_req.contains("/v1/rotate")
+    t.reply("http", 200, "{\"ok\":true,\"mcp_url\":\"https://mcp.bleedr.test/u/bdr_xyz789/mcp\",\"token\":\"bdr_xyz789\"}")
+    assert t.app.state.config.cloud_mcp_url == "https://mcp.bleedr.test/u/bdr_xyz789/mcp"
+
+    // ReportUsage posts JSON-RPC to the personal cloud URL without extra Bearer header
+    let t2 = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        config: t.app.state.config.clone()
+        jobs: [SyncJob { id: 9, kind: .ReportUsage, entry_id: 1, event_id: 22, payload: "{\"id\":22,\"action\":\"save\",\"signal\":3}" }]
+    }, draw, on)
+    let job_req = t2.called("http", "fetch")
+    assert job_req.contains("https://mcp.bleedr.test/u/bdr_xyz789/mcp")
+    assert job_req.contains("record_reading_event")
+    assert !job_req.contains("Authorization")
 }

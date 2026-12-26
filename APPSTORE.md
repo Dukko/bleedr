@@ -25,10 +25,22 @@ The `appstore` branch gates **MCP auto-sync**, **webhook reporting**, and **Mark
    - **Description:** `Unlock automated MCP server sync, webhook reporting, and Markdown/JSONL taste profile exports for your AI agents.`
 3. Attach a screenshot of the Paywall Sheet for App Review.
 
-## 3. App Review Checklist
+## 3. Managed Cloud MCP Backend (Cloudflare Workers + D1)
+
+This branch includes a zero-dependency **Cloudflare Workers + D1** backend under `cloudflare/` so buyers can get a personal 24/7 HTTPS MCP URL without self-hosting:
+
+- Verifies Apple's **StoreKit 2 JWS (`x5c` + ES256)** certificate chain against the pinned **Apple Root CA - G3** fingerprint.
+- Provisions deterministic per-user endpoints (`POST /v1/provision`) and supports secret link rotation (`POST /v1/rotate`) without losing history.
+- Also supports single-tenant `API_TOKEN` mode for 1-click personal deployments.
+
+See [cloudflare/README.md](cloudflare/README.md) for setup and deployment commands, then update `CLOUD_MCP_BASE_URL` in `src/model.blood` to match your Worker's domain.
+
+## 4. App Review Checklist
 
 - **Guideline 3.1.1 (Restore Purchases):** Visible in both the Paywall Sheet and **Settings → Bleedr AI**.
 - **Free Core Value:** Miniflux unread stack, Karakeep swipe-right saves, native Reader View, and on-device Insights preview all work without paying.
 - **No Third-Party SDKs:** Implemented directly with Apple **StoreKit 2** (`modules/bleedr-store/ios/BleedrStoreModule.swift`).
-- **Privacy Nutrition Label:** **Data Not Collected** (all requests go straight to the user's own self-hosted Miniflux, Karakeep, and MCP servers).
+- **Privacy Nutrition Label:**
+  - **Self-Hosted MCP mode:** Data stays strictly on the user's own Miniflux, Karakeep, and MCP servers.
+  - **Managed Bleedr Cloud MCP mode:** Reading events & feed metadata are stored in your Cloudflare D1 database keyed by `originalTransactionId` (no email, name, or ad tracking); disclose as **Data Not Linked to You** or **Linked to You** appropriately in App Store Connect based on your privacy policy.
 - **ATS Note:** Before App Store submission, narrow `NSAppTransportSecurity` if you prefer HTTPS-only, or explain in App Review notes why users may connect to self-hosted LAN/Tailscale instances.

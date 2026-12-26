@@ -149,11 +149,42 @@ priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: nativ
             v.text("tel_title", "Usage Data Stack", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
             v.switch("tel_on", s.config.telemetry_enabled, look.save) { on => .ToggleTelemetry(on) }
         }
-        v.text("tel_hint", "Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
-        v.text("tel_u_lbl", "MCP Server or Webhook URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-        v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/bleedr/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
-        v.text("tel_k_lbl", "Bearer Token (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-        v.field("tel_key", s.config.telemetry_token, native.Field { placeholder: "Gateway API key", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryToken(move t) }
+        v.row("mcp_mode_row", native.Style { gap: 6.0 }) { v =>
+            v.button("mcp_cloud", "Bleedr Cloud", .SetMcpMode(.BleedrCloud), seg_style(s.config.mcp_mode is .BleedrCloud, look))
+            v.button("mcp_self", "Self-Hosted", .SetMcpMode(.SelfHosted), seg_style(s.config.mcp_mode is .SelfHosted, look))
+        }
+        match s.config.mcp_mode {
+            .BleedrCloud => {
+                v.text("cl_hint", "Instant HTTPS MCP link provisioned from your App Store receipt. Works 24/7 with Claude, ChatGPT, Cursor, Claude Code, and Antigravity.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                if !s.cloud_error.is_empty() {
+                    v.col("cl_err", native.Style { padding: 11.0, radius: 11.0, background: look.read.fade(0.14) }) { v =>
+                        v.text("ce_txt", s.cloud_error, native.Style { font_size: 12.0, line_height: 17.0, color: look.read })
+                    }
+                }
+                if !s.config.cloud_mcp_url.is_empty() {
+                    v.col("cl_url_card", native.Style { padding: 12.0, radius: 12.0, background: look.surface_alt, border_width: 1.0, border_color: look.line, gap: 4.0 }) { v =>
+                        v.text("cu_lbl", "Personal MCP URL", native.Style { font_size: 11.0, weight: .Semibold, color: look.muted })
+                        v.lines("cu_val", s.config.cloud_mcp_url, 2, native.Style { font_size: 12.0, color: look.ink })
+                    }
+                    v.row("cl_copy_row", native.Style { gap: 8.0 }) { v =>
+                        v.button("copy_mcp_url", "Copy MCP URL", .CopyMcpUrl, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.ink, color: look.paper, font_size: 13.0, weight: .Semibold })
+                        v.button("copy_mcp_json", "Copy JSON", .CopyMcpJson, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.reader.fade(0.16), color: look.reader, font_size: 13.0, weight: .Semibold })
+                    }
+                    v.button("rotate_mcp", if s.cloud_provisioning { "Rotating…" } else { "Rotate Secret Link" }, .RotateCloudMcp, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.read, font_size: 13.0, weight: .Semibold })
+                } else {
+                    v.button("provision_mcp", if s.cloud_provisioning { "Provisioning…" } else { "Create My MCP Link" }, .ProvisionCloudMcp, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
+                }
+                v.text("cl_host_lbl", "Cloud Relay Host", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("cl_host", s.config.cloud_mcp_base, native.Field { placeholder: "https://mcp.bleedr.app", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetCloudMcpBase(move t) }
+            }
+            .SelfHosted => {
+                v.text("tel_hint", "Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                v.text("tel_u_lbl", "MCP Server or Webhook URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/bleedr/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
+                v.text("tel_k_lbl", "Bearer Token (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("tel_key", s.config.telemetry_token, native.Field { placeholder: "Gateway API key", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryToken(move t) }
+            }
+        }
     }
 }
 

@@ -63,7 +63,7 @@ priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: L
             v.button("exp_md", md_lbl, .ExportTasteMarkdown, native.Style { flex: 1.0, padding_y: 13.0, radius: 12.0, background: if s.pro_unlocked { look.reader } else { look.read }, color: native.WHITE, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
             v.button("exp_jl", jl_lbl, .ExportUsageJson, native.Style { flex: 1.0, padding_y: 13.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
         }
-        v.row("sync_row", native.Style { justify: .Between, align: .Center, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
+        v.row("sync_row", native.Style { justify: .Between, align: .Center, padding_top: 8.0, border_top: 1.0, border_color: look.line, gap: 8.0 }) { v =>
             let status_txt = if !s.pro_unlocked {
                 "Unlock Bleedr AI to auto-sync to your MCP server"
             } else if s.config.telemetry_ready() {
@@ -74,8 +74,13 @@ priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: L
             v.text("syn_lbl", status_txt, native.Style { flex: 1.0, font_size: 12.0, color: look.muted })
             if !s.pro_unlocked {
                 v.button("unlock_btn", "Unlock", .OpenPaywall, native.Style { padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.read.fade(0.16), color: look.read, font_size: 12.0, weight: .Bold })
-            } else if s.config.telemetry_ready() && unsent > 0 {
-                v.button("flush_btn", "Sync Now", .FlushUsage, native.Style { padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.save.fade(0.16), color: look.save, font_size: 12.0, weight: .Bold })
+            } else if s.config.telemetry_ready() {
+                v.row("syn_btns", native.Style { gap: 6.0 }) { v =>
+                    v.button("copy_mcp_btn", "Copy MCP", .CopyMcpUrl, native.Style { padding_x: 10.0, padding_y: 6.0, radius: 10.0, background: look.reader.fade(0.16), color: look.reader, font_size: 12.0, weight: .Bold })
+                    if unsent > 0 {
+                        v.button("flush_btn", "Sync Now", .FlushUsage, native.Style { padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.save.fade(0.16), color: look.save, font_size: 12.0, weight: .Bold })
+                    }
+                }
             }
         }
     }

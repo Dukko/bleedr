@@ -1,6 +1,10 @@
 namespace app
 
 pub const PRO_PRODUCT_ID: str = "bleedr.pro.mcp"
+pub const CLOUD_MCP_BASE_URL: str = "https://mcp.bleedr.app"
+
+@derive(Copy, Eq, std.Json)
+pub enum McpMode { BleedrCloud, SelfHosted }
 
 @derive(Copy, Eq, std.Json)
 pub enum FeedSource { Miniflux, FreshRss, LocalFeeds }
@@ -55,6 +59,10 @@ pub struct Config {
     pub telemetry_url: str = ""
     pub telemetry_token: str = ""
     pub telemetry_enabled: bool = true
+    pub mcp_mode: McpMode = .BleedrCloud
+    pub cloud_mcp_base: str = "https://mcp.bleedr.app"
+    pub cloud_mcp_url: str = ""
+    pub cloud_mcp_token: str = ""
     pub sort_order: SortOrder = .Newest
     pub reader_font: ReaderFont = .Serif
     pub reader_size: f32 = 18.0
@@ -154,12 +162,23 @@ pub struct StoreProductResp {
 pub struct StoreEntitlementResp {
     pub unlocked: bool = false
     pub productId: str = ""
+    pub jws: str = ""
 }
 
 @derive(std.Json)
 pub struct StorePurchaseResp {
     pub unlocked: bool = false
     pub status: str = ""
+    pub jws: str = ""
+}
+
+@derive(std.Json)
+pub struct CloudProvisionResp {
+    pub ok: bool = false
+    pub mcp_url: str = ""
+    pub token: str = ""
+    pub profile_url: str = ""
+    pub error: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -287,6 +306,11 @@ pub struct State {
     pub iap_seq: u64 = 0
     pub iap_error: str = ""
     pub iap_notice: str = ""
+    pub iap_jws: str = ""
+    pub cloud_provisioning: bool = false
+    pub cloud_rotating: bool = false
+    pub cloud_seq: u64 = 0
+    pub cloud_error: str = ""
     pub toast: str = ""
     pub toast_seq: u64 = 0
 }
@@ -346,6 +370,13 @@ pub enum Msg {
     SetTelemetryUrl(str)
     SetTelemetryToken(str)
     ToggleTelemetry(bool)
+    SetMcpMode(McpMode)
+    SetCloudMcpBase(str)
+    ProvisionCloudMcp
+    RotateCloudMcp
+    CloudProvisioned(bool, u32, str)
+    CopyMcpUrl
+    CopyMcpJson
     SetSortOrder(SortOrder)
     TestConnection
     MinifluxTested(bool, u32, str)
@@ -428,8 +459,30 @@ pub fn Config.linkwarden_ready(c: Config) -> bool {
     !trim_slash(c.linkwarden_url).is_empty() && !c.linkwarden_api_key.trim().is_empty()
 }
 
+pub fn Config.effective_telemetry_url(c: Config) -> str {
+    match c.mcp_mode {
+        .BleedrCloud => trim_slash(c.cloud_mcp_url)
+        .SelfHosted => trim_slash(c.telemetry_url)
+    }
+}
+
+pub fn Config.effective_telemetry_token(c: Config) -> str {
+    match c.mcp_mode {
+        .BleedrCloud => {
+            let url = trim_slash(c.cloud_mcp_url)
+            if url.contains("/u/") { "" } else { c.cloud_mcp_token.trim().clone() }
+        }
+        .SelfHosted => c.telemetry_token.trim().clone()
+    }
+}
+
 pub fn Config.telemetry_ready(c: Config) -> bool {
-    c.telemetry_enabled && !trim_slash(c.telemetry_url).is_empty()
+    c.telemetry_enabled && !c.effective_telemetry_url().is_empty()
+}
+
+pub fn mcp_client_config_json(url: str) -> str {
+    let u = native.quoted(url)
+    "{\"mcpServers\":{\"bleedr\":{\"url\":$u}}}"
 }
 
 pub fn karakeep_bookmark_json(url: str, title: str) -> str {
