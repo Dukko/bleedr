@@ -654,7 +654,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 }
                 _ => ()
             }
-            if s.pro_unlocked && s.config.telemetry_ready() {
+            if s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
                 s.testing_telemetry = true
                 any = true
             }
@@ -725,7 +725,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
         }
         .FlushUsage => {
-            if !s.pro_unlocked {
+            if !s.config.telemetry_allowed(s.pro_unlocked) {
                 open_paywall(mut s)
                 return
             }
@@ -879,6 +879,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .SelectAppIcon(name) => {
             if name == s.app_icon { return }
+            if name != "default" && !s.pro_unlocked {
+                open_paywall(mut s)
+                return
+            }
             s.setting_app_icon = move name
             s.app_icon_seq += 1
         }
@@ -1496,7 +1500,7 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
             body
         }) { move r => .CloudProvisioned(r.ok, r.status, r.body.clone()) }
     }
-    if s.testing_telemetry && s.pro_unlocked {
+    if s.testing_telemetry && s.config.telemetry_allowed(s.pro_unlocked) {
         let target_url = s.config.effective_telemetry_url()
         let target_token = s.config.effective_telemetry_token()
         let mcp = is_mcp_endpoint(target_url)
@@ -1706,7 +1710,7 @@ priv fn draw_job(cfg: Config, fr_auth: str, fr_tok: str, ttrss_sid: str, wb_tok:
             }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
         }
         .ReportUsage => {
-            if !pro_unlocked { return }
+            if !cfg.telemetry_allowed(pro_unlocked) { return }
             let url = cfg.effective_telemetry_url()
             let token = cfg.effective_telemetry_token()
             let mcp = is_mcp_endpoint(url)

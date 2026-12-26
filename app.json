@@ -12,13 +12,15 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.example.bleedr",
+      "bundleIdentifier": "com.drukhal.bleedr",
       "supportsTablet": true,
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true,
           "NSAllowsLocalNetworking": true
-        }
+        },
+        "NSLocalNetworkUsageDescription": "Bleedr connects to self-hosted RSS, OPDS, read-later, and MCP servers on your local network."
       },
       "icon": {
         "light": "./assets/icon.png",
@@ -26,7 +28,7 @@
       }
     },
     "android": {
-      "package": "com.example.bleedr",
+      "package": "com.drukhal.bleedr",
       "adaptiveIcon": {
         "backgroundColor": "#12141C",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -746,6 +746,13 @@ pub fn Config.telemetry_ready(c: Config) -> bool {
     c.telemetry_enabled && !c.effective_telemetry_url().is_empty()
 }
 
+pub fn Config.telemetry_allowed(c: Config, pro_unlocked: bool) -> bool {
+    match c.mcp_mode {
+        .SelfHosted => true
+        .BleedrCloud => pro_unlocked
+    }
+}
+
 pub fn mcp_client_config_json(url: str) -> str {
     let u = native.quoted(url)
     "{\"mcpServers\":{\"bleedr\":{\"url\":$u}}}"

@@ -12,12 +12,12 @@ pub fn draw_paywall_sheet(s: State, mut v: native.View<Msg>, look: Look) {
                 v.text("pb_txt", "BLEEDR AI · ONE-TIME UNLOCK", native.Style { font_size: 11.0, weight: .Bold, color: look.read, letter_spacing: 0.7 })
             }
             v.text("pw_title", "Feed your reading taste to your AI agents", native.Style { font: .Serif, font_size: 30.0, line_height: 36.0, weight: .Bold, color: look.ink })
-            v.text("pw_sub", "Keep reading Miniflux, FreshRSS, and local RSS/OPDS feeds free forever. Unlock automated AI-agent taste syncing once — no subscription.", native.Style { font_size: 15.0, line_height: 22.0, color: look.muted })
+            v.text("pw_sub", "Reading feeds and syncing to your own self-hosted MCP server stay free forever. Pay once for managed Bleedr Cloud MCP, exports, and alternate app icons.", native.Style { font_size: 15.0, line_height: 22.0, color: look.muted })
 
             v.col("pw_features", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 16.0 }) { v =>
-                pw_row("f1", "Auto-Sync to MCP Server", "Streams every skip, verified ≥25% read, and save straight to your MCP endpoint.", look.save, mut v, look)
+                pw_row("f1", "24/7 Bleedr Cloud MCP", "Personal HTTPS MCP URL at bleedr.drukhal.dev for Claude, ChatGPT, Cursor, and Antigravity — no server to run.", look.save, mut v, look)
                 pw_row("f2", "Markdown & JSONL Exports", "Share your ranked feed affinity profile with Claude, Gemini, OpenCode, or DuckDB.", look.reader, mut v, look)
-                pw_row("f3", "Instant Cloud MCP or Self-Host", "One-tap personal MCP URL for Claude, ChatGPT, and Cursor — or point at your own server.", look.read, mut v, look)
+                pw_row("f3", "Alternate App Icons", "Unlock the Editorial light icon and the crimson Bleeding icon alongside Classic.", look.read, mut v, look)
                 pw_row("f4", "Pay Once, Own Forever", "Single non-consumable purchase billed by Apple. Family & device restores supported.", look.amber, mut v, look)
             }
 
@@ -65,7 +65,7 @@ pub fn draw_paywall_sheet(s: State, mut v: native.View<Msg>, look: Look) {
                 })
             }
 
-            v.text("pw_foot", "One-time non-consumable purchase billed through your Apple Account. Core Miniflux, FreshRSS, Local RSS/OPDS, Karakeep, Readeck, and Linkwarden reading stay free.", native.Style { font_size: 11.0, line_height: 16.0, color: look.muted, text_align: .Center })
+            v.text("pw_foot", "One-time non-consumable purchase billed through your Apple Account. Core reading, self-hosted feeds, and self-hosted MCP auto-sync stay free.", native.Style { font_size: 11.0, line_height: 16.0, color: look.muted, text_align: .Center })
         }
     }
 }

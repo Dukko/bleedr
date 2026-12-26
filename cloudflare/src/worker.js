@@ -328,6 +328,16 @@ async function handleProvisionOrRotate(request, env, rotate) {
   })
 }
 
+function resolveScreenshots(env) {
+  const base = env.SCREENSHOT_BASE_URL ? String(env.SCREENSHOT_BASE_URL).replace(/\/+$/, '') : ''
+  return {
+    deck: env.SCREENSHOT_DECK_URL || (base ? `${base}/screen-deck.png` : ''),
+    reader: env.SCREENSHOT_READER_URL || (base ? `${base}/screen-reader.png` : ''),
+    insights: env.SCREENSHOT_INSIGHTS_URL || (base ? `${base}/screen-insights.png` : ''),
+    settings: env.SCREENSHOT_SETTINGS_URL || (base ? `${base}/screen-settings.png` : ''),
+  }
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -338,7 +348,7 @@ export default {
     const pathname = url.pathname
 
     if ((pathname === '/' || pathname === '/index.html') && request.method === 'GET') {
-      return new Response(landingHtml(), {
+      return new Response(landingHtml(resolveScreenshots(env)), {
         status: 200,
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       })

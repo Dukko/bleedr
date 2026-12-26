@@ -1,6 +1,6 @@
 # Bleedr App Store & StoreKit 2 Setup
 
-The `appstore` branch gates **MCP auto-sync**, **webhook reporting**, and **Markdown/JSONL taste profile exports** behind a single **\$1.99 non-consumable** StoreKit 2 in-app purchase (`bleedr.pro.mcp`), while keeping the core Miniflux + Karakeep swipe reader and on-device Insights teaser 100% free.
+The `appstore` branch gates **24/7 managed Bleedr Cloud MCP**, **Markdown/JSONL taste profile exports**, and **alternate app icons** (`Editorial` and `Bleeding`) behind a single **\$1.99 non-consumable** StoreKit 2 in-app purchase (`bleedr.pro.mcp`). The core swipe reader, all 9 feed sources, all 8 save targets, local OPDS/OPML, on-device Insights, **self-hosted MCP auto-sync & webhooks**, and the default `Classic` app icon stay 100% free.
 
 ## 1. Local Testing in Xcode (No App Store Connect Required)
 
@@ -38,6 +38,7 @@ Live production URLs:
 - **Cloud MCP Relay:** `https://bleedr.drukhal.dev`
 - **Privacy Policy URL:** `https://bleedr.drukhal.dev/privacy`
 - **Support URL:** `https://bleedr.drukhal.dev/support`
+- **Support Email:** `bleedr-support@drukhal.dev`
 
 See [cloudflare/README.md](cloudflare/README.md) for setup and deployment commands, then update `CLOUD_MCP_BASE_URL` in `src/model.blood` if deploying your own Worker domain.
 

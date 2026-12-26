@@ -280,7 +280,7 @@ priv fn draw_pro_card(s: State, mut v: native.View<Msg>, look: Look) {
                 v.text("pp", badge_txt, native.Style { font_size: 11.0, weight: .Bold, color: badge_tint })
             }
         }
-        v.text("pro_desc", if s.pro_unlocked { "MCP auto-sync and Markdown/JSONL taste exports are unlocked on this device." } else { "One-time purchase unlocks automated MCP server sync, webhooks, and Markdown/JSONL exports for your AI agents." }, native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        v.text("pro_desc", if s.pro_unlocked { "Bleedr Cloud MCP, Markdown/JSONL exports, and alternate app icons are unlocked on this device." } else { "One-time purchase unlocks 24/7 Bleedr Cloud MCP, Markdown/JSONL exports, and alternate app icons. Self-hosted MCP stays free." }, native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
         if !s.pro_unlocked {
             v.button("pro_unlock", "Unlock Bleedr AI · ${s.pro_price}", .OpenPaywall, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
         }
@@ -289,14 +289,6 @@ priv fn draw_pro_card(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
-    if !s.pro_unlocked {
-        v.col("sec_tel_locked", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
-            v.text("tl_t", "AI Taste MCP Server", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
-            v.text("tl_d", "Unlock Bleedr AI to auto-POST every skip, verified ≥25% read, and save to your Streamable HTTP MCP server (record_reading_event, get_taste_profile, get_feed_stats).", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
-            v.button("tl_unlock", "Unlock Bleedr AI (${s.pro_price})", .OpenPaywall, native.Style { padding_y: 12.0, radius: 12.0, background: look.surface_alt, color: look.read, font_size: 14.0, weight: .Bold })
-        }
-        return
-    }
     v.col("sec_tel", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("tel_head", native.Style { justify: .Between, align: .Center }) { v =>
             v.text("tel_title", "Usage Data Stack", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
@@ -308,30 +300,35 @@ priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: nativ
         }
         match s.config.mcp_mode {
             .BleedrCloud => {
-                v.text("cl_hint", "Instant HTTPS MCP link provisioned from your App Store receipt. Works 24/7 with Claude, ChatGPT, Cursor, Claude Code, and Antigravity.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
-                if !s.cloud_error.is_empty() {
-                    v.col("cl_err", native.Style { padding: 11.0, radius: 11.0, background: look.read.fade(0.14) }) { v =>
-                        v.text("ce_txt", s.cloud_error, native.Style { font_size: 12.0, line_height: 17.0, color: look.read })
-                    }
-                }
-                if !s.config.cloud_mcp_url.is_empty() {
-                    v.col("cl_url_card", native.Style { padding: 12.0, radius: 12.0, background: look.surface_alt, border_width: 1.0, border_color: look.line, gap: 4.0 }) { v =>
-                        v.text("cu_lbl", "Personal MCP URL", native.Style { font_size: 11.0, weight: .Semibold, color: look.muted })
-                        v.lines("cu_val", s.config.cloud_mcp_url, 2, native.Style { font_size: 12.0, color: look.ink })
-                    }
-                    v.row("cl_copy_row", native.Style { gap: 8.0 }) { v =>
-                        v.button("copy_mcp_url", "Copy MCP URL", .CopyMcpUrl, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.ink, color: look.paper, font_size: 13.0, weight: .Semibold })
-                        v.button("copy_mcp_json", "Copy JSON", .CopyMcpJson, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.reader.fade(0.16), color: look.reader, font_size: 13.0, weight: .Semibold })
-                    }
-                    v.button("rotate_mcp", if s.cloud_provisioning { "Rotating…" } else { "Rotate Secret Link" }, .RotateCloudMcp, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.read, font_size: 13.0, weight: .Semibold })
+                if !s.pro_unlocked {
+                    v.text("cl_lock_hint", "Instant 24/7 HTTPS MCP URL provisioned from your App Store receipt — no server to run or maintain. Or switch to Self-Hosted for free.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                    v.button("cl_unlock", "Unlock Bleedr AI · ${s.pro_price}", .OpenPaywall, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
                 } else {
-                    v.button("provision_mcp", if s.cloud_provisioning { "Provisioning…" } else { "Create My MCP Link" }, .ProvisionCloudMcp, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
+                    v.text("cl_hint", "Instant HTTPS MCP link provisioned from your App Store receipt. Works 24/7 with Claude, ChatGPT, Cursor, Claude Code, and Antigravity.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                    if !s.cloud_error.is_empty() {
+                        v.col("cl_err", native.Style { padding: 11.0, radius: 11.0, background: look.read.fade(0.14) }) { v =>
+                            v.text("ce_txt", s.cloud_error, native.Style { font_size: 12.0, line_height: 17.0, color: look.read })
+                        }
+                    }
+                    if !s.config.cloud_mcp_url.is_empty() {
+                        v.col("cl_url_card", native.Style { padding: 12.0, radius: 12.0, background: look.surface_alt, border_width: 1.0, border_color: look.line, gap: 4.0 }) { v =>
+                            v.text("cu_lbl", "Personal MCP URL", native.Style { font_size: 11.0, weight: .Semibold, color: look.muted })
+                            v.lines("cu_val", s.config.cloud_mcp_url, 2, native.Style { font_size: 12.0, color: look.ink })
+                        }
+                        v.row("cl_copy_row", native.Style { gap: 8.0 }) { v =>
+                            v.button("copy_mcp_url", "Copy MCP URL", .CopyMcpUrl, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.ink, color: look.paper, font_size: 13.0, weight: .Semibold })
+                            v.button("copy_mcp_json", "Copy JSON", .CopyMcpJson, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.reader.fade(0.16), color: look.reader, font_size: 13.0, weight: .Semibold })
+                        }
+                        v.button("rotate_mcp", if s.cloud_provisioning { "Rotating…" } else { "Rotate Secret Link" }, .RotateCloudMcp, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.read, font_size: 13.0, weight: .Semibold })
+                    } else {
+                        v.button("provision_mcp", if s.cloud_provisioning { "Provisioning…" } else { "Create My MCP Link" }, .ProvisionCloudMcp, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
+                    }
+                    v.text("cl_host_lbl", "Cloud Relay Host", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                    v.field("cl_host", s.config.cloud_mcp_base, native.Field { placeholder: "https://bleedr.drukhal.dev", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetCloudMcpBase(move t) }
                 }
-                v.text("cl_host_lbl", "Cloud Relay Host", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-                v.field("cl_host", s.config.cloud_mcp_base, native.Field { placeholder: "https://bleedr.drukhal.dev", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetCloudMcpBase(move t) }
             }
             .SelfHosted => {
-                v.text("tel_hint", "Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                v.text("tel_hint", "Free on every install. Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
                 v.text("tel_u_lbl", "MCP Server or Webhook URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                 v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/bleedr/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
                 v.text("tel_k_lbl", "Bearer Token (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
@@ -372,16 +369,21 @@ priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
 priv fn draw_icon_section(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_icon", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.text("ico_title", "App Icon", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
-        v.text("ico_desc", "Choose the home screen icon for Bleedr.", native.Style { font_size: 13.0, color: look.muted })
+        let desc = if s.pro_unlocked {
+            "Choose the home screen icon for Bleedr."
+        } else {
+            "Choose the home screen icon for Bleedr. Editorial & Bleeding unlock with Bleedr AI."
+        }
+        v.text("ico_desc", desc, native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
         v.row("ico_row", native.Style { gap: 10.0 }) { v =>
-            draw_icon_tile("icon_default", "Classic", "default", "asset:icon.png", s.app_icon, mut v, look)
-            draw_icon_tile("icon_editorial", "Editorial", "AppIconEditorial", "asset:icon-editorial.png", s.app_icon, mut v, look)
-            draw_icon_tile("icon_bleeding", "Bleeding", "AppIconBleeding", "asset:icon-bleeding.png", s.app_icon, mut v, look)
+            draw_icon_tile("icon_default", "Classic", "default", "asset:icon.png", s.app_icon, false, mut v, look)
+            draw_icon_tile("icon_editorial", "Editorial", "AppIconEditorial", "asset:icon-editorial.png", s.app_icon, !s.pro_unlocked, mut v, look)
+            draw_icon_tile("icon_bleeding", "Bleeding", "AppIconBleeding", "asset:icon-bleeding.png", s.app_icon, !s.pro_unlocked, mut v, look)
         }
     }
 }
 
-priv fn draw_icon_tile(key: str, label: str, icon_name: str, asset_url: str, active: str, mut v: native.View<Msg>, look: Look) {
+priv fn draw_icon_tile(key: str, label: str, icon_name: str, asset_url: str, active: str, locked: bool, mut v: native.View<Msg>, look: Look) {
     let selected = active == icon_name
     v.col(key, native.Style {
         flex: 1.0
@@ -400,6 +402,8 @@ priv fn draw_icon_tile(key: str, label: str, icon_name: str, asset_url: str, act
         v.text("lbl", label, native.Style { font_size: 12.0, weight: if selected { .Bold } else { .Medium }, color: if selected { look.ink } else { look.muted } })
         if selected {
             v.text("ck", "Active", native.Style { font_size: 10.0, weight: .Bold, color: look.reader })
+        } else if locked {
+            v.text("lk", "PRO", native.Style { font_size: 10.0, weight: .Bold, color: look.read })
         }
     }
 }

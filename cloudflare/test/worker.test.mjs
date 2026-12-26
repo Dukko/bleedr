@@ -621,7 +621,23 @@ test('public landing, privacy, and support routes return 200 text/html', async (
     assert.equal(res.status, 200)
     assert.match(res.headers.get('content-type'), /text\/html/)
     assert.match(res.text, new RegExp(needle))
+    assert.match(res.text, /bleedr-support@drukhal\.dev/)
   }
+})
+
+test('screenshot env vars inject drop-in iOS PNG images on landing page', async () => {
+  const baseEnv = makeEnv(chain, { SCREENSHOT_BASE_URL: 'https://cdn.bleedr.test/shots/' })
+  const baseRes = await req(baseEnv, '/')
+  assert.equal(baseRes.status, 200)
+  assert.match(baseRes.text, /<img class="ios-shot" data-slot="deck" src="https:\/\/cdn\.bleedr\.test\/shots\/screen-deck\.png"/)
+  assert.match(baseRes.text, /<img class="ios-shot" data-slot="reader" src="https:\/\/cdn\.bleedr\.test\/shots\/screen-reader\.png"/)
+  assert.match(baseRes.text, /<img class="ios-shot" data-slot="insights" src="https:\/\/cdn\.bleedr\.test\/shots\/screen-insights\.png"/)
+  assert.match(baseRes.text, /<img class="ios-shot" data-slot="settings" src="https:\/\/cdn\.bleedr\.test\/shots\/screen-settings\.png"/)
+
+  const overrideEnv = makeEnv(chain, { SCREENSHOT_DECK_URL: 'https://cdn.bleedr.test/custom-deck.png' })
+  const overrideRes = await req(overrideEnv, '/')
+  assert.equal(overrideRes.status, 200)
+  assert.match(overrideRes.text, /src="https:\/\/cdn\.bleedr\.test\/custom-deck\.png"/)
 })
 
 test('taste stats resolve duplicate article events cleanly', async () => {

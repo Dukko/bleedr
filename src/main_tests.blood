@@ -157,18 +157,40 @@ test "readeck, linkwarden, and local share save modes work" {
     assert t3.called("share", "text").contains("https://systems.real.net/post-1")
 }
 
-test "free tier keeps reading free but gates MCP sync and exports behind paywall" {
+test "free tier allows self-hosted MCP sync while gating Cloud MCP, exports, and alternate icons" {
     let t = native.Test.open<State, Msg>(free_state(sample_config_direct()), draw, on)
     t.drag("root/main/tabs/stack/stack_page/deck/card_2001", -180.0, 10.0, 150.0)
     assert t.app.state.deck.top == 1
     assert t.app.state.usage_log.len() == 1
+    let saw_self_report = false
     for j in t.app.state.jobs {
-        assert !(j.kind is .ReportUsage)
+        if j.kind is .ReportUsage && j.entry_id == 2001 { saw_self_report = true }
     }
+    assert saw_self_report
+
     t.open_tab("root/main/tabs/insights")
     t.tap("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/export_card/ex_btns/exp_md")
     assert t.app.state.paywall_open
     assert t.has("root/paywall")
+    t.back()
+    assert !t.app.state.paywall_open
+
+    t.open_tab("root/main/tabs/settings")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icon/ico_row/icon_bleeding")
+    assert t.app.state.setting_app_icon.is_empty()
+    assert t.app.state.paywall_open
+
+    let cloud_cfg = Config {
+        mcp_mode: .BleedrCloud
+        cloud_mcp_url: "https://mcp.bleedr.test/u/x/mcp"
+        telemetry_enabled: true
+        ..sample_config_direct()
+    }
+    let tc = native.Test.open<State, Msg>(free_state(cloud_cfg), draw, on)
+    tc.drag("root/main/tabs/stack/stack_page/deck/card_2001", -180.0, 10.0, 150.0)
+    for j in tc.app.state.jobs {
+        assert !(j.kind is .ReportUsage)
+    }
 }
 
 test "storekit 2 purchase, cancel, pending, restore, and entitlement updates work" {
@@ -686,6 +708,7 @@ test "settings app icon picker calls BleedrStore.setAppIcon and updates active i
         seen_loaded: true
         pro_checked: true
         pro_product_loaded: true
+        pro_unlocked: true
         app_icon_loaded: true
         place: .Settings
     }, draw, on)
