@@ -383,3 +383,128 @@ pub fn url_encode(raw: str) -> str {
 priv fn hex_upper(n: u8) -> u8 {
     if n < 10 { '0' + n } else { 'A' + (n - 10) }
 }
+
+priv const B64_CHARS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+pub fn base64_encode(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = raw.len()
+    let i: u64 = 0
+    while i < n {
+        let b0 = raw.byte(i).to_u64()
+        let has1 = i + 1 < n
+        let has2 = i + 2 < n
+        let b1: u64 = if has1 { raw.byte(i + 1).to_u64() } else { 0 }
+        let b2: u64 = if has2 { raw.byte(i + 2).to_u64() } else { 0 }
+        let triple = (b0 << 16) | (b1 << 8) | b2
+        out.push_byte(B64_CHARS.byte((triple >> 18) & 63))
+        out.push_byte(B64_CHARS.byte((triple >> 12) & 63))
+        out.push_byte(if has1 { B64_CHARS.byte((triple >> 6) & 63) } else { '=' })
+        out.push_byte(if has2 { B64_CHARS.byte(triple & 63) } else { '=' })
+        i += 3
+    }
+    out.to_str() catch { _ => "" }
+}
+
+pub fn parse_feedbin_unread_ids(body: str) -> str {
+    let ids = std.json.decode<Vec<u64>>(body) catch { _ => return "" }
+    if ids.is_empty() { return "" }
+    let limit: u64 = if ids.len() < 50 { ids.len() } else { 50 }
+    let out = ""
+    for i in 0..limit {
+        if i > 0 { out.push(",") }
+        out.push("${ids[i]}")
+    }
+    out
+}
+
+pub fn parse_feedbin_entries(body: str) -> Vec<Entry> {
+    let items = std.json.decode<Vec<FeedbinEntry>>(body) catch { _ => return [] }
+    let out: Vec<Entry> = []
+    for item in items {
+        let html = if !item.content.is_empty() { item.content.clone() } else { item.summary.clone() }
+        let dom = domain_of(item.url)
+        let ftitle = if !dom.is_empty() { dom } else { "Feedbin" }
+        out.push(Entry {
+            id: item.id
+            remote_id: "${item.id}"
+            feed_id: item.feed_id
+            title: item.title.clone()
+            url: item.url.clone()
+            author: item.author.clone()
+            published_at: item.published.clone()
+            content: html.clone()
+            reading_time: estimate_mins(html)
+            feed: FeedInfo { id: item.feed_id, title: ftitle }
+        })
+    }
+    out
+}
+
+pub fn parse_feedly_entries(body: str) -> Vec<Entry> {
+    let res = std.json.decode<FeedlyStreamResp>(body) catch { _ => return [] }
+    let out: Vec<Entry> = []
+    for item in res.items {
+        let url = if !item.canonical.is_empty() { item.canonical[0].href.clone() } else if !item.alternate.is_empty() { item.alternate[0].href.clone() } else { "" }
+        let html = if !item.content.content.is_empty() { item.content.content.clone() } else { item.summary.content.clone() }
+        let ftitle = if !item.origin.title.is_empty() { item.origin.title.clone() } else { domain_of(url) }
+        let fid = stable_entry_id(item.origin.streamId)
+        out.push(Entry {
+            id: stable_entry_id(item.id)
+            remote_id: item.id.clone()
+            feed_id: fid
+            title: item.title.clone()
+            url
+            author: item.author.clone()
+            content: html.clone()
+            reading_time: estimate_mins(html)
+            tags: item.keywords.clone()
+            feed: FeedInfo { id: fid, title: ftitle }
+        })
+    }
+    out
+}
+
+pub fn parse_nextcloud_entries(body: str) -> Vec<Entry> {
+    let res = std.json.decode<NextcloudItemsResp>(body) catch { _ => return [] }
+    let out: Vec<Entry> = []
+    for item in res.items {
+        let dom = domain_of(item.url)
+        let ftitle = if !dom.is_empty() { dom } else { "Nextcloud News" }
+        out.push(Entry {
+            id: item.id
+            remote_id: "${item.id}"
+            feed_id: item.feedId
+            title: item.title.clone()
+            url: item.url.clone()
+            author: item.author.clone()
+            content: item.body.clone()
+            reading_time: estimate_mins(item.body)
+            feed: FeedInfo { id: item.feedId, title: ftitle }
+        })
+    }
+    out
+}
+
+pub fn parse_ttrss_entries(body: str) -> Vec<Entry> {
+    let res = std.json.decode<TtrssHeadlinesResp>(body) catch { _ => return [] }
+    if res.status != 0 { return [] }
+    let out: Vec<Entry> = []
+    for item in res.content {
+        let fid: u64 = if item.feed_id > 0 { item.feed_id.to_u64() } else { 0 }
+        let ftitle = if !item.feed_title.is_empty() { item.feed_title.clone() } else { domain_of(item.link) }
+        out.push(Entry {
+            id: item.id
+            remote_id: "${item.id}"
+            feed_id: fid
+            title: item.title.clone()
+            url: item.link.clone()
+            author: item.author.clone()
+            content: item.content.clone()
+            reading_time: estimate_mins(item.content)
+            tags: item.tags.clone()
+            feed: FeedInfo { id: fid, title: ftitle }
+        })
+    }
+    out
+}

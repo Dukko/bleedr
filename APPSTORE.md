@@ -32,8 +32,14 @@ This branch includes a zero-dependency **Cloudflare Workers + D1** backend under
 - Verifies Apple's **StoreKit 2 JWS (`x5c` + ES256)** certificate chain against the pinned **Apple Root CA - G3** fingerprint.
 - Provisions deterministic per-user endpoints (`POST /v1/provision`) and supports secret link rotation (`POST /v1/rotate`) without losing history.
 - Also supports single-tenant `API_TOKEN` mode for 1-click personal deployments.
+- Serves public **Landing**, **Privacy Policy**, and **Support** pages at `/`, `/privacy`, and `/support`.
 
-See [cloudflare/README.md](cloudflare/README.md) for setup and deployment commands, then update `CLOUD_MCP_BASE_URL` in `src/model.blood` to match your Worker's domain.
+Live production URLs:
+- **Cloud MCP Relay:** `https://bleedr.drukhal.dev`
+- **Privacy Policy URL:** `https://bleedr.drukhal.dev/privacy`
+- **Support URL:** `https://bleedr.drukhal.dev/support`
+
+See [cloudflare/README.md](cloudflare/README.md) for setup and deployment commands, then update `CLOUD_MCP_BASE_URL` in `src/model.blood` if deploying your own Worker domain.
 
 ## 4. App Review Checklist
 

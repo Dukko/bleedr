@@ -1,16 +1,16 @@
 namespace app
 
 pub const PRO_PRODUCT_ID: str = "bleedr.pro.mcp"
-pub const CLOUD_MCP_BASE_URL: str = "https://mcp.bleedr.app"
+pub const CLOUD_MCP_BASE_URL: str = "https://bleedr.drukhal.dev"
 
 @derive(Copy, Eq, std.Json)
 pub enum McpMode { BleedrCloud, SelfHosted }
 
 @derive(Copy, Eq, std.Json)
-pub enum FeedSource { Miniflux, FreshRss, LocalFeeds }
+pub enum FeedSource { Miniflux, FreshRss, Feedbin, Feedly, BazQux, TheOldReader, NextcloudNews, TinyTinyRss, LocalFeeds }
 
 @derive(Copy, Eq, std.Json)
-pub enum SaveMode { DirectKarakeep, Readeck, Linkwarden, MinifluxIntegration, LocalShare }
+pub enum SaveMode { DirectKarakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden, MinifluxIntegration, LocalShare }
 
 @derive(Copy, Eq, std.Json)
 pub enum SortOrder { Newest, Oldest }
@@ -27,7 +27,18 @@ pub enum JobKind {
     MarkUnread
     FreshRssMarkRead
     FreshRssMarkUnread
+    FeedbinMarkRead
+    FeedbinMarkUnread
+    FeedlyMarkRead
+    FeedlyMarkUnread
+    NextcloudMarkRead
+    NextcloudMarkUnread
+    TtrssMarkRead
+    TtrssMarkUnread
     KarakeepDirect
+    ReadwiseSave
+    RaindropSave
+    WallabagSave
     ReadeckSave
     LinkwardenSave
     MinifluxSave
@@ -48,10 +59,30 @@ pub struct Config {
     pub freshrss_url: str = ""
     pub freshrss_user: str = ""
     pub freshrss_pass: str = ""
+    pub feedbin_email: str = ""
+    pub feedbin_pass: str = ""
+    pub feedly_token: str = ""
+    pub bazqux_user: str = ""
+    pub bazqux_pass: str = ""
+    pub oldreader_user: str = ""
+    pub oldreader_pass: str = ""
+    pub nextcloud_url: str = ""
+    pub nextcloud_user: str = ""
+    pub nextcloud_pass: str = ""
+    pub ttrss_url: str = ""
+    pub ttrss_user: str = ""
+    pub ttrss_pass: str = ""
     pub local_feeds: Vec<str> = []
     pub save_mode: SaveMode = .DirectKarakeep
     pub karakeep_url: str = ""
     pub karakeep_api_key: str = ""
+    pub readwise_token: str = ""
+    pub raindrop_token: str = ""
+    pub wallabag_url: str = ""
+    pub wallabag_client_id: str = ""
+    pub wallabag_client_secret: str = ""
+    pub wallabag_user: str = ""
+    pub wallabag_pass: str = ""
     pub readeck_url: str = ""
     pub readeck_api_key: str = ""
     pub linkwarden_url: str = ""
@@ -60,7 +91,7 @@ pub struct Config {
     pub telemetry_token: str = ""
     pub telemetry_enabled: bool = true
     pub mcp_mode: McpMode = .BleedrCloud
-    pub cloud_mcp_base: str = "https://mcp.bleedr.app"
+    pub cloud_mcp_base: str = "https://bleedr.drukhal.dev"
     pub cloud_mcp_url: str = ""
     pub cloud_mcp_token: str = ""
     pub sort_order: SortOrder = .Newest
@@ -150,6 +181,100 @@ pub struct GReaderResponse {
 }
 
 @derive(std.Json)
+pub struct FeedbinEntry {
+    pub id: u64 = 0
+    pub feed_id: u64 = 0
+    pub title: str = ""
+    pub url: str = ""
+    pub author: str = ""
+    pub content: str = ""
+    pub summary: str = ""
+    pub published: str = ""
+}
+
+@derive(std.Json)
+pub struct FeedlyProfileResp {
+    pub id: str = ""
+    pub email: str = ""
+    pub fullName: str = ""
+}
+
+@derive(std.Json)
+pub struct FeedlyContent {
+    pub content: str = ""
+}
+
+@derive(std.Json)
+pub struct FeedlyItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub author: str = ""
+    pub published: i64 = 0
+    pub canonical: Vec<GReaderHref> = []
+    pub alternate: Vec<GReaderHref> = []
+    pub content: FeedlyContent = FeedlyContent {}
+    pub summary: GReaderSummary = GReaderSummary {}
+    pub origin: GReaderOrigin = GReaderOrigin {}
+    pub keywords: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct FeedlyStreamResp {
+    pub items: Vec<FeedlyItem> = []
+}
+
+@derive(std.Json)
+pub struct NextcloudItem {
+    pub id: u64 = 0
+    pub url: str = ""
+    pub title: str = ""
+    pub author: str = ""
+    pub body: str = ""
+    pub feedId: u64 = 0
+    pub pubDate: i64 = 0
+}
+
+@derive(std.Json)
+pub struct NextcloudItemsResp {
+    pub items: Vec<NextcloudItem> = []
+}
+
+@derive(std.Json)
+pub struct TtrssLoginContent {
+    pub session_id: str = ""
+    pub error: str = ""
+}
+
+@derive(std.Json)
+pub struct TtrssLoginResp {
+    pub status: i64 = 0
+    pub content: TtrssLoginContent = TtrssLoginContent {}
+}
+
+@derive(std.Json)
+pub struct TtrssItem {
+    pub id: u64 = 0
+    pub title: str = ""
+    pub link: str = ""
+    pub author: str = ""
+    pub content: str = ""
+    pub feed_id: i64 = 0
+    pub feed_title: str = ""
+    pub tags: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct TtrssHeadlinesResp {
+    pub status: i64 = 0
+    pub content: Vec<TtrssItem> = []
+}
+
+@derive(std.Json)
+pub struct WallabagTokenResp {
+    pub access_token: str = ""
+}
+
+@derive(std.Json)
 pub struct StoreProductResp {
     pub available: bool = false
     pub id: str = ""
@@ -178,6 +303,13 @@ pub struct CloudProvisionResp {
     pub mcp_url: str = ""
     pub token: str = ""
     pub profile_url: str = ""
+    pub error: str = ""
+}
+
+@derive(std.Json)
+pub struct AppIconResp {
+    pub ok: bool = false
+    pub icon: str = "default"
     pub error: str = ""
 }
 
@@ -278,6 +410,16 @@ pub struct State {
     pub freshrss_token: str = ""
     pub freshrss_logging_in: bool = false
     pub freshrss_fetching_token: bool = false
+    pub feed_picker_open: bool = false
+    pub save_picker_open: bool = false
+    pub feedbin_ids_pending: str = ""
+    pub feedly_user_id: str = ""
+    pub feedly_fetching_profile: bool = false
+    pub ttrss_sid: str = ""
+    pub ttrss_logging_in: bool = false
+    pub wallabag_token: str = ""
+    pub wallabag_logging_in: bool = false
+    pub wallabag_auth_seq: u64 = 0
     pub card_shown_at: i64 = 0
     pub reader_open: bool = false
     pub reader_entry: Entry = Entry {}
@@ -292,6 +434,8 @@ pub struct State {
     pub full_error: str = ""
     pub testing_miniflux: bool = false
     pub testing_karakeep: bool = false
+    pub testing_source: bool = false
+    pub testing_save: bool = false
     pub testing_telemetry: bool = false
     pub test_seq: u64 = 0
     pub test_status: str = ""
@@ -311,6 +455,10 @@ pub struct State {
     pub cloud_rotating: bool = false
     pub cloud_seq: u64 = 0
     pub cloud_error: str = ""
+    pub app_icon: str = "default"
+    pub app_icon_loaded: bool = false
+    pub setting_app_icon: str = ""
+    pub app_icon_seq: u64 = 0
     pub toast: str = ""
     pub toast_seq: u64 = 0
 }
@@ -340,6 +488,14 @@ pub enum Msg {
     FreshRssLoggedIn(bool, u32, str)
     FreshRssTokenLoaded(bool, u32, str)
     FreshRssEntriesLoaded(bool, u32, str)
+    FeedbinUnreadLoaded(bool, u32, str)
+    FeedbinEntriesLoaded(bool, u32, str)
+    FeedlyProfileLoaded(bool, u32, str)
+    FeedlyEntriesLoaded(bool, u32, str)
+    NextcloudEntriesLoaded(bool, u32, str)
+    TtrssLoggedIn(bool, u32, str)
+    TtrssEntriesLoaded(bool, u32, str)
+    WallabagLoggedIn(bool, u32, str)
     JobDone(u64, bool, u32, str)
     RetryFailedJobs
     ClearFailedJobs
@@ -348,12 +504,27 @@ pub enum Msg {
     FontSmaller
     FontLarger
     ToggleFont
+    ToggleFeedPicker
+    ToggleSavePicker
     SetFeedSource(FeedSource)
     SetMinifluxUrl(str)
     SetMinifluxKey(str)
     SetFreshRssUrl(str)
     SetFreshRssUser(str)
     SetFreshRssPass(str)
+    SetFeedbinEmail(str)
+    SetFeedbinPass(str)
+    SetFeedlyToken(str)
+    SetBazQuxUser(str)
+    SetBazQuxPass(str)
+    SetOldReaderUser(str)
+    SetOldReaderPass(str)
+    SetNextcloudUrl(str)
+    SetNextcloudUser(str)
+    SetNextcloudPass(str)
+    SetTtrssUrl(str)
+    SetTtrssUser(str)
+    SetTtrssPass(str)
     SetNewFeedInput(str)
     AddLocalFeed
     RemoveLocalFeed(u64)
@@ -363,6 +534,13 @@ pub enum Msg {
     SetSaveMode(SaveMode)
     SetKarakeepUrl(str)
     SetKarakeepKey(str)
+    SetReadwiseToken(str)
+    SetRaindropToken(str)
+    SetWallabagUrl(str)
+    SetWallabagClientId(str)
+    SetWallabagClientSecret(str)
+    SetWallabagUser(str)
+    SetWallabagPass(str)
     SetReadeckUrl(str)
     SetReadeckKey(str)
     SetLinkwardenUrl(str)
@@ -381,6 +559,8 @@ pub enum Msg {
     TestConnection
     MinifluxTested(bool, u32, str)
     KarakeepTested(bool, u32, str)
+    SourceTested(bool, u32, str)
+    SaveTested(bool, u32, str)
     TelemetryTested(bool, u32, str)
     SaveSettings
     FlushUsage
@@ -400,6 +580,9 @@ pub enum Msg {
     EntitlementUpdated(bool, str)
     Leave
     Return
+    SelectAppIcon(str)
+    AppIconLoaded(bool, str)
+    AppIconChanged(bool, str)
     HideToast
 }
 
@@ -416,6 +599,47 @@ pub fn freshrss_base(raw: str) -> str {
     if base.is_empty() { return "" }
     if base.ends_with("/api/greader.php") { return base }
     "$base/api/greader.php"
+}
+
+pub fn greader_base(c: Config) -> str {
+    match c.feed_source {
+        .FreshRss => freshrss_base(c.freshrss_url)
+        .BazQux => "https://www.bazqux.com"
+        .TheOldReader => "https://theoldreader.com"
+        _ => ""
+    }
+}
+
+pub fn greader_user(c: Config) -> str {
+    match c.feed_source {
+        .FreshRss => c.freshrss_user.trim().clone()
+        .BazQux => c.bazqux_user.trim().clone()
+        .TheOldReader => c.oldreader_user.trim().clone()
+        _ => ""
+    }
+}
+
+pub fn greader_pass(c: Config) -> str {
+    match c.feed_source {
+        .FreshRss => c.freshrss_pass.clone()
+        .BazQux => c.bazqux_pass.clone()
+        .TheOldReader => c.oldreader_pass.clone()
+        _ => ""
+    }
+}
+
+pub fn nextcloud_base(raw: str) -> str {
+    let base = trim_slash(raw)
+    if base.is_empty() { return "" }
+    if base.ends_with("/api/v1-3") { return base }
+    "$base/index.php/apps/news/api/v1-3"
+}
+
+pub fn ttrss_api_url(raw: str) -> str {
+    let base = trim_slash(raw)
+    if base.is_empty() { return "" }
+    if base.ends_with("/api") { return "$base/" }
+    "$base/api/"
 }
 
 pub fn domain_of(url: str) -> str {
@@ -435,6 +659,30 @@ pub fn Config.freshrss_ready(c: Config) -> bool {
     !trim_slash(c.freshrss_url).is_empty() && !c.freshrss_user.trim().is_empty() && !c.freshrss_pass.trim().is_empty()
 }
 
+pub fn Config.feedbin_ready(c: Config) -> bool {
+    !c.feedbin_email.trim().is_empty() && !c.feedbin_pass.trim().is_empty()
+}
+
+pub fn Config.feedly_ready(c: Config) -> bool {
+    !c.feedly_token.trim().is_empty()
+}
+
+pub fn Config.bazqux_ready(c: Config) -> bool {
+    !c.bazqux_user.trim().is_empty() && !c.bazqux_pass.trim().is_empty()
+}
+
+pub fn Config.oldreader_ready(c: Config) -> bool {
+    !c.oldreader_user.trim().is_empty() && !c.oldreader_pass.trim().is_empty()
+}
+
+pub fn Config.nextcloud_ready(c: Config) -> bool {
+    !trim_slash(c.nextcloud_url).is_empty() && !c.nextcloud_user.trim().is_empty() && !c.nextcloud_pass.trim().is_empty()
+}
+
+pub fn Config.ttrss_ready(c: Config) -> bool {
+    !trim_slash(c.ttrss_url).is_empty() && !c.ttrss_user.trim().is_empty() && !c.ttrss_pass.trim().is_empty()
+}
+
 pub fn Config.local_feeds_ready(c: Config) -> bool {
     !c.local_feeds.is_empty()
 }
@@ -443,12 +691,30 @@ pub fn Config.source_ready(c: Config) -> bool {
     match c.feed_source {
         .Miniflux => c.miniflux_ready()
         .FreshRss => c.freshrss_ready()
+        .Feedbin => c.feedbin_ready()
+        .Feedly => c.feedly_ready()
+        .BazQux => c.bazqux_ready()
+        .TheOldReader => c.oldreader_ready()
+        .NextcloudNews => c.nextcloud_ready()
+        .TinyTinyRss => c.ttrss_ready()
         .LocalFeeds => c.local_feeds_ready()
     }
 }
 
 pub fn Config.karakeep_direct_ready(c: Config) -> bool {
     !trim_slash(c.karakeep_url).is_empty() && !c.karakeep_api_key.trim().is_empty()
+}
+
+pub fn Config.readwise_ready(c: Config) -> bool {
+    !c.readwise_token.trim().is_empty()
+}
+
+pub fn Config.raindrop_ready(c: Config) -> bool {
+    !c.raindrop_token.trim().is_empty()
+}
+
+pub fn Config.wallabag_ready(c: Config) -> bool {
+    !trim_slash(c.wallabag_url).is_empty() && !c.wallabag_client_id.trim().is_empty() && !c.wallabag_client_secret.trim().is_empty() && !c.wallabag_user.trim().is_empty() && !c.wallabag_pass.trim().is_empty()
 }
 
 pub fn Config.readeck_ready(c: Config) -> bool {
@@ -503,17 +769,99 @@ pub fn linkwarden_link_json(url: str, title: str) -> str {
     "{\"url\":$u,\"name\":$t}"
 }
 
+pub fn readwise_save_json(url: str, title: str) -> str {
+    let u = native.quoted(url)
+    let t = native.quoted(title)
+    "{\"url\":$u,\"title\":$t,\"tags\":[\"bleedr\"]}"
+}
+
+pub fn raindrop_save_json(url: str, title: str) -> str {
+    let u = native.quoted(url)
+    let t = native.quoted(title)
+    "{\"link\":$u,\"title\":$t,\"tags\":[\"bleedr\"]}"
+}
+
+pub fn wallabag_save_json(url: str, title: str) -> str {
+    let u = native.quoted(url)
+    let t = native.quoted(title)
+    "{\"url\":$u,\"title\":$t,\"tags\":\"bleedr\"}"
+}
+
+pub fn feedbin_ids_json(id: u64) -> str {
+    "{\"unread_entries\":[$id]}"
+}
+
+pub fn feedly_marker_json(action: str, remote_id: str) -> str {
+    let a = native.quoted(action)
+    let r = native.quoted(remote_id)
+    "{\"action\":$a,\"type\":\"entries\",\"entryIds\":[$r]}"
+}
+
+pub fn ttrss_login_json(user: str, pass: str) -> str {
+    let u = native.quoted(user)
+    let p = native.quoted(pass)
+    "{\"op\":\"login\",\"user\":$u,\"password\":$p}"
+}
+
+pub fn ttrss_headlines_json(sid: str) -> str {
+    let s = native.quoted(sid)
+    "{\"sid\":$s,\"op\":\"getHeadlines\",\"feed_id\":-4,\"limit\":50,\"view_mode\":\"unread\",\"show_content\":true,\"include_nested\":true}"
+}
+
+pub fn ttrss_update_json(sid: str, entry_id: u64, mode: u64) -> str {
+    let s = native.quoted(sid)
+    "{\"sid\":$s,\"op\":\"updateArticle\",\"article_ids\":\"$entry_id\",\"mode\":$mode,\"field\":2}"
+}
+
 pub fn source_label(src: FeedSource) -> str {
     match src {
         .Miniflux => "Miniflux"
         .FreshRss => "FreshRSS"
+        .Feedbin => "Feedbin"
+        .Feedly => "Feedly"
+        .BazQux => "BazQux Reader"
+        .TheOldReader => "The Old Reader"
+        .NextcloudNews => "Nextcloud News"
+        .TinyTinyRss => "Tiny Tiny RSS"
         .LocalFeeds => "Local / OPDS"
+    }
+}
+
+pub fn source_tier(src: FeedSource) -> str {
+    match src {
+        .Feedbin | .Feedly | .BazQux | .TheOldReader => "COMMERCIAL"
+        .Miniflux | .FreshRss | .NextcloudNews | .TinyTinyRss => "SELF-HOSTED"
+        .LocalFeeds => "NO SERVER"
+    }
+}
+
+pub fn save_label(mode: SaveMode) -> str {
+    match mode {
+        .DirectKarakeep => "Karakeep"
+        .Readwise => "Readwise Reader"
+        .Raindrop => "Raindrop.io"
+        .Wallabag => "Wallabag"
+        .Readeck => "Readeck"
+        .Linkwarden => "Linkwarden"
+        .MinifluxIntegration => "Via Miniflux"
+        .LocalShare => "iOS Share Sheet"
+    }
+}
+
+pub fn save_tier(mode: SaveMode) -> str {
+    match mode {
+        .Readwise | .Raindrop => "COMMERCIAL"
+        .DirectKarakeep | .Wallabag | .Readeck | .Linkwarden | .MinifluxIntegration => "SELF-HOSTED"
+        .LocalShare => "NO SERVER"
     }
 }
 
 pub fn save_stamp_label(mode: SaveMode) -> str {
     match mode {
         .DirectKarakeep => "KARAKEEP"
+        .Readwise => "READWISE"
+        .Raindrop => "RAINDROP"
+        .Wallabag => "WALLABAG"
         .Readeck => "READECK"
         .Linkwarden => "LINKWARDEN"
         .MinifluxIntegration => "SAVE"

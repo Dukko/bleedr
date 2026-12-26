@@ -491,3 +491,209 @@ test "purchase auto-provisions Bleedr Cloud MCP, rotates link, copies URL/JSON, 
     assert job_req.contains("record_reading_event")
     assert !job_req.contains("Authorization")
 }
+
+test "base64_encode matches RFC 4648 vectors" {
+    assert base64_encode("user:pass") == "dXNlcjpwYXNz"
+    assert base64_encode("a") == "YQ=="
+    assert base64_encode("ab") == "YWI="
+    assert base64_encode("abc") == "YWJj"
+    assert base64_encode("") == ""
+}
+
+test "greader_base routes BazQux and The Old Reader without /api/greader.php" {
+    let bq = Config { feed_source: .BazQux, bazqux_user: "a@b.com", bazqux_pass: "pw" }
+    assert greader_base(bq) == "https://www.bazqux.com"
+    assert bq.source_ready()
+    let tor = Config { feed_source: .TheOldReader, oldreader_user: "a@b.com", oldreader_pass: "pw" }
+    assert greader_base(tor) == "https://theoldreader.com"
+    assert tor.source_ready()
+    let fr = Config { feed_source: .FreshRss, freshrss_url: "https://fr.test/", freshrss_user: "u", freshrss_pass: "p" }
+    assert greader_base(fr) == "https://fr.test/api/greader.php"
+}
+
+test "feedbin fetches unread ids then entries and marks read with Basic Auth" {
+    let cfg = Config { feed_source: .Feedbin, feedbin_email: "user", feedbin_pass: "pass" }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: cfg
+        loading_entries: true
+        fetch_seq: 1
+    }, draw, on)
+    let r1 = t.called("http", "fetch")
+    assert r1.contains("api.feedbin.com/v2/unread_entries.json")
+    assert r1.contains("Basic dXNlcjpwYXNz")
+    t.reply("http", 200, "[101, 102]")
+    assert t.app.state.feedbin_ids_pending == "101,102"
+    let r2 = t.called("http", "fetch")
+    assert r2.contains("entries.json?ids=101,102")
+    t.reply("http", 200, "[{\"id\":101,\"feed_id\":7,\"title\":\"Feedbin Post\",\"url\":\"https://fb.test/p1\",\"content\":\"<p>Body</p>\"}]")
+    assert !t.app.state.loading_entries
+    assert t.app.state.entries.len() == 1
+    assert t.app.state.entries[0].id == 101
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    let r3 = t.called("http", "fetch")
+    assert r3.contains("\"method\":\"DELETE\"")
+    assert r3.contains("unread_entries")
+    assert r3.contains("101")
+}
+
+test "feedly loads profile then stream and marks read with Bearer token" {
+    let cfg = Config { feed_source: .Feedly, feedly_token: "fl-tok" }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: cfg
+        loading_entries: true
+        feedly_fetching_profile: true
+        fetch_seq: 1
+    }, draw, on)
+    let r1 = t.called("http", "fetch")
+    assert r1.contains("cloud.feedly.com/v3/profile")
+    assert r1.contains("Bearer fl-tok")
+    t.reply("http", 200, "{\"id\":\"u-42\",\"email\":\"reader@test\"}")
+    assert t.app.state.feedly_user_id == "u-42"
+    let r2 = t.called("http", "fetch")
+    assert r2.contains("v3/streams/contents")
+    t.reply("http", 200, "{\"items\":[{\"id\":\"entry-xyz\",\"title\":\"Feedly Story\",\"canonical\":[{\"href\":\"https://fl.test/s1\"}],\"content\":{\"content\":\"<p>Full</p>\"},\"keywords\":[\"ai\"],\"origin\":{\"streamId\":\"feed/1\",\"title\":\"AI Digest\"}}]}")
+    assert !t.app.state.loading_entries
+    assert t.app.state.entries.len() == 1
+    assert t.app.state.entries[0].tags.len() == 1
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    let r3 = t.called("http", "fetch")
+    assert r3.contains("cloud.feedly.com/v3/markers")
+    assert r3.contains("markAsRead")
+    assert r3.contains("entry-xyz")
+}
+
+test "nextcloud news and tt-rss parse entries and enqueue mark-read jobs" {
+    let nc = parse_nextcloud_entries("{\"items\":[{\"id\":55,\"url\":\"https://nc.test/a\",\"title\":\"NC Story\",\"author\":\"Jo\",\"body\":\"<p>Hi</p>\",\"feedId\":9}]}")
+    assert nc.len() == 1
+    assert nc[0].id == 55
+    assert nextcloud_base("https://cloud.test/") == "https://cloud.test/index.php/apps/news/api/v1-3"
+
+    let tt = parse_ttrss_entries("{\"status\":0,\"content\":[{\"id\":88,\"title\":\"TT Story\",\"link\":\"https://tt.test/b\",\"author\":\"Al\",\"content\":\"<p>Yo</p>\",\"feed_id\":3,\"feed_title\":\"TT Feed\",\"tags\":[\"ops\"]}]}")
+    assert tt.len() == 1
+    assert tt[0].id == 88
+    assert tt[0].feed.title == "TT Feed"
+    assert ttrss_api_url("https://ttrss.test/") == "https://ttrss.test/api/"
+
+    let t_nc = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: Config { feed_source: .NextcloudNews, nextcloud_url: "https://cloud.test", nextcloud_user: "u", nextcloud_pass: "p" }
+        jobs: [SyncJob { id: 1, kind: .NextcloudMarkRead, entry_id: 55 }]
+    }, draw, on)
+    let nc_req = t_nc.called("http", "fetch")
+    assert nc_req.contains("items/55/read")
+    assert nc_req.contains("\"method\":\"PUT\"")
+
+    let t_tt = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        ttrss_sid: "sid-9"
+        config: Config { feed_source: .TinyTinyRss, ttrss_url: "https://ttrss.test", ttrss_user: "u", ttrss_pass: "p" }
+        jobs: [SyncJob { id: 2, kind: .TtrssMarkRead, entry_id: 88 }]
+    }, draw, on)
+    let tt_req = t_tt.called("http", "fetch")
+    assert tt_req.contains("updateArticle")
+    assert tt_req.contains("sid-9")
+}
+
+test "readwise, raindrop, and wallabag save jobs work" {
+    let rw_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://indie.net/feed.xml"], save_mode: .Readwise, readwise_token: "rw-tok" }
+    let t_rw = native.Test.open<State, Msg>(loaded_state(rw_cfg), draw, on)
+    t_rw.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    let rw_req = t_rw.called("http", "fetch")
+    assert rw_req.contains("readwise.io/api/v3/save/")
+    assert rw_req.contains("Token rw-tok")
+
+    let rn_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://indie.net/feed.xml"], save_mode: .Raindrop, raindrop_token: "rn-tok" }
+    let t_rn = native.Test.open<State, Msg>(loaded_state(rn_cfg), draw, on)
+    t_rn.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    let rn_req = t_rn.called("http", "fetch")
+    assert rn_req.contains("api.raindrop.io/rest/v1/raindrop")
+    assert rn_req.contains("Bearer rn-tok")
+
+    let wb_cfg = Config {
+        feed_source: .LocalFeeds
+        local_feeds: ["https://indie.net/feed.xml"]
+        save_mode: .Wallabag
+        wallabag_url: "https://wb.test/"
+        wallabag_client_id: "cid"
+        wallabag_client_secret: "csec"
+        wallabag_user: "u"
+        wallabag_pass: "p"
+    }
+    let t_wb = native.Test.open<State, Msg>(loaded_state(wb_cfg), draw, on)
+    t_wb.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t_wb.app.state.wallabag_logging_in
+    let wb_auth = t_wb.called("http", "fetch")
+    assert wb_auth.contains("https://wb.test/oauth/v2/token")
+    t_wb.reply("http", 200, "{\"access_token\":\"wb-bearer\"}")
+    assert t_wb.app.state.wallabag_token == "wb-bearer"
+    let wb_save = t_wb.called("http", "fetch")
+    assert wb_save.contains("https://wb.test/api/entries.json")
+    assert wb_save.contains("Bearer wb-bearer")
+}
+
+test "settings grouped dropdown pickers open, select services, and collapse" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Settings
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/src_picker_btn")
+    assert t.app.state.feed_picker_open
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/src_dropdown/so_feedbin")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/src_dropdown/so_feedbin")
+    assert !t.app.state.feed_picker_open
+    assert t.app.state.config.feed_source is .Feedbin
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_kk/save_picker_btn")
+    assert t.app.state.save_picker_open
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_kk/save_dropdown/vo_readwise")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_kk/save_dropdown/vo_readwise")
+    assert !t.app.state.save_picker_open
+    assert t.app.state.config.save_mode is .Readwise
+}
+
+test "settings app icon picker calls BleedrStore.setAppIcon and updates active icon" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icon/ico_row/icon_bleeding")
+    assert t.app.state.setting_app_icon == "AppIconBleeding"
+    let call_json = t.called("BleedrStore", "setAppIcon")
+    assert call_json.contains("AppIconBleeding")
+    t.reply("BleedrStore", 200, "{\"ok\":true,\"icon\":\"AppIconBleeding\"}")
+    assert t.app.state.setting_app_icon.is_empty()
+    assert t.app.state.app_icon == "AppIconBleeding"
+}

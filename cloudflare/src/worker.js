@@ -1,4 +1,5 @@
 import { APPLE_ROOT_CA_G3_SHA256, JwsVerificationError, sha256Hex, verifyStoreKitJws } from './apple-jws.js'
+import { landingHtml, privacyHtml, supportHtml } from './pages.js'
 import { computeStats, generateProfile, MCP_RESOURCES, MCP_TOOLS, mcpToolResult } from './taste.js'
 
 const CORS_HEADERS = {
@@ -335,6 +336,27 @@ export default {
 
     const url = new URL(request.url)
     const pathname = url.pathname
+
+    if ((pathname === '/' || pathname === '/index.html') && request.method === 'GET') {
+      return new Response(landingHtml(), {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    }
+
+    if ((pathname === '/privacy' || pathname === '/privacy/') && request.method === 'GET') {
+      return new Response(privacyHtml(), {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    }
+
+    if ((pathname === '/support' || pathname === '/support/') && request.method === 'GET') {
+      return new Response(supportHtml(), {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    }
 
     if ((pathname === '/health' || pathname === '/healthz') && request.method === 'GET') {
       return jsonResponse({

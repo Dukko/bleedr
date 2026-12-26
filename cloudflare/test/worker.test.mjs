@@ -609,3 +609,17 @@ test('single-tenant API_TOKEN mode supports Bearer and path token auth', async (
   assert.equal(mcp.status, 200)
   assert.equal(JSON.parse(mcp.json.result.content[0].text).total, 1)
 })
+
+test('public landing, privacy, and support routes return 200 text/html', async () => {
+  const env = makeEnv(chain)
+  for (const [path, needle] of [
+    ['/', 'Bleedr'],
+    ['/privacy', 'Privacy Policy'],
+    ['/support', 'Bleedr Support'],
+  ]) {
+    const res = await req(env, path)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('content-type'), /text\/html/)
+    assert.match(res.text, new RegExp(needle))
+  }
+})

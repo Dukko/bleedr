@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import StoreKit
+import UIKit
 
 public final class BleedrStoreModule: Module {
   private var updatesTask: Task<Void, Never>?
@@ -94,6 +95,31 @@ public final class BleedrStoreModule: Module {
       let (unlocked, jws) = await Self.entitlementInfo(to: productId)
       return ["unlocked": unlocked, "productId": productId, "jws": jws]
     }
+
+    AsyncFunction("getAppIcon") { () async -> [String: Any] in
+      let current = await MainActor.run {
+        UIApplication.shared.alternateIconName ?? "default"
+      }
+      return ["ok": true, "icon": current]
+    }
+
+    AsyncFunction("setAppIcon") { (name: String) async throws -> [String: Any] in
+      let supported = await MainActor.run { UIApplication.shared.supportsAlternateIcons }
+      guard supported else {
+        return ["ok": false, "icon": "default", "error": "Alternate app icons are not supported on this device."]
+      }
+      let target: String? = (name.isEmpty || name == "default") ? nil : name
+      try await Self.applyAlternateIcon(target)
+      let current = await MainActor.run {
+        UIApplication.shared.alternateIconName ?? "default"
+      }
+      return ["ok": true, "icon": current]
+    }
+  }
+
+  @MainActor
+  private static func applyAlternateIcon(_ target: String?) async throws {
+    try await UIApplication.shared.setAlternateIconName(target)
   }
 
   private static func entitlementInfo(to productId: String) async -> (Bool, String) {
