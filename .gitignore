@@ -27,3 +27,6 @@ npm-debug.*
 
 # local usage data stack output
 data/
+
+# generated App Store screenshots
+/screenshots

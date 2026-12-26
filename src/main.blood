@@ -908,6 +908,51 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 show_toast(mut s, if !res.error.is_empty() { res.error } else { "Couldn't change app icon" })
             }
         }
+        .OpenLink(url) => {
+            if url.contains("paywall") {
+                s.reader_open = false
+                open_paywall(mut s)
+            } else if url.contains("reader") {
+                s.paywall_open = false
+                if s.entries.is_empty() {
+                    s.demo_mode = true
+                    s.entries = demo_entries()
+                    s.total_unread = s.entries.len()
+                    Deck.reset(mut s.deck)
+                    s.load_error = ""
+                    s.place = .Stack
+                }
+                if s.deck.top < s.entries.len() {
+                    open_top_reader(mut s, mut cmds)
+                }
+            } else if url.contains("demo") {
+                s.paywall_open = false
+                s.reader_open = false
+                s.demo_mode = true
+                s.entries = demo_entries()
+                s.total_unread = s.entries.len()
+                Deck.reset(mut s.deck)
+                s.load_error = ""
+                s.session_skipped = 0
+                s.session_read = 0
+                s.session_saved = 0
+                s.undo_stack.clear()
+                s.card_shown_at = cmds.time()
+                s.place = .Stack
+            } else if url.contains("insights") {
+                s.paywall_open = false
+                s.reader_open = false
+                s.place = .Insights
+            } else if url.contains("settings") {
+                s.paywall_open = false
+                s.reader_open = false
+                s.place = .Settings
+            } else if url.contains("stack") {
+                s.paywall_open = false
+                s.reader_open = false
+                s.place = .Stack
+            }
+        }
         .HideToast => { s.toast = "" }
     }
 }
@@ -1250,6 +1295,7 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
         v.after("toast_${s.toast_seq}", 2400.0, .HideToast)
     }
 
+    v.on_link { move url => .OpenLink(move url) }
     v.on_leave(.Leave)
     v.on_return(.Return)
     draw_tasks(s, mut v)

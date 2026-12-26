@@ -744,3 +744,17 @@ test "telemetry resolves duplicate article events (skim->read, read->skip, read-
     assert md.contains("score +4")
     assert md.contains("55%")
 }
+
+test "deep links open demo stack and paywall sheet" {
+    let t = native.Test.open<State, Msg>(free_state(sample_config_direct()), draw, on)
+    t.open_link("bleedr://demo")
+    assert t.app.state.demo_mode
+    assert t.app.state.entries.len() > 0
+    assert t.app.state.place is .Stack
+    t.open_link("bleedr://paywall")
+    assert t.app.state.paywall_open
+    assert t.has("root/paywall/pw_scroll/pw_buy")
+    t.open_link("bleedr://reader")
+    assert !t.app.state.paywall_open
+    assert t.app.state.reader_open
+}
