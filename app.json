@@ -28,7 +28,7 @@
     "android": {
       "package": "com.example.swipess",
       "adaptiveIcon": {
-        "backgroundColor": "#FBE9EB",
+        "backgroundColor": "#12141C",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
@@ -41,10 +41,10 @@
         {
           "image": "./assets/splash-icon.png",
           "imageWidth": 180,
-          "backgroundColor": "#FFFFFF",
+          "backgroundColor": "#F7F5F0",
           "dark": {
             "image": "./assets/splash-icon-dark.png",
-            "backgroundColor": "#100B0C"
+            "backgroundColor": "#0E0F12"
           }
         }
       ]
