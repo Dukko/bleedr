@@ -1,0 +1,692 @@
+namespace app
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .LoadedConfig(ok, body) => {
+            s.config_loaded = true
+            if ok && !body.is_empty() {
+                let decoded = std.json.decode<Config>(body) catch { _ => Config {} }
+                s.config = move decoded
+            }
+            if s.config.miniflux_ready() {
+                start_fetch_entries(mut s)
+            }
+            if s.config_loaded && s.usage_loaded { s.booting = false }
+        }
+        .LoadedUsage(ok, body) => {
+            s.usage_loaded = true
+            if ok && !body.is_empty() {
+                let events = std.json.decode<Vec<UsageEvent>>(body) catch { _ => [] }
+                let cleaned: Vec<UsageEvent> = []
+                let removed = false
+                let max_id: u64 = 0
+                for ev in move events {
+                    if is_demo_event(ev) {
+                        removed = true
+                        continue
+                    }
+                    if ev.id > max_id { max_id = ev.id }
+                    cleaned.push(move ev)
+                }
+                s.next_event_id = max_id + 1
+                s.usage_log = move cleaned
+                if removed {
+                    cmds.save("swipess_usage", std.json.encode(s.usage_log))
+                }
+            }
+            if s.config_loaded && s.usage_loaded { s.booting = false }
+        }
+        .ShowTab(place) => {
+            s.place = place
+            if place is .Stack && s.card_shown_at == 0 { s.card_shown_at = cmds.time() }
+        }
+        .CardDrag(drag) => {
+            if s.deck.top >= s.entries.len() { return }
+            let outcome = Deck.handle_drag(mut s.deck, drag)
+            match outcome {
+                .Left => complete_swipe_left(mut s, mut cmds)
+                .Right => complete_swipe_right(mut s, mut cmds)
+                .Up => open_top_reader(mut s, mut cmds)
+                .None => ()
+            }
+        }
+        .SwipeLeft => {
+            if s.deck.top >= s.entries.len() { return }
+            complete_swipe_left(mut s, mut cmds)
+        }
+        .SwipeRight => {
+            if s.deck.top >= s.entries.len() { return }
+            complete_swipe_right(mut s, mut cmds)
+        }
+        .Undo => undo_last(mut s, mut cmds)
+        .OpenTopReader => {
+            if s.deck.top >= s.entries.len() { return }
+            open_top_reader(mut s, mut cmds)
+        }
+        .ReaderTick => {
+            if s.reader_open {
+                s.reader_now = cmds.time()
+            }
+        }
+        .CloseReader => {
+            if s.reader_open {
+                let read_ms = active_read_ms(s, cmds.time())
+                let pct = calc_read_pct(read_ms, s.reader_est_ms)
+                let entry = s.reader_entry.clone()
+                if pct >= 25 {
+                    s.session_read += 1
+                    record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+                } else {
+                    record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
+                }
+            }
+            reset_reader(mut s)
+            s.card_shown_at = cmds.time()
+        }
+        .ReaderMarkRead => {
+            let read_ms = active_read_ms(s, cmds.time())
+            let pct = calc_read_pct(read_ms, s.reader_est_ms)
+            let entry = s.reader_entry.clone()
+            reset_reader(mut s)
+            if pct >= 25 {
+                record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+                if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+                    mark_top_done_no_usage(mut s, mut cmds, .Read)
+                }
+            } else {
+                record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
+                if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+                    mark_top_done_no_usage(mut s, mut cmds, .Skip)
+                }
+            }
+        }
+        .ReaderSave => {
+            let read_ms = active_read_ms(s, cmds.time())
+            let pct = calc_read_pct(read_ms, s.reader_est_ms)
+            let entry = s.reader_entry.clone()
+            reset_reader(mut s)
+            if pct >= 25 {
+                s.session_read += 1
+                record_usage(mut s, mut cmds, entry, "read_and_save", 4, read_ms, pct)
+            } else {
+                record_usage(mut s, mut cmds, entry, "save", 3, read_ms, pct)
+            }
+            if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+                save_top_no_usage(mut s, mut cmds)
+            }
+        }
+        .OpenUrl(url) => {
+            if !url.is_empty() {
+                if s.reader_open {
+                    let read_ms = active_read_ms(s, cmds.time())
+                    let pct = calc_read_pct(read_ms, s.reader_est_ms)
+                    record_usage(mut s, mut cmds, s.reader_entry.clone(), "open_browser", 2, read_ms, pct)
+                }
+                cmds.open_url(url)
+            }
+        }
+        .ShareUrl(url) => {
+            if !url.is_empty() {
+                if s.reader_open {
+                    let read_ms = active_read_ms(s, cmds.time())
+                    let pct = calc_read_pct(read_ms, s.reader_est_ms)
+                    record_usage(mut s, mut cmds, s.reader_entry.clone(), "share", 2, read_ms, pct)
+                }
+                cmds.share(url)
+            }
+        }
+        .Refresh => {
+            if s.demo_mode {
+                s.entries = demo_entries()
+                Deck.reset(mut s.deck)
+                s.session_skipped = 0
+                s.session_read = 0
+                s.session_saved = 0
+                s.undo_stack.clear()
+                s.card_shown_at = cmds.time()
+                cmds.haptic(.Light)
+            } else if s.config.miniflux_ready() {
+                start_fetch_entries(mut s)
+                cmds.haptic(.Light)
+            } else {
+                s.place = .Settings
+            }
+        }
+        .LoadDemo => {
+            s.demo_mode = true
+            s.entries = demo_entries()
+            s.total_unread = s.entries.len()
+            Deck.reset(mut s.deck)
+            s.load_error = ""
+            s.session_skipped = 0
+            s.session_read = 0
+            s.session_saved = 0
+            s.undo_stack.clear()
+            s.card_shown_at = cmds.time()
+            s.place = .Stack
+            show_toast(mut s, "Demo stack loaded (not tracked)")
+            cmds.haptic(.Success)
+        }
+        .ExitDemo => {
+            s.demo_mode = false
+            s.entries.clear()
+            Deck.reset(mut s.deck)
+            s.undo_stack.clear()
+            if s.config.miniflux_ready() {
+                start_fetch_entries(mut s)
+            }
+        }
+        .EntriesLoaded(ok, status, body) => {
+            s.loading_entries = false
+            if !ok {
+                s.load_error = if status > 0 { "HTTP $status from Miniflux" } else if !body.is_empty() { move body } else { "Network error" }
+                return
+            }
+            let res = std.json.decode<EntriesResponse>(body) catch {
+                _ => {
+                    s.load_error = "Could not decode Miniflux JSON response"
+                    return
+                }
+            }
+            s.load_error = ""
+            s.total_unread = res.total
+            s.entries = move res.entries
+            Deck.reset(mut s.deck)
+            s.undo_stack.clear()
+            s.card_shown_at = cmds.time()
+        }
+        .JobDone(job_id, ok, status, body) => handle_job_done(mut s, mut cmds, job_id, ok, status, body)
+        .RetryFailedJobs => {
+            let retried: u64 = 0
+            for i in 0..s.jobs.len() {
+                if s.jobs[i].failed {
+                    s.jobs[i].failed = false
+                    s.jobs[i].error = ""
+                    retried += 1
+                }
+            }
+            if retried > 0 {
+                show_toast(mut s, "Retrying $retried sync tasks…")
+                cmds.haptic(.Light)
+            }
+        }
+        .ClearFailedJobs => s.jobs.retain { j => !j.failed }
+        .FetchFullArticle => {
+            if s.demo_mode || !s.config.miniflux_ready() || s.reader_entry.id == 0 { return }
+            s.fetching_full_id = s.reader_entry.id
+            s.full_error = ""
+        }
+        .FullArticleLoaded(ok, status, body) => {
+            let id = s.fetching_full_id
+            s.fetching_full_id = 0
+            if !ok {
+                s.full_error = if status > 0 { "Could not fetch full content (HTTP $status)" } else { "Could not fetch full content" }
+                return
+            }
+            let res = std.json.decode<FetchContentResponse>(body) catch {
+                _ => {
+                    s.full_error = "Invalid content response"
+                    return
+                }
+            }
+            if res.content.trim().is_empty() {
+                s.full_error = "Miniflux returned empty content"
+                return
+            }
+            s.reader_entry.content = res.content.clone()
+            if res.reading_time > 0 { s.reader_entry.reading_time = res.reading_time }
+            s.reader_est_ms = estimate_read_ms(s.reader_entry)
+            for i in 0..s.entries.len() {
+                if s.entries[i].id == id {
+                    s.entries[i].content = res.content.clone()
+                    if res.reading_time > 0 { s.entries[i].reading_time = res.reading_time }
+                    break
+                }
+            }
+            show_toast(mut s, "Full article loaded")
+            cmds.haptic(.Success)
+        }
+        .FontSmaller => {
+            if s.config.reader_size > 14.0 {
+                s.config.reader_size -= 1.0
+                cmds.save("swipess_config", std.json.encode(s.config))
+            }
+        }
+        .FontLarger => {
+            if s.config.reader_size < 26.0 {
+                s.config.reader_size += 1.0
+                cmds.save("swipess_config", std.json.encode(s.config))
+            }
+        }
+        .ToggleFont => {
+            s.config.reader_font = if s.config.reader_font is .Serif { .Sans } else { .Serif }
+            cmds.save("swipess_config", std.json.encode(s.config))
+        }
+        .SetMinifluxUrl(text) => { s.config.miniflux_url = move text }
+        .SetMinifluxKey(text) => { s.config.miniflux_api_key = move text }
+        .SetSaveMode(mode) => { s.config.save_mode = mode }
+        .SetKarakeepUrl(text) => { s.config.karakeep_url = move text }
+        .SetKarakeepKey(text) => { s.config.karakeep_api_key = move text }
+        .SetTelemetryUrl(text) => { s.config.telemetry_url = move text }
+        .SetTelemetryToken(text) => { s.config.telemetry_token = move text }
+        .ToggleTelemetry(on) => { s.config.telemetry_enabled = on }
+        .SetSortOrder(order) => { s.config.sort_order = order }
+        .TestConnection => {
+            s.test_seq += 1
+            s.test_status = ""
+            s.test_ok = true
+            let any = false
+            if s.config.miniflux_ready() {
+                s.testing_miniflux = true
+                any = true
+            }
+            if s.config.save_mode is .DirectKarakeep && s.config.karakeep_direct_ready() {
+                s.testing_karakeep = true
+                any = true
+            }
+            if s.config.telemetry_ready() {
+                s.testing_telemetry = true
+                any = true
+            }
+            if !any {
+                s.test_ok = false
+                s.test_status = "Enter your Miniflux URL and API key first."
+            }
+        }
+        .MinifluxTested(ok, status, body) => {
+            s.testing_miniflux = false
+            if ok {
+                let me = std.json.decode<MeResponse>(body) catch { _ => MeResponse {} }
+                let who = if !me.username.is_empty() { me.username } else { "connected" }
+                append_test_status(mut s, "Miniflux OK ($who)", true)
+            } else {
+                append_test_status(mut s, "Miniflux failed (HTTP $status)", false)
+            }
+        }
+        .KarakeepTested(ok, status, _) => {
+            s.testing_karakeep = false
+            if ok { append_test_status(mut s, "Karakeep OK", true) }
+            else { append_test_status(mut s, "Karakeep failed (HTTP $status)", false) }
+        }
+        .TelemetryTested(ok, status, _) => {
+            s.testing_telemetry = false
+            if ok { append_test_status(mut s, "Data Stack OK", true) }
+            else { append_test_status(mut s, "Data Stack failed (HTTP $status)", false) }
+        }
+        .SaveSettings => {
+            s.config.miniflux_url = trim_slash(s.config.miniflux_url)
+            s.config.karakeep_url = trim_slash(s.config.karakeep_url)
+            s.config.telemetry_url = trim_slash(s.config.telemetry_url)
+            cmds.save("swipess_config", std.json.encode(s.config))
+            if s.config.miniflux_ready() {
+                s.demo_mode = false
+                start_fetch_entries(mut s)
+                s.place = .Stack
+                show_toast(mut s, "Settings saved — loading unread")
+                cmds.haptic(.Success)
+            } else {
+                show_toast(mut s, "Settings saved")
+                cmds.haptic(.Light)
+            }
+        }
+        .FlushUsage => {
+            if !s.config.telemetry_ready() {
+                show_toast(mut s, "Configure an MCP URL in Settings")
+                return
+            }
+            let queued: u64 = 0
+            for ev in s.usage_log {
+                if !ev.reported && !has_usage_job(s.jobs, ev.id) {
+                    let payload = std.json.encode(ev)
+                    enqueue_job(mut s, .ReportUsage, ev.entry_id, ev.id, ev.url, ev.title, payload)
+                    queued += 1
+                }
+            }
+            show_toast(mut s, if queued > 0 { "Syncing $queued events…" } else { "All events already queued" })
+        }
+        .ExportTasteMarkdown => {
+            let md = format_taste_markdown(s.usage_log)
+            cmds.share(md)
+        }
+        .ExportUsageJson => {
+            let jl = format_usage_jsonl(s.usage_log)
+            cmds.share(jl)
+        }
+        .AskClearUsage => {
+            cmds.ask("Clear usage history?", "This removes local reading insights. Data already sent to your MCP server stays there.", [
+                native.Choice<Msg> { label: "Keep", msg: .KeepUsageLog, cancel: true }
+                native.Choice<Msg> { label: "Clear", msg: .ClearUsageLog, danger: true }
+            ])
+        }
+        .ClearUsageLog => {
+            s.usage_log.clear()
+            cmds.save("swipess_usage", std.json.encode(s.usage_log))
+            show_toast(mut s, "Local history cleared")
+        }
+        .KeepUsageLog => ()
+        .Leave => {
+            if s.reader_open && s.reader_resumed_at > 0 {
+                let now = cmds.time()
+                if now > s.reader_resumed_at { s.reader_accum_ms += now - s.reader_resumed_at }
+                s.reader_resumed_at = 0
+                s.reader_now = now
+            }
+            cmds.save("swipess_config", std.json.encode(s.config))
+            cmds.save("swipess_usage", std.json.encode(s.usage_log))
+        }
+        .Return => {
+            if s.reader_open {
+                let now = cmds.time()
+                s.reader_resumed_at = now
+                s.reader_now = now
+            }
+        }
+        .HideToast => { s.toast = "" }
+    }
+}
+
+priv fn reset_reader(mut s: State) {
+    s.reader_open = false
+    s.reader_accum_ms = 0
+    s.reader_resumed_at = 0
+    s.fetching_full_id = 0
+    s.full_error = ""
+}
+
+priv fn start_fetch_entries(mut s: State) {
+    s.loading_entries = true
+    s.load_error = ""
+    s.fetch_seq += 1
+}
+
+priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let entry = s.entries[s.deck.top].clone()
+    let now = cmds.time()
+    s.reader_entry = entry.clone()
+    s.reader_open = true
+    s.reader_accum_ms = 0
+    s.reader_resumed_at = now
+    s.reader_now = now
+    s.reader_est_ms = estimate_read_ms(entry)
+    s.full_error = ""
+    cmds.haptic(.Select)
+}
+
+priv fn complete_swipe_left(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let entry = s.entries[s.deck.top].clone()
+    let dwell = if s.card_shown_at > 0 { cmds.time() - s.card_shown_at } else { 0 }
+    record_usage(mut s, mut cmds, entry, "skip", -1, dwell, 0)
+    mark_top_done_no_usage(mut s, mut cmds, .Skip)
+}
+
+priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action: UndoAction) {
+    let idx = s.deck.top
+    let entry = s.entries[idx].clone()
+    Deck.throw_card(mut s.deck, -1.0)
+    if action is .Read { s.session_read += 1 } else { s.session_skipped += 1 }
+    s.undo_stack.push(UndoItem { entry_id: entry.id, prev_index: idx, action })
+    s.card_shown_at = cmds.time()
+    if !s.demo_mode && s.config.miniflux_ready() {
+        enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
+    }
+    cmds.haptic(.Light)
+}
+
+priv fn complete_swipe_right(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let entry = s.entries[s.deck.top].clone()
+    let dwell = if s.card_shown_at > 0 { cmds.time() - s.card_shown_at } else { 0 }
+    record_usage(mut s, mut cmds, entry, "save", 3, dwell, 0)
+    save_top_no_usage(mut s, mut cmds)
+}
+
+priv fn save_top_no_usage(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let idx = s.deck.top
+    let entry = s.entries[idx].clone()
+    Deck.throw_card(mut s.deck, 1.0)
+    s.session_saved += 1
+    s.undo_stack.push(UndoItem { entry_id: entry.id, prev_index: idx, action: .Saved })
+    s.card_shown_at = cmds.time()
+
+    if !s.demo_mode {
+        enqueue_save_job(mut s, entry.clone())
+        if s.config.miniflux_ready() {
+            enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
+        }
+        show_toast(mut s, "Sending to Karakeep…")
+    } else {
+        show_toast(mut s, "Saved (demo mode)")
+    }
+    cmds.haptic(.Success)
+}
+
+priv fn enqueue_save_job(mut s: State, entry: Entry) {
+    if s.config.save_mode is .DirectKarakeep {
+        if s.config.karakeep_direct_ready() {
+            enqueue_job(mut s, .KarakeepDirect, entry.id, 0, entry.url, entry.title, "")
+        } else {
+            show_toast(mut s, "Configure Karakeep URL & API key in Settings")
+        }
+    } else if s.config.miniflux_ready() {
+        enqueue_job(mut s, .MinifluxSave, entry.id, 0, entry.url, entry.title, "")
+    }
+}
+
+priv fn undo_last(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let last = s.undo_stack.pop() catch { _ => return }
+    s.deck.top = last.prev_index
+    s.deck.has_thrown = false
+    s.deck.x = native.Hand {}
+    s.deck.y = native.Hand {}
+    s.card_shown_at = cmds.time()
+    if last.action is .Skip && s.session_skipped > 0 { s.session_skipped -= 1 }
+    if last.action is .Read && s.session_read > 0 { s.session_read -= 1 }
+    if last.action is .Saved && s.session_saved > 0 { s.session_saved -= 1 }
+    if last.prev_index < s.entries.len() {
+        let entry = s.entries[last.prev_index].clone()
+        record_usage(mut s, mut cmds, entry, "undo", 0, 0, 0)
+    }
+    if !s.demo_mode && s.config.miniflux_ready() {
+        enqueue_job(mut s, .MarkUnread, last.entry_id, 0, "", "", "")
+    }
+    cmds.haptic(.Medium)
+    show_toast(mut s, "Restored card")
+}
+
+priv fn handle_job_done(mut s: State, mut cmds: native.Cmds<Msg>, job_id: u64, ok: bool, status: u32, body: str) {
+    let idx: i64 = -1
+    for i in 0..s.jobs.len() {
+        if s.jobs[i].id == job_id {
+            idx = i.to_i64()
+            break
+        }
+    }
+    if idx < 0 { return }
+    let job = s.jobs[idx.to_u64()].clone()
+    if ok {
+        s.jobs.retain { j => j.id != job_id }
+        if job.kind is .KarakeepDirect || job.kind is .MinifluxSave {
+            show_toast(mut s, "Saved to Karakeep")
+        } else if job.kind is .ReportUsage {
+            mark_usage_reported(mut s, job.event_id)
+            cmds.save("swipess_usage", std.json.encode(s.usage_log))
+        }
+        return
+    }
+    let msg = if status > 0 { "HTTP $status" } else if !body.is_empty() { body.clone() } else { "Network error" }
+    s.jobs[idx.to_u64()].failed = true
+    s.jobs[idx.to_u64()].error = msg
+}
+
+priv fn append_test_status(mut s: State, line: str, ok: bool) {
+    if !ok { s.test_ok = false }
+    if s.test_status.is_empty() {
+        s.test_status = line.clone()
+    } else {
+        s.test_status.push(" · $line")
+    }
+}
+
+priv fn has_usage_job(jobs: Vec<SyncJob>, event_id: u64) -> bool {
+    for j in jobs {
+        if j.kind is .ReportUsage && j.event_id == event_id && !j.failed { return true }
+    }
+    false
+}
+
+pub fn draw(s: State, mut v: native.View<Msg>) {
+    let look = Look.of(v.env.dark)
+    v.stack("root") { v =>
+        v.screen("main", native.Screen { header: false, background: look.paper }) { v =>
+            v.tabs("tabs", native.Tabs { tint: look.reader }) { v =>
+                let rem = remaining_count(s)
+                let stack_badge = if rem > 0 { "$rem" } else { "" }
+                v.tab("stack", native.Tab { title: "Stack", symbol: "rectangle.stack.fill", icon: "stack.png", badge: stack_badge }, s.place is .Stack, .ShowTab(.Stack)) { v =>
+                    draw_deck_screen(s, mut v, look)
+                }
+                v.tab("insights", native.Tab { title: "Insights", symbol: "chart.bar.xaxis", icon: "insights.png" }, s.place is .Insights, .ShowTab(.Insights)) { v =>
+                    draw_insights_screen(s, mut v, look)
+                }
+                v.tab("settings", native.Tab { title: "Settings", symbol: "slider.horizontal.3", icon: "settings.png" }, s.place is .Settings, .ShowTab(.Settings)) { v =>
+                    draw_settings_screen(s, mut v, look)
+                }
+            }
+        }
+        if s.reader_open {
+            draw_reader_screen(s, mut v, look)
+        }
+    }
+
+    if !s.toast.is_empty() {
+        v.col("toast", native.Style { position: .Absolute, top: v.env.top + 56.0, left: 32.0, right: 32.0, padding_x: 16.0, padding_y: 10.0, radius: 14.0, background: look.ink.fade(0.92), align: .Center }) { v =>
+            v.text("t_txt", s.toast, native.Style { font_size: 13.0, weight: .Semibold, color: look.paper })
+        }
+        v.after("toast_${s.toast_seq}", 2400.0, .HideToast)
+    }
+
+    v.on_leave(.Leave)
+    v.on_return(.Return)
+    draw_tasks(s, mut v)
+}
+
+priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
+    if !s.config_loaded {
+        v.call("load_config", "storage", "get", "[\"swipess_config\"]") { move r => .LoadedConfig(r.ok, r.body.clone()) }
+    }
+    if !s.usage_loaded {
+        v.call("load_usage", "storage", "get", "[\"swipess_usage\"]") { move r => .LoadedUsage(r.ok, r.body.clone()) }
+    }
+    if s.reader_open {
+        v.every("reader_tick", 1000.0, .ReaderTick)
+    }
+    if s.loading_entries && s.config.miniflux_ready() {
+        let base = trim_slash(s.config.miniflux_url)
+        let dir = if s.config.sort_order is .Newest { "desc" } else { "asc" }
+        v.fetch("entries_${s.fetch_seq}", native.Request {
+            url: "$base/v1/entries?status=unread&direction=$dir&limit=50"
+            headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+        }) { move r => .EntriesLoaded(r.ok, r.status, r.body.clone()) }
+    }
+    if s.fetching_full_id > 0 && s.config.miniflux_ready() {
+        let base = trim_slash(s.config.miniflux_url)
+        let id = s.fetching_full_id
+        v.fetch("full_$id", native.Request {
+            url: "$base/v1/entries/$id/fetch-content"
+            headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+        }) { move r => .FullArticleLoaded(r.ok, r.status, r.body.clone()) }
+    }
+    if s.testing_miniflux {
+        let base = trim_slash(s.config.miniflux_url)
+        v.fetch("test_mf_${s.test_seq}", native.Request {
+            url: "$base/v1/me"
+            headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+        }) { move r => .MinifluxTested(r.ok, r.status, r.body.clone()) }
+    }
+    if s.testing_karakeep {
+        let base = trim_slash(s.config.karakeep_url)
+        v.fetch("test_kk_${s.test_seq}", native.Request {
+            url: "$base/api/v1/bookmarks?limit=1"
+            headers: [("Authorization", "Bearer ${s.config.karakeep_api_key.trim()}"), ("Accept", "application/json")]
+        }) { move r => .KarakeepTested(r.ok, r.status, r.body.clone()) }
+    }
+    if s.testing_telemetry {
+        let mcp = is_mcp_endpoint(s.config.telemetry_url)
+        let url = if mcp { trim_slash(s.config.telemetry_url) } else { telemetry_health_url(s.config.telemetry_url) }
+        let headers: Vec<(str, str)> = []
+        if mcp {
+            headers.push(("Content-Type", "application/json"))
+            headers.push(("Accept", "application/json, text/event-stream"))
+        }
+        if !s.config.telemetry_token.trim().is_empty() {
+            headers.push(("Authorization", "Bearer ${s.config.telemetry_token.trim()}"))
+        }
+        let method = if mcp { "POST" } else { "GET" }
+        let body = if mcp { mcp_tools_list_json() } else { "" }
+        v.fetch("test_tel_${s.test_seq}", native.Request { url, method, headers, body }) { move r => .TelemetryTested(r.ok, r.status, r.body.clone()) }
+    }
+    for job in s.jobs {
+        if job.failed { continue }
+        draw_job(s.config, job, mut v)
+    }
+}
+
+priv fn draw_job(cfg: Config, job: SyncJob, mut v: native.View<Msg>) {
+    let jid = job.id
+    match job.kind {
+        .MarkRead => {
+            let base = trim_slash(cfg.miniflux_url)
+            let body = std.json.encode(UpdateEntriesReq { entry_ids: [job.entry_id], status: "read" })
+            v.fetch("job_$jid", native.Request {
+                url: "$base/v1/entries"
+                method: "PUT"
+                headers: [("X-Auth-Token", cfg.miniflux_api_key.trim().clone()), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .MarkUnread => {
+            let base = trim_slash(cfg.miniflux_url)
+            let body = std.json.encode(UpdateEntriesReq { entry_ids: [job.entry_id], status: "unread" })
+            v.fetch("job_$jid", native.Request {
+                url: "$base/v1/entries"
+                method: "PUT"
+                headers: [("X-Auth-Token", cfg.miniflux_api_key.trim().clone()), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .KarakeepDirect => {
+            let base = trim_slash(cfg.karakeep_url)
+            let body = karakeep_bookmark_json(job.url, job.title)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/api/v1/bookmarks"
+                method: "POST"
+                headers: [("Authorization", "Bearer ${cfg.karakeep_api_key.trim()}"), ("Content-Type", "application/json"), ("Accept", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .MinifluxSave => {
+            let base = trim_slash(cfg.miniflux_url)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/v1/entries/${job.entry_id}/save"
+                method: "POST"
+                headers: [("X-Auth-Token", cfg.miniflux_api_key.trim().clone())]
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .ReportUsage => {
+            let url = trim_slash(cfg.telemetry_url)
+            let mcp = is_mcp_endpoint(cfg.telemetry_url)
+            let headers: Vec<(str, str)> = [("Content-Type", "application/json")]
+            if mcp {
+                headers.push(("Accept", "application/json, text/event-stream"))
+            }
+            if !cfg.telemetry_token.trim().is_empty() {
+                headers.push(("Authorization", "Bearer ${cfg.telemetry_token.trim()}"))
+            }
+            let body = if mcp { mcp_record_event_json(jid, job.payload) } else { job.payload.clone() }
+            v.fetch("job_$jid", native.Request {
+                url
+                method: "POST"
+                headers
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+    }
+}

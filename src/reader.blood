@@ -1,0 +1,163 @@
+namespace app
+
+pub fn draw_reader_screen(s: State, mut v: native.View<Msg>, look: Look) {
+    let entry = s.reader_entry.clone()
+    let read_ms = active_read_ms(s, s.reader_now)
+    let pct = calc_read_pct(read_ms, s.reader_est_ms)
+    let counted_read = pct >= 25
+    v.screen("reader", native.Screen {
+        title: feed_label(entry)
+        back: "Stack"
+        right: "Safari"
+        tint: look.reader
+        background: look.paper
+    }) { v =>
+        v.on_back(.CloseReader)
+        v.on_right(.OpenUrl(entry.url.clone()))
+        let blocks = parse_blocks(entry.content)
+        let body_font: native.Font = if s.config.reader_font is .Serif { .Serif } else { .System }
+        let body_size = s.config.reader_size
+        let pad_bottom: f32 = 104.0 + v.env.bottom
+        v.scroll("reader_scroll", native.Style { padding_x: 22.0, padding_top: 12.0, padding_bottom: pad_bottom, gap: 14.0 }) { v =>
+            draw_progress_strip(pct, counted_read, mut v, look)
+            draw_reader_toolbar(s, mut v, look)
+            v.text("r_title", entry.title, native.Style {
+                font: .Serif
+                font_size: 26.0
+                line_height: 33.0
+                weight: .Bold
+                color: look.ink
+            })
+            let meta = reader_meta(entry)
+            if !meta.is_empty() {
+                v.text("r_meta", meta, native.Style { font_size: 13.0, color: look.muted })
+            }
+            if !s.full_error.is_empty() {
+                v.col("full_err", native.Style { padding: 12.0, radius: 12.0, background: look.read.fade(0.12) }) { v =>
+                    v.text("fe_txt", s.full_error, native.Style { font_size: 13.0, color: look.read })
+                }
+            }
+            v.space("div_top", native.Style { height: 1.0, width_pct: 100.0, background: look.line, margin_y: 4.0 })
+            if blocks.is_empty() {
+                v.text("empty_body", "This feed didn't include article body text. Tap Fetch Full above or open in Safari.", native.Style { font_size: 16.0, line_height: 24.0, color: look.muted, italic: true })
+            } else {
+                for bi in 0..blocks.len() {
+                    draw_block(blocks[bi], bi, body_font, body_size, mut v, look)
+                }
+            }
+        }
+        draw_reader_footer(counted_read, mut v, look)
+    }
+}
+
+priv fn draw_progress_strip(pct: u64, counted_read: bool, mut v: native.View<Msg>, look: Look) {
+    let tint = if counted_read { look.save } else { look.reader }
+    let label = if counted_read { "$pct% · Read" } else { "$pct% · <25% counts as skim" }
+    v.col("read_prog", native.Style { gap: 6.0 }) { v =>
+        v.row("prog_top", native.Style { justify: .Between, align: .Center }) { v =>
+            v.text("prog_lbl", label, native.Style { font_size: 11.0, weight: .Semibold, color: if counted_read { look.save } else { look.muted }, tabular: true })
+        }
+        v.row("prog_track", native.Style { height: 4.0, width_pct: 100.0, radius: 2.0, background: look.surface_alt, overflow: .Hidden }) { v =>
+            v.space("prog_fill", native.Style { height: 4.0, width_pct: pct.to_f32(), radius: 2.0, background: tint })
+        }
+    }
+}
+
+priv fn draw_reader_toolbar(s: State, mut v: native.View<Msg>, look: Look) {
+    let fetching = s.fetching_full_id > 0
+    v.row("toolbar", native.Style { gap: 8.0, align: .Center, wrap: true }) { v =>
+        v.button("font_down", "Aa−", .FontSmaller, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
+        v.button("font_up", "Aa+", .FontLarger, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
+        let font_lbl = if s.config.reader_font is .Serif { "Serif" } else { "Sans" }
+        v.button("font_kind", font_lbl, .ToggleFont, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
+        if !s.demo_mode && s.config.miniflux_ready() {
+            v.button("fetch_full", if fetching { "Fetching…" } else { "Fetch Full" }, .FetchFullArticle, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.reader.fade(0.14), font_size: 13.0, weight: .Semibold, color: look.reader, press_opacity: 0.6 })
+        }
+        v.button("share", "Share", .ShareUrl(s.reader_entry.url.clone()), native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
+    }
+}
+
+priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native.View<Msg>, look: Look) {
+    match b.kind {
+        .Heading => {
+            v.text("blk_$i", b.text, native.Style { font, font_size: size + 4.0, line_height: (size + 4.0) * 1.32, weight: .Bold, color: look.ink, margin_top: 10.0 })
+        }
+        .Paragraph => {
+            v.text("blk_$i", b.text, native.Style { font, font_size: size, line_height: size * 1.56, color: look.ink.fade(0.92) })
+        }
+        .Quote => {
+            v.row("blk_$i", native.Style { padding_left: 14.0, border_left: 3.0, border_color: look.reader, margin_y: 4.0 }) { v =>
+                v.text("qt", b.text, native.Style { flex: 1.0, font, font_size: size - 0.5, line_height: (size - 0.5) * 1.5, italic: true, color: look.muted })
+            }
+        }
+        .Code => {
+            v.col("blk_$i", native.Style { padding: 14.0, radius: 12.0, background: look.surface_alt, border_width: 1.0, border_color: look.line }) { v =>
+                v.text("cd", b.text, native.Style { font: .Mono, font_size: 13.0, line_height: 20.0, color: look.ink })
+            }
+        }
+        .Bullet => {
+            v.row("blk_$i", native.Style { gap: 10.0, align: .Start, padding_left: 4.0 }) { v =>
+                v.text("dot", "•", native.Style { font_size: size, line_height: size * 1.5, color: look.reader, weight: .Bold })
+                v.text("li", b.text, native.Style { flex: 1.0, font, font_size: size, line_height: size * 1.52, color: look.ink.fade(0.92) })
+            }
+        }
+        .Image => {
+            v.image("blk_$i", b.text, .Contain, native.Style { width_pct: 100.0, height: 220.0, radius: 14.0, background: look.surface_alt })
+        }
+        .Rule => {
+            v.space("blk_$i", native.Style { height: 1.0, width_pct: 100.0, background: look.line, margin_y: 6.0 })
+        }
+    }
+}
+
+priv fn draw_reader_footer(counted_read: bool, mut v: native.View<Msg>, look: Look) {
+    v.row("reader_footer", native.Style {
+        position: .Absolute
+        left: 0.0
+        right: 0.0
+        bottom: 0.0
+        padding_x: 18.0
+        padding_top: 12.0
+        padding_bottom: 14.0 + v.env.bottom
+        gap: 12.0
+        background: look.paper.fade(0.96)
+        border_top: 1.0
+        border_color: look.line
+    }) { v =>
+        let left_lbl = if counted_read { "Done Reading" } else { "Skip" }
+        let left_tint = if counted_read { look.reader } else { look.read }
+        v.button("r_read", left_lbl, .ReaderMarkRead, native.Style {
+            flex: 1.0
+            padding_y: 14.0
+            radius: 14.0
+            background: look.surface
+            border_width: 1.5
+            border_color: left_tint.fade(0.55)
+            color: left_tint
+            font_size: 15.0
+            weight: .Semibold
+            press_scale: 0.97
+        })
+        v.button("r_save", "Send to Karakeep", .ReaderSave, native.Style {
+            flex: 1.3
+            padding_y: 14.0
+            radius: 14.0
+            background: look.save
+            color: native.WHITE
+            font_size: 15.0
+            weight: .Semibold
+            press_scale: 0.97
+        })
+    }
+}
+
+priv fn reader_meta(entry: Entry) -> str {
+    let parts: Vec<str> = []
+    let fl = feed_label(entry)
+    if !fl.is_empty() { parts.push(fl) }
+    if !entry.author.trim().is_empty() { parts.push(entry.author.trim().clone()) }
+    let d = format_date(entry.published_at)
+    if !d.is_empty() { parts.push(d) }
+    if entry.reading_time > 0 { parts.push("${entry.reading_time} min") }
+    std.text.join(parts, " · ")
+}

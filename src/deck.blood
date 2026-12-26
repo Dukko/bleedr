@@ -1,0 +1,403 @@
+namespace app
+
+priv const SWIPE_X: f32 = 110.0
+priv const SWIPE_UP: f32 = 95.0
+priv const VEL_PROJ: f32 = 0.14
+priv const STAMP_THRESHOLD: f32 = 28.0
+
+pub fn Deck.handle_drag(mut d: Deck, drag: native.Drag) -> SwipeOutcome {
+    if drag.phase is .Cancel {
+        d.x = native.Hand {}
+        d.y = native.Hand {}
+        d.drag_x = 0.0
+        d.drag_y = 0.0
+        d.dragging = false
+        return .None
+    }
+    d.x = drag.across(0.0)
+    d.y = drag.down(0.0)
+    d.drag_x = drag.x
+    d.drag_y = drag.y
+    d.dragging = drag.held()
+    if !(drag.phase is .Lift) { return .None }
+    d.dragging = false
+    let reach_x = drag.x + drag.speed_x * VEL_PROJ
+    let reach_y = drag.y + drag.speed_y * VEL_PROJ
+    let abs_x = if reach_x < 0.0 { -reach_x } else { reach_x }
+    let abs_y = if reach_y < 0.0 { -reach_y } else { reach_y }
+    if reach_y < -SWIPE_UP && abs_y >= abs_x * 0.9 {
+        d.x = native.Hand {}
+        d.y = native.Hand {}
+        d.drag_x = 0.0
+        d.drag_y = 0.0
+        return .Up
+    }
+    if reach_x < -SWIPE_X {
+        d.drag_x = 0.0
+        d.drag_y = 0.0
+        return .Left
+    }
+    if reach_x > SWIPE_X {
+        d.drag_x = 0.0
+        d.drag_y = 0.0
+        return .Right
+    }
+    d.drag_x = 0.0
+    d.drag_y = 0.0
+    .None
+}
+
+pub fn Deck.throw_card(mut d: Deck, side: f32) {
+    d.thrown_index = d.top
+    d.has_thrown = true
+    d.throw_side = side
+    d.thrown_x = d.x
+    d.thrown_y = d.y
+    d.x = native.Hand {}
+    d.y = native.Hand {}
+    d.drag_x = 0.0
+    d.drag_y = 0.0
+    d.dragging = false
+    d.top += 1
+}
+
+pub fn Deck.reset(mut d: Deck) {
+    d.top = 0
+    d.x = native.Hand {}
+    d.y = native.Hand {}
+    d.thrown_x = native.Hand {}
+    d.thrown_y = native.Hand {}
+    d.drag_x = 0.0
+    d.drag_y = 0.0
+    d.dragging = false
+    d.has_thrown = false
+    d.thrown_index = 0
+}
+
+pub fn draw_deck_screen(s: State, mut v: native.View<Msg>, look: Look) {
+    let rem = remaining_count(s)
+    let failed = failed_job_count(s)
+    let pending = pending_job_count(s)
+    let top_pad = v.env.top + 8.0
+    let bot_pad = v.env.bottom + 14.0
+    v.col("stack_page", native.Style { flex: 1.0, background: look.paper, padding_top: top_pad, padding_bottom: bot_pad, padding_x: 18.0, gap: 10.0 }) { v =>
+        draw_stack_header(s, rem, failed, pending, mut v, look)
+        if !s.demo_mode && !s.config.miniflux_ready() {
+            draw_unconfigured(mut v, look)
+        } else if s.loading_entries && s.entries.is_empty() {
+            draw_loading_card(mut v, look)
+        } else if !s.load_error.is_empty() && s.entries.is_empty() {
+            draw_error_card(s.load_error, mut v, look)
+        } else if rem == 0 {
+            draw_caught_up(s, mut v, look)
+        } else {
+            draw_card_stack(s, mut v, look)
+            draw_action_dock(s, mut v, look)
+        }
+    }
+}
+
+priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: native.View<Msg>, look: Look) {
+    v.row("header", native.Style { justify: .Between, align: .Center, padding_y: 4.0 }) { v =>
+        v.col("titles", native.Style { gap: 2.0 }) { v =>
+            v.row("title_row", native.Style { align: .Center, gap: 8.0 }) { v =>
+                v.text("brand", "Swipess", native.Style { font_size: 28.0, line_height: 32.0, weight: .Bold, color: look.ink, letter_spacing: -0.6 })
+                if s.demo_mode {
+                    v.col("demo_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 10.0, background: look.amber.fade(0.18) }) { v =>
+                        v.text("demo_lbl", "DEMO", native.Style { font_size: 11.0, weight: .Bold, color: look.amber, letter_spacing: 0.6 })
+                    }
+                }
+            }
+            let sub = if s.demo_mode { "$rem sample articles left" } else if s.config.miniflux_ready() { "$rem unread in stack" } else { "Miniflux + Karakeep" }
+            v.text("subtitle", sub, native.Style { font_size: 13.0, color: look.muted })
+        }
+        v.row("header_actions", native.Style { gap: 8.0, align: .Center }) { v =>
+            if failed > 0 {
+                v.col("sync_err", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.read.fade(0.16), press_opacity: 0.6 }) { v =>
+                    v.on_press(.RetryFailedJobs)
+                    v.text("sync_err_txt", "$failed retry", native.Style { font_size: 12.0, weight: .Semibold, color: look.read })
+                }
+            } else if pending > 0 {
+                v.row("sync_pend", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.surface_alt, gap: 6.0, align: .Center }) { v =>
+                    v.spinner("spin", look.muted)
+                    v.text("pend_txt", "$pending", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted, tabular: true })
+                }
+            }
+            if s.config.miniflux_ready() || s.demo_mode {
+                v.col("refresh_btn", native.Style { width: 38.0, height: 38.0, radius: 19.0, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, justify: .Center, press_scale: 0.94 }) { v =>
+                    v.on_press(.Refresh)
+                    v.label("Refresh unread stack")
+                    if s.loading_entries {
+                        v.spinner("ref_spin", look.ink)
+                    } else {
+                        v.svg("ref_ico", native.Svg { width: 18.0, height: 18.0, vb_width: 24.0, vb_height: 24.0, color: look.ink }, native.Style {}) { v =>
+                            v.path("p1", "M21 12a9 9 0 1 1-2.64-6.36", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round })
+                            v.path("p2", "M21 3v6h-6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_card_stack(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("deck", native.Style { flex: 1.0, margin_top: 4.0, margin_bottom: 6.0 }) { v =>
+        if s.deck.has_thrown && s.deck.thrown_index < s.entries.len() {
+            draw_card(s.deck, s.entries[s.deck.thrown_index], s.deck.thrown_index, true, mut v, look)
+        }
+        let back: u64 = 0
+        while back < 3 {
+            let offset = 2 - back
+            let idx = s.deck.top + offset
+            if idx < s.entries.len() {
+                draw_card(s.deck, s.entries[idx], idx, false, mut v, look)
+            }
+            back += 1
+        }
+    }
+}
+
+priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, mut v: native.View<Msg>, look: Look) {
+    let is_top = !thrown && idx == d.top
+    let depth_target: f32 = if thrown || is_top { 0.0 } else { (idx - d.top).to_f32() }
+    let depth = v.spring("depth_${entry.id}", depth_target, native.SNAPPY)
+    let hand_x = if thrown { d.thrown_x } else if is_top { d.x } else { native.Hand {} }
+    let hand_y = if thrown { d.thrown_y } else if is_top { d.y } else { native.Hand {} }
+    let away = v.env.width + v.env.height * 0.6
+    let target_x: f32 = if thrown { d.throw_side * away } else { 0.0 }
+    let x_motion = if thrown { native.SMOOTH } else { native.SNAPPY }
+    let x = v.spring_held("x_${entry.id}", hand_x, target_x, x_motion)
+    let y = v.spring_held("y_${entry.id}", hand_y, 0.0, native.SNAPPY)
+    let scale = 1.0 - depth * 0.045
+    let y_off = y + depth * 14.0
+    let rot = x * 0.042
+    let shadow_c = if look.dark { native.BLACK.fade(0.45) } else { native.rgb(0x18181B).fade(0.11) }
+    let hero = first_image_url(entry.content)
+    let excerpt = strip_html(entry.content)
+    let date_lbl = format_date(entry.published_at)
+    let meta = build_card_meta(date_lbl, entry.reading_time)
+
+    v.col("card_${entry.id}", native.Style {
+        position: .Absolute
+        left: 0.0
+        right: 0.0
+        top: 0.0
+        bottom: 12.0
+        radius: 26.0
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        overflow: .Hidden
+        shadow_y: 8.0
+        shadow_blur: 20.0
+        shadow_color: shadow_c
+        move_x: x
+        move_y: y_off
+        scale
+        rotate: rot
+    }) { v =>
+        if is_top {
+            v.on_drag { drag => .CardDrag(drag) }
+            v.on_press(.OpenTopReader)
+        }
+        if !hero.is_empty() {
+            v.image("hero", hero, .Cover, native.Style { width_pct: 100.0, height: 175.0, background: look.surface_alt })
+        } else {
+            v.space("accent_bar", native.Style { height: 6.0, width_pct: 100.0, background: feed_accent(entry.feed_id, look) })
+        }
+        v.col("body", native.Style { flex: 1.0, padding: 22.0, justify: .Between, gap: 12.0 }) { v =>
+            v.col("copy", native.Style { gap: 12.0 }) { v =>
+                v.row("meta_row", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                    v.col("feed_pill", native.Style { padding_x: 10.0, padding_y: 5.0, radius: 10.0, background: look.surface_alt, shrink: 1.0 }) { v =>
+                        v.lines("feed_name", feed_label(entry), 1, native.Style { font_size: 12.0, weight: .Bold, color: look.ink })
+                    }
+                    if !meta.is_empty() {
+                        v.text("meta", meta, native.Style { font_size: 12.0, color: look.muted, tabular: true })
+                    }
+                }
+                v.lines("title", entry.title, 4, native.Style {
+                    font: .Serif
+                    font_size: if hero.is_empty() { 27.0 } else { 23.0 }
+                    line_height: if hero.is_empty() { 34.0 } else { 29.0 }
+                    weight: .Bold
+                    color: look.ink
+                })
+                if !entry.author.trim().is_empty() {
+                    v.lines("author", "by ${entry.author}", 1, native.Style { font_size: 13.0, weight: .Medium, color: look.muted })
+                }
+                if !excerpt.is_empty() {
+                    v.lines("excerpt", excerpt, if hero.is_empty() { 8 } else { 4 }, native.Style {
+                        font_size: 15.0
+                        line_height: 22.0
+                        color: look.ink.fade(0.76)
+                    })
+                }
+            }
+            v.col("card_foot", native.Style { gap: 10.0 }) { v =>
+                if !entry.tags.is_empty() {
+                    v.row("tags", native.Style { gap: 6.0, wrap: true }) { v =>
+                        let limit: u64 = if entry.tags.len() < 3 { entry.tags.len() } else { 3 }
+                        for ti in 0..limit {
+                            v.col("tag_$ti", native.Style { padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: look.surface_alt }) { v =>
+                                v.text("t", "#${entry.tags[ti]}", native.Style { font_size: 11.0, weight: .Medium, color: look.muted })
+                            }
+                        }
+                    }
+                }
+                v.row("hint_row", native.Style { justify: .Between, align: .Center, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
+                    v.text("h_left", "← Skip", native.Style { font_size: 12.0, weight: .Semibold, color: look.read.fade(0.8) })
+                    v.text("h_up", "↑ Tap for Reader", native.Style { font_size: 12.0, weight: .Semibold, color: look.reader.fade(0.85) })
+                    v.text("h_right", "Save →", native.Style { font_size: 12.0, weight: .Semibold, color: look.save.fade(0.85) })
+                }
+            }
+        }
+        if is_top && d.dragging {
+            draw_drag_stamp(d, mut v, look)
+        }
+    }
+}
+
+priv fn draw_drag_stamp(d: Deck, mut v: native.View<Msg>, look: Look) {
+    let abs_x = if d.drag_x < 0.0 { -d.drag_x } else { d.drag_x }
+    let abs_y = if d.drag_y < 0.0 { -d.drag_y } else { d.drag_y }
+    if d.drag_y < -STAMP_THRESHOLD && abs_y > abs_x {
+        v.col("stamp_up", native.Style { position: .Absolute, bottom: 38.0, left: 60.0, right: 60.0, padding_y: 10.0, radius: 14.0, background: look.reader.fade(0.92), align: .Center, border_width: 2.0, border_color: native.WHITE }) { v =>
+            v.text("st_u", "OPEN READER", native.Style { font_size: 15.0, weight: .Heavy, color: native.WHITE, letter_spacing: 1.2 })
+        }
+    } else if d.drag_x < -STAMP_THRESHOLD {
+        v.col("stamp_left", native.Style { position: .Absolute, top: 28.0, right: 22.0, padding_x: 16.0, padding_y: 8.0, radius: 12.0, background: look.paper.fade(0.92), border_width: 3.0, border_color: look.read, rotate: 12.0 }) { v =>
+            v.text("st_l", "SKIP", native.Style { font_size: 20.0, weight: .Black, color: look.read, letter_spacing: 1.5 })
+        }
+    } else if d.drag_x > STAMP_THRESHOLD {
+        v.col("stamp_right", native.Style { position: .Absolute, top: 28.0, left: 22.0, padding_x: 14.0, padding_y: 8.0, radius: 12.0, background: look.paper.fade(0.92), border_width: 3.0, border_color: look.save, rotate: -12.0 }) { v =>
+            v.text("st_r", "KARAKEEP", native.Style { font_size: 18.0, weight: .Black, color: look.save, letter_spacing: 1.2 })
+        }
+    }
+}
+
+priv fn draw_action_dock(s: State, mut v: native.View<Msg>, look: Look) {
+    let can_undo = !s.undo_stack.is_empty()
+    v.row("dock", native.Style { justify: .Evenly, align: .Center, padding_y: 6.0 }) { v =>
+        v.col("btn_undo", native.Style { width: 48.0, height: 48.0, radius: 24.0, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, justify: .Center, opacity: if can_undo { 1.0 } else { 0.4 }, press_scale: 0.92 }) { v =>
+            if can_undo { v.on_press(.Undo) }
+            v.label("Undo last swipe")
+            v.svg("ico_undo", native.Svg { width: 20.0, height: 20.0, vb_width: 24.0, vb_height: 24.0, color: look.amber }, native.Style {}) { v =>
+                v.path("u1", "M9 14L4 9l5-5", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+                v.path("u2", "M20 20v-7a4 4 0 0 0-4-4H4", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+            }
+        }
+        v.col("btn_read", native.Style { width: 62.0, height: 62.0, radius: 31.0, background: look.surface, border_width: 2.0, border_color: look.read.fade(0.5), align: .Center, justify: .Center, press_scale: 0.92 }) { v =>
+            v.on_press(.SwipeLeft)
+            v.label("Skip and mark read in Miniflux")
+            v.svg("ico_x", native.Svg { width: 28.0, height: 28.0, vb_width: 24.0, vb_height: 24.0, color: look.read }, native.Style {}) { v =>
+                v.path("x1", "M18 6L6 18M6 6l12 12", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.6, stroke_cap: .Round })
+            }
+        }
+        v.col("btn_reader", native.Style { width: 52.0, height: 52.0, radius: 26.0, background: look.reader.fade(0.14), border_width: 1.5, border_color: look.reader.fade(0.45), align: .Center, justify: .Center, press_scale: 0.92 }) { v =>
+            v.on_press(.OpenTopReader)
+            v.label("Open in reader view")
+            v.svg("ico_book", native.Svg { width: 22.0, height: 22.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
+                v.path("b1", "M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.1, stroke_join: .Round })
+                v.path("b2", "M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.1, stroke_join: .Round })
+            }
+        }
+        v.col("btn_save", native.Style { width: 62.0, height: 62.0, radius: 31.0, background: look.save, align: .Center, justify: .Center, press_scale: 0.92, shadow_y: 4.0, shadow_blur: 10.0, shadow_color: look.save.fade(0.35) }) { v =>
+            v.on_press(.SwipeRight)
+            v.label("Send to Karakeep and mark read")
+            v.svg("ico_bm", native.Svg { width: 25.0, height: 25.0, vb_width: 24.0, vb_height: 24.0, color: native.WHITE }, native.Style {}) { v =>
+                v.path("k1", "M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z", native.Shape { fill: .Current, stroke: .Current, stroke_width: 1.5, stroke_join: .Round })
+            }
+        }
+    }
+}
+
+priv fn draw_unconfigured(mut v: native.View<Msg>, look: Look) {
+    v.col("welcome", native.Style { flex: 1.0, justify: .Center, gap: 16.0 }) { v =>
+        v.col("welcome_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 26.0, gap: 16.0 }) { v =>
+            v.text("w_title", "Triage your RSS stack at thumb speed", native.Style { font: .Serif, font_size: 28.0, line_height: 34.0, weight: .Bold, color: look.ink })
+            v.text("w_desc", "Connect your Miniflux instance to pull unread entries, send keepers straight to Karakeep, and build a reading taste profile for your AI agents.", native.Style { font_size: 16.0, line_height: 23.0, color: look.muted })
+            v.col("legend", native.Style { gap: 8.0, padding_y: 6.0 }) { v =>
+                v.text("lg1", "← Swipe left to skip (clears unread)", native.Style { font_size: 14.0, weight: .Semibold, color: look.read })
+                v.text("lg2", "→ Swipe right to send to Karakeep & mark read", native.Style { font_size: 14.0, weight: .Semibold, color: look.save })
+                v.text("lg3", "↑ Swipe up or tap to read (counts at ≥25%)", native.Style { font_size: 14.0, weight: .Semibold, color: look.reader })
+            }
+            v.button("go_settings", "Connect Miniflux", .ShowTab(.Settings), native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("try_demo", "Try Demo Stack", .LoadDemo, native.Style { padding_y: 14.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
+        }
+    }
+}
+
+priv fn draw_loading_card(mut v: native.View<Msg>, look: Look) {
+    v.col("loading", native.Style { flex: 1.0, justify: .Center }) { v =>
+        v.col("skel", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 24.0, gap: 16.0 }) { v =>
+            v.row("ld_row", native.Style { gap: 10.0, align: .Center }) { v =>
+                v.spinner("ld_spin", look.reader)
+                v.text("ld_txt", "Fetching unread entries…", native.Style { font_size: 15.0, weight: .Medium, color: look.muted })
+            }
+            v.space("sk1", native.Style { height: 26.0, width_pct: 90.0, radius: 8.0, background: look.surface_alt })
+            v.space("sk2", native.Style { height: 26.0, width_pct: 70.0, radius: 8.0, background: look.surface_alt })
+            v.space("sk3", native.Style { height: 14.0, width_pct: 100.0, radius: 6.0, background: look.surface_alt })
+            v.space("sk4", native.Style { height: 14.0, width_pct: 84.0, radius: 6.0, background: look.surface_alt })
+        }
+    }
+}
+
+priv fn draw_error_card(err: str, mut v: native.View<Msg>, look: Look) {
+    v.col("err_wrap", native.Style { flex: 1.0, justify: .Center }) { v =>
+        v.col("err_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.4), radius: 24.0, padding: 24.0, gap: 14.0 }) { v =>
+            v.text("er_t", "Couldn't load Miniflux", native.Style { font_size: 22.0, weight: .Bold, color: look.ink })
+            v.text("er_m", err, native.Style { font_size: 15.0, line_height: 22.0, color: look.muted })
+            v.button("retry", "Retry", .Refresh, native.Style { padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("open_cfg", "Check Settings", .ShowTab(.Settings), native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
+        }
+    }
+}
+
+priv fn draw_caught_up(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("done_wrap", native.Style { flex: 1.0, justify: .Center }) { v =>
+        v.col("done_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 26.0, gap: 16.0, align: .Center }) { v =>
+            v.text("dn_title", "You're all caught up", native.Style { font: .Serif, font_size: 28.0, weight: .Bold, color: look.ink, text_align: .Center })
+            v.text("dn_sub", "Zero unread articles left in this stack.", native.Style { font_size: 15.0, color: look.muted, text_align: .Center })
+            v.row("stats", native.Style { gap: 10.0, padding_y: 8.0, width_pct: 100.0 }) { v =>
+                v.col("st_skip", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
+                    v.text("sk_n", "${s.session_skipped}", native.Style { font_size: 24.0, weight: .Bold, color: look.read, tabular: true })
+                    v.text("sk_l", "Skipped", native.Style { font_size: 12.0, color: look.muted })
+                }
+                v.col("st_read", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
+                    v.text("sr_n", "${s.session_read}", native.Style { font_size: 24.0, weight: .Bold, color: look.reader, tabular: true })
+                    v.text("sr_l", "Read", native.Style { font_size: 12.0, color: look.muted })
+                }
+                v.col("st_save", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
+                    v.text("ss_n", "${s.session_saved}", native.Style { font_size: 24.0, weight: .Bold, color: look.save, tabular: true })
+                    v.text("ss_l", "Saved", native.Style { font_size: 12.0, color: look.muted })
+                }
+            }
+            v.row("done_btns", native.Style { gap: 10.0, width_pct: 100.0 }) { v =>
+                if !s.undo_stack.is_empty() {
+                    v.button("undo_last", "Undo", .Undo, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold })
+                }
+                v.button("ref_done", if s.demo_mode { "Replay Demo" } else { "Check for New" }, .Refresh, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold })
+            }
+            v.button("see_insights", "View Reading Insights", .ShowTab(.Insights), native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold })
+            if s.demo_mode {
+                v.button("exit_demo", "Exit Demo Mode", .ExitDemo, native.Style { width_pct: 100.0, padding_y: 12.0, radius: 14.0, background: native.CLEAR, color: look.muted, font_size: 14.0, weight: .Medium })
+            }
+        }
+    }
+}
+
+priv fn build_card_meta(date_lbl: str, reading_time: u64) -> str {
+    if !date_lbl.is_empty() && reading_time > 0 { return "$date_lbl · ${reading_time} min" }
+    if reading_time > 0 { return "${reading_time} min" }
+    date_lbl.clone()
+}
+
+priv fn feed_accent(feed_id: u64, look: Look) -> native.Color {
+    match feed_id % 4 {
+        0 => look.reader
+        1 => look.save
+        2 => look.amber
+        _ => look.read
+    }
+}

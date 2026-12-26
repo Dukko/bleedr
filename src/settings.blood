@@ -1,0 +1,115 @@
+namespace app
+
+pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
+    let field_style = native.Style {
+        height: 46.0
+        padding_x: 12.0
+        radius: 12.0
+        background: look.surface_alt
+        color: look.ink
+        font_size: 15.0
+        border_width: 1.0
+        border_color: look.line
+    }
+    v.stack("settings_nav") { v =>
+        v.screen("settings_home", native.Screen { title: "Settings", large_title: true, background: look.paper }) { v =>
+            v.scroll("settings_scroll", native.Style { padding_x: 18.0, padding_top: 12.0, padding_bottom: v.env.bottom + 36.0, gap: 16.0 }) { v =>
+                draw_miniflux_section(s, field_style, mut v, look)
+                draw_karakeep_section(s, field_style, mut v, look)
+                draw_telemetry_section(s, field_style, mut v, look)
+                draw_connection_actions(s, mut v, look)
+                draw_reader_prefs(s, mut v, look)
+            }
+        }
+    }
+}
+
+priv fn draw_miniflux_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_mf", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+        v.text("mf_title", "Miniflux", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.text("mf_u_lbl", "Server URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+        v.field("mf_url", s.config.miniflux_url, native.Field { placeholder: "https://miniflux.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxUrl(move t) }
+        v.text("mf_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+        v.field("mf_key", s.config.miniflux_api_key, native.Field { placeholder: "Your Miniflux X-Auth-Token", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxKey(move t) }
+        v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+        v.row("sort_row", native.Style { gap: 8.0 }) { v =>
+            let newest = s.config.sort_order is .Newest
+            v.button("sort_new", "Newest First", .SetSortOrder(.Newest), seg_style(newest, look))
+            v.button("sort_old", "Oldest First", .SetSortOrder(.Oldest), seg_style(!newest, look))
+        }
+    }
+}
+
+priv fn draw_karakeep_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    let direct = s.config.save_mode is .DirectKarakeep
+    v.col("sec_kk", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+        v.text("kk_title", "Karakeep (Swipe Right)", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("mode_row", native.Style { gap: 8.0 }) { v =>
+            v.button("mode_direct", "Direct API", .SetSaveMode(.DirectKarakeep), seg_style(direct, look))
+            v.button("mode_mf", "Via Miniflux", .SetSaveMode(.MinifluxIntegration), seg_style(!direct, look))
+        }
+        if direct {
+            v.text("kk_u_lbl", "Karakeep URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+            v.field("kk_url", s.config.karakeep_url, native.Field { placeholder: "https://karakeep.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetKarakeepUrl(move t) }
+            v.text("kk_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+            v.field("kk_key", s.config.karakeep_api_key, native.Field { placeholder: "Bearer API token", secure: true, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetKarakeepKey(move t) }
+        } else {
+            v.text("mf_int_note", "Calls POST /v1/entries/{id}/save on your Miniflux server. Make sure Karakeep is configured under Miniflux → Settings → Integrations.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        }
+    }
+}
+
+priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_tel", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+        v.row("tel_head", native.Style { justify: .Between, align: .Center }) { v =>
+            v.text("tel_title", "Usage Data Stack", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            v.switch("tel_on", s.config.telemetry_enabled, look.save) { on => .ToggleTelemetry(on) }
+        }
+        v.text("tel_hint", "Auto-sends every swipe & read signal directly to your Swipess MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        v.text("tel_u_lbl", "MCP Server or Webhook URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+        v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/swipess/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
+        v.text("tel_k_lbl", "Bearer Token (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+        v.field("tel_key", s.config.telemetry_token, native.Field { placeholder: "Gateway API key", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryToken(move t) }
+    }
+}
+
+priv fn draw_connection_actions(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_act", native.Style { gap: 10.0 }) { v =>
+        if !s.test_status.is_empty() {
+            let tint = if s.test_ok { look.save } else { look.read }
+            v.col("test_res", native.Style { padding: 12.0, radius: 12.0, background: tint.fade(0.14), border_width: 1.0, border_color: tint.fade(0.35) }) { v =>
+                v.text("tr_txt", s.test_status, native.Style { font_size: 13.0, line_height: 19.0, color: tint, weight: .Medium })
+            }
+        }
+        v.button("save_connect", "Save & Load Unread Stack", .SaveSettings, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+        let testing = s.testing_miniflux || s.testing_karakeep || s.testing_telemetry
+        v.button("test_conn", if testing { "Testing…" } else { "Test Connections" }, .TestConnection, native.Style { padding_y: 14.0, radius: 14.0, background: look.surface, border_width: 1.0, border_color: look.line, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
+        v.button("demo_btn", if s.demo_mode { "Reload Demo Stack" } else { "Open Demo Stack" }, .LoadDemo, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.muted, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+    }
+}
+
+priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_rd", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+        v.text("rd_title", "Reader Typography", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("rd_row", native.Style { justify: .Between, align: .Center, gap: 10.0 }) { v =>
+            let font_lbl = if s.config.reader_font is .Serif { "Font: Serif" } else { "Font: Sans" }
+            v.button("rf_toggle", font_lbl, .ToggleFont, native.Style { flex: 1.0, padding_y: 11.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
+            v.button("rf_sm", "Aa−", .FontSmaller, native.Style { padding_x: 16.0, padding_y: 11.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
+            v.text("rf_sz", "${s.config.reader_size.to_u64()}", native.Style { width: 28.0, text_align: .Center, font_size: 14.0, weight: .Bold, color: look.ink, tabular: true })
+            v.button("rf_lg", "Aa+", .FontLarger, native.Style { padding_x: 16.0, padding_y: 11.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
+        }
+    }
+}
+
+priv fn seg_style(active: bool, look: Look) -> native.Style {
+    native.Style {
+        flex: 1.0
+        padding_y: 11.0
+        radius: 11.0
+        background: if active { look.ink } else { look.surface_alt }
+        color: if active { look.paper } else { look.ink }
+        font_size: 13.0
+        weight: .Semibold
+        press_opacity: 0.7
+    }
+}

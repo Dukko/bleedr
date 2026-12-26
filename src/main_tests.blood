@@ -1,0 +1,322 @@
+namespace app
+
+priv fn sample_config_direct() -> Config {
+    Config {
+        miniflux_url: "https://miniflux.test/"
+        miniflux_api_key: "mf-secret"
+        save_mode: .DirectKarakeep
+        karakeep_url: "https://karakeep.test/"
+        karakeep_api_key: "kk-secret"
+        telemetry_url: "https://data.test/events/"
+        telemetry_token: "tel-secret"
+        telemetry_enabled: true
+        sort_order: .Newest
+    }
+}
+
+priv fn real_entries() -> Vec<Entry> {
+    [
+        Entry {
+            id: 2001
+            feed_id: 10
+            title: "Systems Programming in 2027"
+            url: "https://systems.real.net/post-1"
+            author: "Ada"
+            published_at: "2026-12-24T10:00:00Z"
+            reading_time: 1
+            tags: ["systems", "mobile"]
+            feed: FeedInfo { id: 10, title: "Systems Journal" }
+            content: "<p>One two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four thirty-five thirty-six thirty-seven thirty-eight thirty-nine forty forty-one forty-two forty-three forty-four forty-five forty-six forty-seven forty-eight forty-nine fifty.</p>"
+        }
+        Entry {
+            id: 2002
+            feed_id: 11
+            title: "Second Real Article"
+            url: "https://design.real.net/post-2"
+            author: "Grace"
+            published_at: "2026-12-23T10:00:00Z"
+            reading_time: 2
+            tags: ["design"]
+            feed: FeedInfo { id: 11, title: "Design Notes" }
+            content: "<p>Short body text for testing.</p>"
+        }
+    ]
+}
+
+priv fn loaded_state(cfg: Config) -> State {
+    State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        config: cfg.clone()
+        entries: real_entries()
+        total_unread: 2
+        card_shown_at: 1000
+    }
+}
+
+test "html parser decodes entities, strips tags, finds image, counts words, and estimates read time" {
+    assert decode_entities("Tom &amp; Jerry &mdash; &ldquo;hi&rdquo; &#39;ok&#39;") == "Tom & Jerry — \"hi\" 'ok'"
+    let raw = "<style>body{color:red}</style><p>Hello <b>world</b>&nbsp;from</p><p>Swipess</p><script>bad()</script>"
+    assert strip_html(raw) == "Hello world from Swipess"
+    assert word_count("Hello world from Swipess") == 4
+    let est = estimate_read_ms(real_entries()[0])
+    assert est == 12000
+    let with_img = "<p>Intro</p><img src=\"https://cdn.example.org/pixel.gif\" /><img src='https://cdn.example.org/hero.jpg?w=800' />"
+    assert first_image_url(with_img) == "https://cdn.example.org/hero.jpg?w=800"
+    let blocks = parse_blocks("<h2>Title</h2><p>First para.</p><blockquote>Wise quote</blockquote><pre>let x = 1</pre><ul><li>One</li></ul><hr/>")
+    assert blocks.len() == 6
+    assert blocks[0].kind is .Heading && blocks[0].text == "Title"
+    assert blocks[1].kind is .Paragraph && blocks[1].text == "First para."
+    assert blocks[2].kind is .Quote && blocks[2].text == "Wise quote"
+    assert blocks[3].kind is .Code && blocks[3].text == "let x = 1"
+    assert blocks[4].kind is .Bullet && blocks[4].text == "One"
+    assert blocks[5].kind is .Rule
+    assert format_date("2026-12-25T10:00:00Z") == "Dec 25"
+}
+
+test "url helpers trim trailing slashes and extract domains" {
+    assert trim_slash("https://miniflux.test///  ") == "https://miniflux.test"
+    assert domain_of("https://www.example.org/post/1?ref=rss") == "example.org"
+    assert telemetry_health_url("http://mac.local:8787/events/") == "http://mac.local:8787/health"
+    assert is_mcp_endpoint("https://mcp.example.com/swipess/mcp/")
+    assert !is_mcp_endpoint("http://mac.local:8787/events")
+    assert mcp_record_event_json(7, "{\"action\":\"save\"}") == "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"record_reading_event\",\"arguments\":{\"event\":{\"action\":\"save\"}}}}"
+    assert karakeep_bookmark_json("https://a.com", "Hello \"World\"") == "{\"type\":\"link\",\"url\":\"https://a.com\",\"title\":\"Hello \\\"World\\\"\"}"
+}
+
+test "only three tabs exist without saved tab" {
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    assert t.has("root/main/tabs/stack")
+    assert t.has("root/main/tabs/insights")
+    assert t.has("root/main/tabs/settings")
+    assert !t.has("root/main/tabs/saved")
+}
+
+test "swipe left records skip not read and marks read in miniflux" {
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.drag("root/main/tabs/stack/stack_page/deck/card_2001", -180.0, 10.0, 150.0)
+    assert t.app.state.deck.top == 1
+    assert t.app.state.session_skipped == 1
+    assert t.app.state.session_read == 0
+    assert t.app.state.usage_log.len() == 1
+    assert t.app.state.usage_log[0].action == "skip"
+    assert t.app.state.usage_log[0].signal == -1
+    assert t.app.state.usage_log[0].read_pct == 0
+    let saw_read = false
+    let saw_usage = false
+    for j in t.app.state.jobs {
+        if j.kind is .MarkRead && j.entry_id == 2001 { saw_read = true }
+        if j.kind is .ReportUsage && j.entry_id == 2001 { saw_usage = true }
+    }
+    assert saw_read && saw_usage
+}
+
+test "swipe right saves to karakeep with signal +3 and marks read" {
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.drag("root/main/tabs/stack/stack_page/deck/card_2001", 180.0, -5.0, 140.0)
+    assert t.app.state.deck.top == 1
+    assert t.app.state.session_saved == 1
+    assert t.app.state.usage_log[0].action == "save"
+    assert t.app.state.usage_log[0].signal == 3
+    let kk = false
+    let mf = false
+    for j in t.app.state.jobs {
+        if j.kind is .KarakeepDirect && j.entry_id == 2001 { kk = true }
+        if j.kind is .MarkRead && j.entry_id == 2001 { mf = true }
+    }
+    assert kk && mf
+}
+
+test "swipe right in miniflux integration mode uses entries save endpoint" {
+    let cfg = Config {
+        miniflux_url: "https://miniflux.test"
+        miniflux_api_key: "mf-secret"
+        save_mode: .MinifluxIntegration
+        telemetry_enabled: false
+    }
+    let t = native.Test.open<State, Msg>(loaded_state(cfg.clone()), draw, on)
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    let saw_save = false
+    let saw_read = false
+    for j in t.app.state.jobs {
+        if j.kind is .MinifluxSave && j.entry_id == 2001 { saw_save = true }
+        if j.kind is .MarkRead && j.entry_id == 2001 { saw_read = true }
+    }
+    assert saw_save && saw_read
+    let call_check = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        config: cfg
+        jobs: [SyncJob { id: 1, kind: .MinifluxSave, entry_id: 2001 }]
+    }, draw, on)
+    assert call_check.called("http", "fetch").contains("/v1/entries/2001/save")
+}
+
+test "reader opening emits no event; closing under 25% records skim and not read" {
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.drag("root/main/tabs/stack/stack_page/deck/card_2001", 0.0, -160.0, 120.0)
+    assert t.app.state.reader_open
+    assert t.app.state.usage_log.is_empty()
+    t.wait(1500.0)
+    t.back()
+    assert !t.app.state.reader_open
+    assert t.app.state.session_read == 0
+    assert t.app.state.usage_log.len() == 1
+    assert t.app.state.usage_log[0].action == "skim"
+    assert t.app.state.usage_log[0].signal == 0
+    assert t.app.state.usage_log[0].read_pct < 25
+}
+
+test "reader pauses timer in background and counts read at 25% or more" {
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.reader_open
+    t.wait(1000.0)
+    t.leave()
+    t.wait(60000.0)
+    t.come_back()
+    t.wait(500.0)
+    t.back()
+    assert t.app.state.usage_log[0].action == "skim"
+    assert t.app.state.session_read == 0
+
+    let t2 = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/dock/btn_reader")
+    t2.wait(4000.0)
+    t2.tap("root/reader/reader_scroll/toolbar/fetch_full")
+    t2.reply("http", 200, "{\"content\":\"<p>Full fetched article body word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word.</p>\",\"reading_time\":1}")
+    assert t2.app.state.reader_entry.content.contains("Full fetched article body")
+    t2.tap("root/reader/reader_footer/r_save")
+    assert !t2.app.state.reader_open
+    assert t2.app.state.deck.top == 1
+    assert t2.app.state.session_read == 1
+    let last_ev = t2.app.state.usage_log[t2.app.state.usage_log.len() - 1]
+    assert last_ev.action == "read_and_save"
+    assert last_ev.signal == 4
+    assert last_ev.read_pct >= 25
+}
+
+test "demo mode does not log usage and loaded usage strips old demo signals" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+    }, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/welcome/welcome_card/try_demo")
+    assert t.app.state.demo_mode
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    assert t.app.state.usage_log.is_empty()
+    assert t.app.state.jobs.is_empty()
+
+    let stored = "[{\"id\":1,\"action\":\"swipe_right\",\"signal\":2,\"entry_id\":1001,\"title\":\"Demo\",\"url\":\"https://systems.example.org/native-gesture-physics\",\"domain\":\"systems.example.org\"},{\"id\":2,\"action\":\"save\",\"signal\":3,\"entry_id\":2001,\"title\":\"Real\",\"url\":\"https://real.net/a\",\"domain\":\"real.net\"}]"
+    let t2 = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: false
+    }, draw, on)
+    t2.reply("storage", 200, stored)
+    assert t2.app.state.usage_log.len() == 1
+    assert t2.app.state.usage_log[0].entry_id == 2001
+}
+
+test "undo restores previous card and queues mark unread" {
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    assert t.app.state.deck.top == 1
+    assert t.app.state.session_skipped == 1
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_undo")
+    assert t.app.state.deck.top == 0
+    assert t.app.state.session_skipped == 0
+    let saw_unread = false
+    for j in t.app.state.jobs {
+        if j.kind is .MarkUnread && j.entry_id == 2001 { saw_unread = true }
+    }
+    assert saw_unread
+}
+
+test "telemetry aggregates skips, reads >=25%, saves, and skimmed separately" {
+    let events: Vec<UsageEvent> = [
+        UsageEvent { id: 1, action: "save", signal: 3, entry_id: 1, title: "Deep Systems", url: "https://a.test/1", feed_title: "Systems Weekly", tags: ["systems"], read_pct: 0 }
+        UsageEvent { id: 2, action: "read", signal: 2, entry_id: 2, title: "Read Article", url: "https://a.test/2", feed_title: "Systems Weekly", tags: ["systems"], dwell_ms: 45000, read_pct: 40 }
+        UsageEvent { id: 3, action: "skim", signal: 0, entry_id: 3, title: "Bounced", url: "https://b.test/3", feed_title: "Noise Daily", tags: ["hype"], dwell_ms: 2000, read_pct: 5 }
+        UsageEvent { id: 4, action: "skip", signal: -1, entry_id: 4, title: "Skipped Headline", url: "https://b.test/4", feed_title: "Noise Daily", tags: ["hype"], dwell_ms: 800, read_pct: 0 }
+    ]
+    let feeds = compute_feed_stats(events)
+    assert feeds[0].feed_title == "Systems Weekly"
+    assert feeds[0].liked == 1
+    assert feeds[0].read == 1
+    assert feeds[0].score == 5
+    assert feeds[1].feed_title == "Noise Daily"
+    assert feeds[1].skipped == 1
+    assert feeds[1].skimmed == 1
+    assert feeds[1].read == 0
+    assert feeds[1].score == -1
+    let md = format_taste_markdown(events)
+    assert md.contains("Actually read (>=25%): 1")
+    assert md.contains("Skipped: 1")
+    assert md.contains("Skimmed (<25%): 1")
+    assert md.contains("Skipped Headline")
+    assert md.contains("40%")
+}
+
+test "report usage and test connection use JSON-RPC for MCP endpoints" {
+    let cfg = Config {
+        telemetry_url: "https://mcp.test/swipess/mcp"
+        telemetry_token: "gw-key"
+        telemetry_enabled: true
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        config: cfg.clone()
+        jobs: [SyncJob { id: 5, kind: .ReportUsage, entry_id: 1, event_id: 10, payload: "{\"id\":10,\"action\":\"save\",\"signal\":3}" }]
+    }, draw, on)
+    let call_json = t.called("http", "fetch")
+    assert call_json.contains("record_reading_event")
+    assert call_json.contains("Bearer gw-key")
+    assert call_json.contains("text/event-stream")
+
+    let t2 = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        config: cfg
+        testing_telemetry: true
+        test_seq: 1
+    }, draw, on)
+    let test_json = t2.called("http", "fetch")
+    assert test_json.contains("tools/list")
+    assert test_json.contains("\"method\":\"POST\"")
+    t2.reply("http", 200, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[]}}")
+    assert t2.app.state.test_status.contains("Data Stack OK")
+}
+
+test "miniflux entries json decodes with extra unknown fields" {
+    let payload = r#"{"total":42,"entries":[{"id":99,"user_id":1,"feed_id":7,"status":"unread","hash":"abc","title":"Hello RSS","url":"https://blog.test/post","comments_url":"","published_at":"2026-12-20T08:00:00Z","content":"<p>Body</p>","author":"Ada","share_code":"","starred":false,"reading_time":4,"tags":["tech","rss"],"extra_field":"ignored","feed":{"id":7,"title":"Ada Blog","site_url":"https://blog.test","crawler":false}}]}"#
+    let res = std.json.decode<EntriesResponse>(payload) catch { _ => EntriesResponse {} }
+    assert res.total == 42
+    assert res.entries[0].id == 99
+    assert res.entries[0].tags.len() == 2
+}
+
+test "settings trims slashes, saves config, and tests miniflux connection" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        place: .Settings
+        config: Config { miniflux_url: "https://rss.test///", miniflux_api_key: "secret" }
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_act/test_conn")
+    assert t.app.state.testing_miniflux
+    t.reply("http", 200, "{\"id\":1,\"username\":\"alex\"}")
+    assert t.app.state.test_status.contains("Miniflux OK (alex)")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_act/save_connect")
+    assert t.app.state.config.miniflux_url == "https://rss.test"
+    assert t.app.state.place is .Stack
+    assert t.app.state.loading_entries
+}
