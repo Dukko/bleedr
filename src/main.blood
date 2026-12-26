@@ -8,10 +8,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 let decoded = std.json.decode<Config>(body) catch { _ => Config {} }
                 s.config = move decoded
             }
-            if s.config.miniflux_ready() {
+            if s.config.source_ready() {
                 start_fetch_entries(mut s)
             }
-            if s.config_loaded && s.usage_loaded { s.booting = false }
+            finish_boot_if_ready(mut s)
         }
         .LoadedUsage(ok, body) => {
             s.usage_loaded = true
@@ -34,7 +34,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                     cmds.save("bleedr_usage", std.json.encode(s.usage_log))
                 }
             }
-            if s.config_loaded && s.usage_loaded { s.booting = false }
+            finish_boot_if_ready(mut s)
+        }
+        .LoadedSeen(ok, body) => {
+            s.seen_loaded = true
+            if ok && !body.is_empty() {
+                let seen = std.json.decode<Vec<u64>>(body) catch { _ => [] }
+                s.local_seen = move seen
+            }
+            finish_boot_if_ready(mut s)
         }
         .ShowTab(place) => {
             s.place = place
@@ -64,9 +72,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             open_top_reader(mut s, mut cmds)
         }
         .ReaderTick => {
-            if s.reader_open {
-                s.reader_now = cmds.time()
-            }
+            if s.reader_open { s.reader_now = cmds.time() }
         }
         .CloseReader => {
             if s.reader_open {
@@ -145,7 +151,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.undo_stack.clear()
                 s.card_shown_at = cmds.time()
                 cmds.haptic(.Light)
-            } else if s.config.miniflux_ready() {
+            } else if s.config.source_ready() {
                 start_fetch_entries(mut s)
                 cmds.haptic(.Light)
             } else {
@@ -172,9 +178,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.entries.clear()
             Deck.reset(mut s.deck)
             s.undo_stack.clear()
-            if s.config.miniflux_ready() {
-                start_fetch_entries(mut s)
-            }
+            if s.config.source_ready() { start_fetch_entries(mut s) }
         }
         .EntriesLoaded(ok, status, body) => {
             s.loading_entries = false
@@ -191,6 +195,68 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.load_error = ""
             s.total_unread = res.total
             s.entries = move res.entries
+            Deck.reset(mut s.deck)
+            s.undo_stack.clear()
+            s.card_shown_at = cmds.time()
+        }
+        .LocalFeedLoaded(idx, ok, status, body) => {
+            s.local_fetch_pending.retain { p => p != idx }
+            if ok && !body.is_empty() {
+                let source_url = if idx < s.config.local_feeds.len() { s.config.local_feeds[idx].clone() } else { "" }
+                let parsed = parse_xml_feed(body, source_url)
+                for e in move parsed {
+                    if s.local_seen.contains(e.id) { continue }
+                    let dup = false
+                    for existing in s.entries {
+                        if existing.id == e.id { dup = true; break }
+                    }
+                    if !dup { s.entries.push(move e) }
+                }
+                s.total_unread = s.entries.len()
+                s.load_error = ""
+            } else if s.entries.is_empty() && s.local_fetch_pending.is_empty() {
+                s.load_error = if status > 0 { "HTTP $status loading feed" } else { "Couldn't reach local feed URL" }
+            }
+            if s.local_fetch_pending.is_empty() {
+                s.loading_entries = false
+                s.card_shown_at = cmds.time()
+            }
+        }
+        .FreshRssLoggedIn(ok, status, body) => {
+            s.freshrss_logging_in = false
+            if !ok {
+                s.loading_entries = false
+                s.load_error = if status > 0 { "FreshRSS login failed (HTTP $status)" } else { "FreshRSS login failed" }
+                return
+            }
+            let auth = parse_client_login_auth(body)
+            if auth.is_empty() {
+                s.loading_entries = false
+                s.load_error = "FreshRSS didn't return an Auth token"
+                return
+            }
+            s.freshrss_auth = auth
+            s.freshrss_fetching_token = true
+        }
+        .FreshRssTokenLoaded(ok, status, body) => {
+            s.freshrss_fetching_token = false
+            if !ok {
+                s.loading_entries = false
+                s.load_error = if status > 0 { "FreshRSS token failed (HTTP $status)" } else { "FreshRSS token failed" }
+                return
+            }
+            s.freshrss_token = body.trim().clone()
+        }
+        .FreshRssEntriesLoaded(ok, status, body) => {
+            s.loading_entries = false
+            if !ok {
+                s.load_error = if status > 0 { "HTTP $status from FreshRSS" } else { "FreshRSS network error" }
+                return
+            }
+            let items = parse_freshrss_entries(body)
+            s.load_error = ""
+            s.total_unread = items.len()
+            s.entries = move items
             Deck.reset(mut s.deck)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
@@ -212,7 +278,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .ClearFailedJobs => s.jobs.retain { j => !j.failed }
         .FetchFullArticle => {
-            if s.demo_mode || !s.config.miniflux_ready() || s.reader_entry.id == 0 { return }
+            if s.demo_mode || !(s.config.feed_source is .Miniflux) || !s.config.miniflux_ready() || s.reader_entry.id == 0 { return }
             s.fetching_full_id = s.reader_entry.id
             s.full_error = ""
         }
@@ -262,11 +328,65 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.config.reader_font = if s.config.reader_font is .Serif { .Sans } else { .Serif }
             cmds.save("bleedr_config", std.json.encode(s.config))
         }
+        .SetFeedSource(src) => { s.config.feed_source = src }
         .SetMinifluxUrl(text) => { s.config.miniflux_url = move text }
         .SetMinifluxKey(text) => { s.config.miniflux_api_key = move text }
+        .SetFreshRssUrl(text) => { s.config.freshrss_url = move text }
+        .SetFreshRssUser(text) => { s.config.freshrss_user = move text }
+        .SetFreshRssPass(text) => { s.config.freshrss_pass = move text }
+        .SetNewFeedInput(text) => { s.new_feed_input = move text }
+        .AddLocalFeed => {
+            let url = s.new_feed_input.trim().clone()
+            if url.starts_with("https://") || url.starts_with("http://") {
+                if !s.config.local_feeds.contains(url) {
+                    s.config.local_feeds.push(url)
+                    cmds.save("bleedr_config", std.json.encode(s.config))
+                }
+                s.new_feed_input = ""
+                show_toast(mut s, "Feed added")
+            } else {
+                show_toast(mut s, "Enter an http(s) RSS, Atom, or OPDS URL")
+            }
+        }
+        .RemoveLocalFeed(idx) => {
+            if idx < s.config.local_feeds.len() {
+                let next: Vec<str> = []
+                for i in 0..s.config.local_feeds.len() {
+                    if i != idx { next.push(s.config.local_feeds[i].clone()) }
+                }
+                s.config.local_feeds = move next
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+        }
+        .SetOpmlInput(text) => { s.opml_input = move text }
+        .ImportOpml => {
+            let found = parse_opml_urls(s.opml_input)
+            let added: u64 = 0
+            for u in move found {
+                if !s.config.local_feeds.contains(u) {
+                    s.config.local_feeds.push(move u)
+                    added += 1
+                }
+            }
+            s.opml_input = ""
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            show_toast(mut s, if added > 0 { "Imported $added OPML feeds" } else { "No new xmlUrl entries found" })
+        }
+        .AddStarterFeeds => {
+            let starters = ["https://standardebooks.org/feeds/opds/new-releases", "https://hnrss.org/frontpage"]
+            for u in starters {
+                if !s.config.local_feeds.contains(u) { s.config.local_feeds.push(u.clone()) }
+            }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            show_toast(mut s, "Added starter OPDS & RSS feeds")
+        }
         .SetSaveMode(mode) => { s.config.save_mode = mode }
         .SetKarakeepUrl(text) => { s.config.karakeep_url = move text }
         .SetKarakeepKey(text) => { s.config.karakeep_api_key = move text }
+        .SetReadeckUrl(text) => { s.config.readeck_url = move text }
+        .SetReadeckKey(text) => { s.config.readeck_api_key = move text }
+        .SetLinkwardenUrl(text) => { s.config.linkwarden_url = move text }
+        .SetLinkwardenKey(text) => { s.config.linkwarden_api_key = move text }
         .SetTelemetryUrl(text) => { s.config.telemetry_url = move text }
         .SetTelemetryToken(text) => { s.config.telemetry_token = move text }
         .ToggleTelemetry(on) => { s.config.telemetry_enabled = on }
@@ -276,7 +396,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.test_status = ""
             s.test_ok = true
             let any = false
-            if s.config.miniflux_ready() {
+            if s.config.feed_source is .Miniflux && s.config.miniflux_ready() {
                 s.testing_miniflux = true
                 any = true
             }
@@ -284,13 +404,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.testing_karakeep = true
                 any = true
             }
-            if s.config.telemetry_ready() {
+            if s.pro_unlocked && s.config.telemetry_ready() {
                 s.testing_telemetry = true
                 any = true
             }
             if !any {
                 s.test_ok = false
-                s.test_status = "Enter your Miniflux URL and API key first."
+                s.test_status = "Configure a server URL and API key first."
             }
         }
         .MinifluxTested(ok, status, body) => {
@@ -315,14 +435,19 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .SaveSettings => {
             s.config.miniflux_url = trim_slash(s.config.miniflux_url)
+            s.config.freshrss_url = trim_slash(s.config.freshrss_url)
             s.config.karakeep_url = trim_slash(s.config.karakeep_url)
+            s.config.readeck_url = trim_slash(s.config.readeck_url)
+            s.config.linkwarden_url = trim_slash(s.config.linkwarden_url)
             s.config.telemetry_url = trim_slash(s.config.telemetry_url)
             cmds.save("bleedr_config", std.json.encode(s.config))
-            if s.config.miniflux_ready() {
+            if s.config.source_ready() {
                 s.demo_mode = false
+                s.freshrss_auth = ""
+                s.freshrss_token = ""
                 start_fetch_entries(mut s)
                 s.place = .Stack
-                show_toast(mut s, "Settings saved — loading unread")
+                show_toast(mut s, "Settings saved — loading stack")
                 cmds.haptic(.Success)
             } else {
                 show_toast(mut s, "Settings saved")
@@ -330,6 +455,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
         }
         .FlushUsage => {
+            if !s.pro_unlocked {
+                open_paywall(mut s)
+                return
+            }
             if !s.config.telemetry_ready() {
                 show_toast(mut s, "Configure an MCP URL in Settings")
                 return
@@ -345,12 +474,97 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             show_toast(mut s, if queued > 0 { "Syncing $queued events…" } else { "All events already queued" })
         }
         .ExportTasteMarkdown => {
-            let md = format_taste_markdown(s.usage_log)
-            cmds.share(md)
+            if !s.pro_unlocked {
+                open_paywall(mut s)
+                return
+            }
+            cmds.share(format_taste_markdown(s.usage_log))
         }
         .ExportUsageJson => {
-            let jl = format_usage_jsonl(s.usage_log)
-            cmds.share(jl)
+            if !s.pro_unlocked {
+                open_paywall(mut s)
+                return
+            }
+            cmds.share(format_usage_jsonl(s.usage_log))
+        }
+        .OpenPaywall => open_paywall(mut s)
+        .ClosePaywall => {
+            s.paywall_open = false
+            s.iap_error = ""
+            s.iap_notice = ""
+        }
+        .StartPurchase => {
+            if s.iap_purchasing { return }
+            s.iap_error = ""
+            s.iap_notice = ""
+            s.iap_seq += 1
+            s.iap_purchasing = true
+        }
+        .StartRestore => {
+            if s.iap_restoring { return }
+            s.iap_error = ""
+            s.iap_notice = ""
+            s.iap_seq += 1
+            s.iap_restoring = true
+        }
+        .ProductLoaded(ok, body) => {
+            s.pro_product_loaded = true
+            if ok && !body.is_empty() {
+                let prod = std.json.decode<StoreProductResp>(body) catch { _ => StoreProductResp {} }
+                if !prod.price.is_empty() { s.pro_price = prod.price }
+            }
+        }
+        .EntitlementChecked(ok, body) => {
+            s.pro_checked = true
+            if ok && !body.is_empty() {
+                let ent = std.json.decode<StoreEntitlementResp>(body) catch { _ => StoreEntitlementResp {} }
+                s.pro_unlocked = ent.unlocked
+            }
+        }
+        .PurchaseDone(ok, body) => {
+            s.iap_purchasing = false
+            if !ok {
+                s.iap_error = if !body.is_empty() { move body } else { "Purchase failed. Please try again." }
+                return
+            }
+            let res = std.json.decode<StorePurchaseResp>(body) catch { _ => StorePurchaseResp {} }
+            if res.unlocked {
+                s.pro_unlocked = true
+                s.paywall_open = false
+                cmds.haptic(.Success)
+                show_toast(mut s, "Bleedr AI unlocked")
+            } else if res.status == "cancelled" {
+                s.iap_error = ""
+            } else if res.status == "pending" {
+                s.iap_notice = "Purchase pending approval. It will unlock automatically once approved."
+            } else if res.status == "unverified" {
+                s.iap_error = "Apple could not verify this transaction."
+            }
+        }
+        .RestoreDone(ok, body) => {
+            s.iap_restoring = false
+            if !ok {
+                s.iap_error = if !body.is_empty() { move body } else { "Couldn't restore purchases." }
+                return
+            }
+            let ent = std.json.decode<StoreEntitlementResp>(body) catch { _ => StoreEntitlementResp {} }
+            if ent.unlocked {
+                s.pro_unlocked = true
+                s.paywall_open = false
+                cmds.haptic(.Success)
+                show_toast(mut s, "Bleedr AI restored")
+            } else {
+                s.iap_notice = "No previous Bleedr AI purchase found for this Apple Account."
+                show_toast(mut s, "No purchase found to restore")
+            }
+        }
+        .EntitlementUpdated(ok, body) => {
+            if !ok || body.is_empty() { return }
+            let ent = std.json.decode<StoreEntitlementResp>(body) catch { _ => StoreEntitlementResp {} }
+            if ent.productId == PRO_PRODUCT_ID {
+                s.pro_unlocked = ent.unlocked
+                if ent.unlocked { s.paywall_open = false }
+            }
         }
         .AskClearUsage => {
             cmds.ask("Clear usage history?", "This removes local reading insights. Data already sent to your MCP server stays there.", [
@@ -373,8 +587,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             cmds.save("bleedr_config", std.json.encode(s.config))
             cmds.save("bleedr_usage", std.json.encode(s.usage_log))
+            cmds.save("bleedr_seen", std.json.encode(s.local_seen))
         }
         .Return => {
+            s.pro_checked = false
             if s.reader_open {
                 let now = cmds.time()
                 s.reader_resumed_at = now
@@ -383,6 +599,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .HideToast => { s.toast = "" }
     }
+}
+
+priv fn finish_boot_if_ready(mut s: State) {
+    if s.config_loaded && s.usage_loaded && s.seen_loaded { s.booting = false }
+}
+
+priv fn open_paywall(mut s: State) {
+    s.paywall_open = true
+    s.iap_error = ""
+    s.iap_notice = ""
 }
 
 priv fn reset_reader(mut s: State) {
@@ -397,6 +623,21 @@ priv fn start_fetch_entries(mut s: State) {
     s.loading_entries = true
     s.load_error = ""
     s.fetch_seq += 1
+    match s.config.feed_source {
+        .Miniflux => ()
+        .FreshRss => {
+            if s.freshrss_auth.is_empty() { s.freshrss_logging_in = true }
+            else if s.freshrss_token.is_empty() { s.freshrss_fetching_token = true }
+        }
+        .LocalFeeds => {
+            s.entries.clear()
+            Deck.reset(mut s.deck)
+            s.undo_stack.clear()
+            s.local_fetch_pending.clear()
+            for i in 0..s.config.local_feeds.len() { s.local_fetch_pending.push(i) }
+            if s.local_fetch_pending.is_empty() { s.loading_entries = false }
+        }
+    }
 }
 
 priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
@@ -424,11 +665,9 @@ priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action:
     let entry = s.entries[idx].clone()
     Deck.throw_card(mut s.deck, -1.0)
     if action is .Read { s.session_read += 1 } else { s.session_skipped += 1 }
-    s.undo_stack.push(UndoItem { entry_id: entry.id, prev_index: idx, action })
+    s.undo_stack.push(UndoItem { entry_id: entry.id, remote_id: entry.remote_id.clone(), prev_index: idx, action })
     s.card_shown_at = cmds.time()
-    if !s.demo_mode && s.config.miniflux_ready() {
-        enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
-    }
+    if !s.demo_mode { mark_entry_read_for_source(mut s, mut cmds, entry) }
     cmds.haptic(.Light)
 }
 
@@ -444,30 +683,72 @@ priv fn save_top_no_usage(mut s: State, mut cmds: native.Cmds<Msg>) {
     let entry = s.entries[idx].clone()
     Deck.throw_card(mut s.deck, 1.0)
     s.session_saved += 1
-    s.undo_stack.push(UndoItem { entry_id: entry.id, prev_index: idx, action: .Saved })
+    s.undo_stack.push(UndoItem { entry_id: entry.id, remote_id: entry.remote_id.clone(), prev_index: idx, action: .Saved })
     s.card_shown_at = cmds.time()
 
     if !s.demo_mode {
-        enqueue_save_job(mut s, entry.clone())
-        if s.config.miniflux_ready() {
-            enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
-        }
-        show_toast(mut s, "Sending to Karakeep…")
+        enqueue_save_job(mut s, mut cmds, entry.clone())
+        mark_entry_read_for_source(mut s, mut cmds, entry)
     } else {
         show_toast(mut s, "Saved (demo mode)")
     }
     cmds.haptic(.Success)
 }
 
-priv fn enqueue_save_job(mut s: State, entry: Entry) {
-    if s.config.save_mode is .DirectKarakeep {
-        if s.config.karakeep_direct_ready() {
-            enqueue_job(mut s, .KarakeepDirect, entry.id, 0, entry.url, entry.title, "")
-        } else {
-            show_toast(mut s, "Configure Karakeep URL & API key in Settings")
+priv fn mark_entry_read_for_source(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry) {
+    match s.config.feed_source {
+        .Miniflux => {
+            if s.config.miniflux_ready() { enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "") }
         }
-    } else if s.config.miniflux_ready() {
-        enqueue_job(mut s, .MinifluxSave, entry.id, 0, entry.url, entry.title, "")
+        .FreshRss => {
+            if s.config.freshrss_ready() && !s.freshrss_auth.is_empty() && !s.freshrss_token.is_empty() {
+                enqueue_job(mut s, .FreshRssMarkRead, entry.id, 0, entry.remote_id, "", "")
+            }
+        }
+        .LocalFeeds => {
+            if !s.local_seen.contains(entry.id) {
+                s.local_seen.push(entry.id)
+                cmds.save("bleedr_seen", std.json.encode(s.local_seen))
+            }
+        }
+    }
+}
+
+priv fn enqueue_save_job(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry) {
+    match s.config.save_mode {
+        .DirectKarakeep => {
+            if s.config.karakeep_direct_ready() {
+                enqueue_job(mut s, .KarakeepDirect, entry.id, 0, entry.url, entry.title, "")
+                show_toast(mut s, "Sending to Karakeep…")
+            } else {
+                show_toast(mut s, "Configure Karakeep URL & API key in Settings")
+            }
+        }
+        .Readeck => {
+            if s.config.readeck_ready() {
+                enqueue_job(mut s, .ReadeckSave, entry.id, 0, entry.url, entry.title, "")
+                show_toast(mut s, "Sending to Readeck…")
+            } else {
+                show_toast(mut s, "Configure Readeck URL & token in Settings")
+            }
+        }
+        .Linkwarden => {
+            if s.config.linkwarden_ready() {
+                enqueue_job(mut s, .LinkwardenSave, entry.id, 0, entry.url, entry.title, "")
+                show_toast(mut s, "Sending to Linkwarden…")
+            } else {
+                show_toast(mut s, "Configure Linkwarden URL & token in Settings")
+            }
+        }
+        .MinifluxIntegration => {
+            if s.config.miniflux_ready() {
+                enqueue_job(mut s, .MinifluxSave, entry.id, 0, entry.url, entry.title, "")
+                show_toast(mut s, "Saving via Miniflux…")
+            }
+        }
+        .LocalShare => {
+            if !entry.url.is_empty() { cmds.share("${entry.title}\n${entry.url}") }
+        }
     }
 }
 
@@ -485,8 +766,21 @@ priv fn undo_last(mut s: State, mut cmds: native.Cmds<Msg>) {
         let entry = s.entries[last.prev_index].clone()
         record_usage(mut s, mut cmds, entry, "undo", 0, 0, 0)
     }
-    if !s.demo_mode && s.config.miniflux_ready() {
-        enqueue_job(mut s, .MarkUnread, last.entry_id, 0, "", "", "")
+    if !s.demo_mode {
+        match s.config.feed_source {
+            .Miniflux => {
+                if s.config.miniflux_ready() { enqueue_job(mut s, .MarkUnread, last.entry_id, 0, "", "", "") }
+            }
+            .FreshRss => {
+                if s.config.freshrss_ready() && !s.freshrss_auth.is_empty() && !s.freshrss_token.is_empty() {
+                    enqueue_job(mut s, .FreshRssMarkUnread, last.entry_id, 0, last.remote_id, "", "")
+                }
+            }
+            .LocalFeeds => {
+                s.local_seen.retain { id => id != last.entry_id }
+                cmds.save("bleedr_seen", std.json.encode(s.local_seen))
+            }
+        }
     }
     cmds.haptic(.Medium)
     show_toast(mut s, "Restored card")
@@ -504,11 +798,16 @@ priv fn handle_job_done(mut s: State, mut cmds: native.Cmds<Msg>, job_id: u64, o
     let job = s.jobs[idx.to_u64()].clone()
     if ok {
         s.jobs.retain { j => j.id != job_id }
-        if job.kind is .KarakeepDirect || job.kind is .MinifluxSave {
-            show_toast(mut s, "Saved to Karakeep")
-        } else if job.kind is .ReportUsage {
-            mark_usage_reported(mut s, job.event_id)
-            cmds.save("bleedr_usage", std.json.encode(s.usage_log))
+        match job.kind {
+            .KarakeepDirect => show_toast(mut s, "Saved to Karakeep")
+            .ReadeckSave => show_toast(mut s, "Saved to Readeck")
+            .LinkwardenSave => show_toast(mut s, "Saved to Linkwarden")
+            .MinifluxSave => show_toast(mut s, "Saved via Miniflux")
+            .ReportUsage => {
+                mark_usage_reported(mut s, job.event_id)
+                cmds.save("bleedr_usage", std.json.encode(s.usage_log))
+            }
+            _ => ()
         }
         return
     }
@@ -554,6 +853,9 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
         if s.reader_open {
             draw_reader_screen(s, mut v, look)
         }
+        if s.paywall_open {
+            draw_paywall_sheet(s, mut v, look)
+        }
     }
 
     if !s.toast.is_empty() {
@@ -575,18 +877,75 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
     if !s.usage_loaded {
         v.call("load_usage", "storage", "get", "[\"bleedr_usage\"]") { move r => .LoadedUsage(r.ok, r.body.clone()) }
     }
+    if !s.seen_loaded {
+        v.call("load_seen", "storage", "get", "[\"bleedr_seen\"]") { move r => .LoadedSeen(r.ok, r.body.clone()) }
+    }
+
+    if !s.pro_checked {
+        v.call("iap_entitlement", "BleedrStore", "checkEntitlement", "[\"$PRO_PRODUCT_ID\"]") { move r => .EntitlementChecked(r.ok, r.body.clone()) }
+    }
+    if !s.pro_product_loaded {
+        v.call("iap_product", "BleedrStore", "loadProduct", "[\"$PRO_PRODUCT_ID\"]") { move r => .ProductLoaded(r.ok, r.body.clone()) }
+    }
+    if s.iap_purchasing {
+        v.call("iap_buy_${s.iap_seq}", "BleedrStore", "purchase", "[\"$PRO_PRODUCT_ID\"]") { move r => .PurchaseDone(r.ok, r.body.clone()) }
+    }
+    if s.iap_restoring {
+        v.call("iap_restore_${s.iap_seq}", "BleedrStore", "restore", "[\"$PRO_PRODUCT_ID\"]") { move r => .RestoreDone(r.ok, r.body.clone()) }
+    }
+    v.listen("iap_updates", "BleedrStore", "entitlementChanged", "[]") { move r => .EntitlementUpdated(r.ok, r.body.clone()) }
+
     if s.reader_open {
         v.every("reader_tick", 1000.0, .ReaderTick)
     }
-    if s.loading_entries && s.config.miniflux_ready() {
-        let base = trim_slash(s.config.miniflux_url)
-        let dir = if s.config.sort_order is .Newest { "desc" } else { "asc" }
-        v.fetch("entries_${s.fetch_seq}", native.Request {
-            url: "$base/v1/entries?status=unread&direction=$dir&limit=50"
-            headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
-        }) { move r => .EntriesLoaded(r.ok, r.status, r.body.clone()) }
+
+    if s.loading_entries {
+        match s.config.feed_source {
+            .Miniflux => {
+                if s.config.miniflux_ready() {
+                    let base = trim_slash(s.config.miniflux_url)
+                    let dir = if s.config.sort_order is .Newest { "desc" } else { "asc" }
+                    v.fetch("entries_${s.fetch_seq}", native.Request {
+                        url: "$base/v1/entries?status=unread&direction=$dir&limit=50"
+                        headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+                    }) { move r => .EntriesLoaded(r.ok, r.status, r.body.clone()) }
+                }
+            }
+            .FreshRss => {
+                let base = freshrss_base(s.config.freshrss_url)
+                if s.freshrss_logging_in && s.config.freshrss_ready() {
+                    let body = "Email=${url_encode(s.config.freshrss_user.trim())}&Passwd=${url_encode(s.config.freshrss_pass)}"
+                    v.fetch("fr_login_${s.fetch_seq}", native.Request {
+                        url: "$base/accounts/ClientLogin"
+                        method: "POST"
+                        headers: [("Content-Type", "application/x-www-form-urlencoded")]
+                        body
+                    }) { move r => .FreshRssLoggedIn(r.ok, r.status, r.body.clone()) }
+                } else if s.freshrss_fetching_token && !s.freshrss_auth.is_empty() {
+                    v.fetch("fr_tok_${s.fetch_seq}", native.Request {
+                        url: "$base/reader/api/0/token"
+                        headers: [("Authorization", "GoogleLogin auth=${s.freshrss_auth}")]
+                    }) { move r => .FreshRssTokenLoaded(r.ok, r.status, r.body.clone()) }
+                } else if !s.freshrss_auth.is_empty() && !s.freshrss_token.is_empty() {
+                    v.fetch("fr_entries_${s.fetch_seq}", native.Request {
+                        url: "$base/reader/api/0/stream/contents/user/-/state/com.google/reading-list?xt=user/-/state/com.google/read&n=50&output=json"
+                        headers: [("Authorization", "GoogleLogin auth=${s.freshrss_auth}")]
+                    }) { move r => .FreshRssEntriesLoaded(r.ok, r.status, r.body.clone()) }
+                }
+            }
+            .LocalFeeds => {
+                for idx in s.local_fetch_pending {
+                    if idx < s.config.local_feeds.len() {
+                        let url = s.config.local_feeds[idx].clone()
+                        let i = idx
+                        v.fetch("lf_${s.fetch_seq}_$i", native.Request { url }) { move r => .LocalFeedLoaded(i, r.ok, r.status, r.body.clone()) }
+                    }
+                }
+            }
+        }
     }
-    if s.fetching_full_id > 0 && s.config.miniflux_ready() {
+
+    if s.fetching_full_id > 0 && s.config.feed_source is .Miniflux && s.config.miniflux_ready() {
         let base = trim_slash(s.config.miniflux_url)
         let id = s.fetching_full_id
         v.fetch("full_$id", native.Request {
@@ -608,7 +967,7 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
             headers: [("Authorization", "Bearer ${s.config.karakeep_api_key.trim()}"), ("Accept", "application/json")]
         }) { move r => .KarakeepTested(r.ok, r.status, r.body.clone()) }
     }
-    if s.testing_telemetry {
+    if s.testing_telemetry && s.pro_unlocked {
         let mcp = is_mcp_endpoint(s.config.telemetry_url)
         let url = if mcp { trim_slash(s.config.telemetry_url) } else { telemetry_health_url(s.config.telemetry_url) }
         let headers: Vec<(str, str)> = []
@@ -625,11 +984,11 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
     }
     for job in s.jobs {
         if job.failed { continue }
-        draw_job(s.config, job, mut v)
+        draw_job(s.config, s.freshrss_auth, s.freshrss_token, s.pro_unlocked, job, mut v)
     }
 }
 
-priv fn draw_job(cfg: Config, job: SyncJob, mut v: native.View<Msg>) {
+priv fn draw_job(cfg: Config, fr_auth: str, fr_tok: str, pro_unlocked: bool, job: SyncJob, mut v: native.View<Msg>) {
     let jid = job.id
     match job.kind {
         .MarkRead => {
@@ -652,6 +1011,26 @@ priv fn draw_job(cfg: Config, job: SyncJob, mut v: native.View<Msg>) {
                 body
             }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
         }
+        .FreshRssMarkRead => {
+            let base = freshrss_base(cfg.freshrss_url)
+            let body = "T=${url_encode(fr_tok)}&i=${url_encode(job.url)}&a=${url_encode("user/-/state/com.google/read")}"
+            v.fetch("job_$jid", native.Request {
+                url: "$base/reader/api/0/edit-tag"
+                method: "POST"
+                headers: [("Authorization", "GoogleLogin auth=$fr_auth"), ("Content-Type", "application/x-www-form-urlencoded")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .FreshRssMarkUnread => {
+            let base = freshrss_base(cfg.freshrss_url)
+            let body = "T=${url_encode(fr_tok)}&i=${url_encode(job.url)}&r=${url_encode("user/-/state/com.google/read")}"
+            v.fetch("job_$jid", native.Request {
+                url: "$base/reader/api/0/edit-tag"
+                method: "POST"
+                headers: [("Authorization", "GoogleLogin auth=$fr_auth"), ("Content-Type", "application/x-www-form-urlencoded")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
         .KarakeepDirect => {
             let base = trim_slash(cfg.karakeep_url)
             let body = karakeep_bookmark_json(job.url, job.title)
@@ -659,6 +1038,26 @@ priv fn draw_job(cfg: Config, job: SyncJob, mut v: native.View<Msg>) {
                 url: "$base/api/v1/bookmarks"
                 method: "POST"
                 headers: [("Authorization", "Bearer ${cfg.karakeep_api_key.trim()}"), ("Content-Type", "application/json"), ("Accept", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .ReadeckSave => {
+            let base = trim_slash(cfg.readeck_url)
+            let body = readeck_bookmark_json(job.url, job.title)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/api/bookmarks"
+                method: "POST"
+                headers: [("Authorization", "Bearer ${cfg.readeck_api_key.trim()}"), ("Content-Type", "application/json"), ("Accept", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .LinkwardenSave => {
+            let base = trim_slash(cfg.linkwarden_url)
+            let body = linkwarden_link_json(job.url, job.title)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/api/v1/links"
+                method: "POST"
+                headers: [("Authorization", "Bearer ${cfg.linkwarden_api_key.trim()}"), ("Content-Type", "application/json"), ("Accept", "application/json")]
                 body
             }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
         }
@@ -671,12 +1070,11 @@ priv fn draw_job(cfg: Config, job: SyncJob, mut v: native.View<Msg>) {
             }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
         }
         .ReportUsage => {
+            if !pro_unlocked { return }
             let url = trim_slash(cfg.telemetry_url)
             let mcp = is_mcp_endpoint(cfg.telemetry_url)
             let headers: Vec<(str, str)> = [("Content-Type", "application/json")]
-            if mcp {
-                headers.push(("Accept", "application/json, text/event-stream"))
-            }
+            if mcp { headers.push(("Accept", "application/json, text/event-stream")) }
             if !cfg.telemetry_token.trim().is_empty() {
                 headers.push(("Authorization", "Bearer ${cfg.telemetry_token.trim()}"))
             }

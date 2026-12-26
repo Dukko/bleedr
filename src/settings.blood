@@ -14,8 +14,9 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
     v.stack("settings_nav") { v =>
         v.screen("settings_home", native.Screen { title: "Settings", large_title: true, background: look.paper }) { v =>
             v.scroll("settings_scroll", native.Style { padding_x: 18.0, padding_top: 12.0, padding_bottom: v.env.bottom + 36.0, gap: 16.0 }) { v =>
-                draw_miniflux_section(s, field_style, mut v, look)
-                draw_karakeep_section(s, field_style, mut v, look)
+                draw_source_section(s, field_style, mut v, look)
+                draw_save_section(s, field_style, mut v, look)
+                draw_pro_card(s, mut v, look)
                 draw_telemetry_section(s, field_style, mut v, look)
                 draw_connection_actions(s, mut v, look)
                 draw_reader_prefs(s, mut v, look)
@@ -24,42 +25,125 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
     }
 }
 
-priv fn draw_miniflux_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
     v.col("sec_mf", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("mf_title", "Miniflux", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
-        v.text("mf_u_lbl", "Server URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-        v.field("mf_url", s.config.miniflux_url, native.Field { placeholder: "https://miniflux.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxUrl(move t) }
-        v.text("mf_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-        v.field("mf_key", s.config.miniflux_api_key, native.Field { placeholder: "Your Miniflux X-Auth-Token", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxKey(move t) }
-        v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-        v.row("sort_row", native.Style { gap: 8.0 }) { v =>
-            let newest = s.config.sort_order is .Newest
-            v.button("sort_new", "Newest First", .SetSortOrder(.Newest), seg_style(newest, look))
-            v.button("sort_old", "Oldest First", .SetSortOrder(.Oldest), seg_style(!newest, look))
+        v.text("src_title", "Feed Source", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("src_tabs", native.Style { gap: 6.0 }) { v =>
+            v.button("src_mf", "Miniflux", .SetFeedSource(.Miniflux), seg_style(s.config.feed_source is .Miniflux, look))
+            v.button("src_fr", "FreshRSS", .SetFeedSource(.FreshRss), seg_style(s.config.feed_source is .FreshRss, look))
+            v.button("src_loc", "Local / OPDS", .SetFeedSource(.LocalFeeds), seg_style(s.config.feed_source is .LocalFeeds, look))
+        }
+        match s.config.feed_source {
+            .Miniflux => {
+                v.text("mf_u_lbl", "Server URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("mf_url", s.config.miniflux_url, native.Field { placeholder: "https://miniflux.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxUrl(move t) }
+                v.text("mf_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("mf_key", s.config.miniflux_api_key, native.Field { placeholder: "Your Miniflux X-Auth-Token", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxKey(move t) }
+                v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.row("sort_row", native.Style { gap: 8.0 }) { v =>
+                    let newest = s.config.sort_order is .Newest
+                    v.button("sort_new", "Newest First", .SetSortOrder(.Newest), seg_style(newest, look))
+                    v.button("sort_old", "Oldest First", .SetSortOrder(.Oldest), seg_style(!newest, look))
+                }
+            }
+            .FreshRss => {
+                v.text("fr_note", "Compatible with FreshRSS, Inoreader, and any Google Reader API server (/api/greader.php).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+                v.text("fr_u_lbl", "Server URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("fr_url", s.config.freshrss_url, native.Field { placeholder: "https://freshrss.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetFreshRssUrl(move t) }
+                v.text("fr_usr_lbl", "Username", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("fr_usr", s.config.freshrss_user, native.Field { placeholder: "Your username", capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetFreshRssUser(move t) }
+                v.text("fr_p_lbl", "API Password (Profile → API Password)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("fr_pass", s.config.freshrss_pass, native.Field { placeholder: "Google Reader API password", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetFreshRssPass(move t) }
+            }
+            .LocalFeeds => {
+                v.text("loc_note", "No server needed. Add RSS 2.0, Atom, or OPDS catalog URLs directly, or paste OPML subscriptions below.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+                v.row("add_feed_row", native.Style { gap: 8.0, align: .Center }) { v =>
+                    v.field("new_feed_url", s.new_feed_input, native.Field { placeholder: "https://example.com/feed.xml or OPDS URL", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, native.Style { flex: 1.0, ..field_style }) { move t => .SetNewFeedInput(move t) }
+                    v.button("add_feed_btn", "Add", .AddLocalFeed, native.Style { padding_x: 16.0, height: 46.0, radius: 12.0, background: look.ink, color: look.paper, font_size: 14.0, weight: .Semibold })
+                }
+                for i in 0..s.config.local_feeds.len() {
+                    v.row("lf_$i", native.Style { justify: .Between, align: .Center, gap: 8.0, padding_x: 10.0, padding_y: 8.0, radius: 10.0, background: look.surface_alt }) { v =>
+                        v.lines("lu", s.config.local_feeds[i], 1, native.Style { flex: 1.0, font_size: 12.0, color: look.ink })
+                        v.button("lrm", "Remove", .RemoveLocalFeed(i), native.Style { font_size: 12.0, weight: .Semibold, color: look.read })
+                    }
+                }
+                v.button("starter_feeds", "Add Starter OPDS & RSS Feeds", .AddStarterFeeds, native.Style { padding_y: 11.0, radius: 11.0, background: look.reader.fade(0.14), color: look.reader, font_size: 13.0, weight: .Semibold })
+                v.text("opml_lbl", "Paste OPML XML (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("opml_in", s.opml_input, native.Field { placeholder: "<outline xmlUrl=\"https://...\"/>", multiline: true, capitalize: .None, autocorrect: false, tint: look.reader }, native.Style { height: 74.0, padding: 10.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 12.0, border_width: 1.0, border_color: look.line }) { move t => .SetOpmlInput(move t) }
+                v.button("import_opml", "Import OPML URLs", .ImportOpml, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+            }
         }
     }
 }
 
-priv fn draw_karakeep_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
-    let direct = s.config.save_mode is .DirectKarakeep
+priv fn draw_save_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
     v.col("sec_kk", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("kk_title", "Karakeep (Swipe Right)", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
-        v.row("mode_row", native.Style { gap: 8.0 }) { v =>
-            v.button("mode_direct", "Direct API", .SetSaveMode(.DirectKarakeep), seg_style(direct, look))
-            v.button("mode_mf", "Via Miniflux", .SetSaveMode(.MinifluxIntegration), seg_style(!direct, look))
+        v.text("kk_title", "Save For Later (Swipe Right)", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("mode_row1", native.Style { gap: 6.0 }) { v =>
+            v.button("mode_direct", "Karakeep", .SetSaveMode(.DirectKarakeep), seg_style(s.config.save_mode is .DirectKarakeep, look))
+            v.button("mode_readeck", "Readeck", .SetSaveMode(.Readeck), seg_style(s.config.save_mode is .Readeck, look))
+            v.button("mode_lw", "Linkwarden", .SetSaveMode(.Linkwarden), seg_style(s.config.save_mode is .Linkwarden, look))
         }
-        if direct {
-            v.text("kk_u_lbl", "Karakeep URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-            v.field("kk_url", s.config.karakeep_url, native.Field { placeholder: "https://karakeep.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetKarakeepUrl(move t) }
-            v.text("kk_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-            v.field("kk_key", s.config.karakeep_api_key, native.Field { placeholder: "Bearer API token", secure: true, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetKarakeepKey(move t) }
-        } else {
-            v.text("mf_int_note", "Calls POST /v1/entries/{id}/save on your Miniflux server. Make sure Karakeep is configured under Miniflux → Settings → Integrations.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        v.row("mode_row2", native.Style { gap: 6.0 }) { v =>
+            v.button("mode_mf", "Via Miniflux", .SetSaveMode(.MinifluxIntegration), seg_style(s.config.save_mode is .MinifluxIntegration, look))
+            v.button("mode_share", "iOS Share", .SetSaveMode(.LocalShare), seg_style(s.config.save_mode is .LocalShare, look))
         }
+        match s.config.save_mode {
+            .DirectKarakeep => {
+                v.text("kk_u_lbl", "Karakeep URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("kk_url", s.config.karakeep_url, native.Field { placeholder: "https://karakeep.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetKarakeepUrl(move t) }
+                v.text("kk_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("kk_key", s.config.karakeep_api_key, native.Field { placeholder: "Bearer API token", secure: true, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetKarakeepKey(move t) }
+            }
+            .Readeck => {
+                v.text("rd_u_lbl", "Readeck URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("rd_url", s.config.readeck_url, native.Field { placeholder: "https://readeck.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetReadeckUrl(move t) }
+                v.text("rd_k_lbl", "API Token (Profile → API Tokens)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("rd_key", s.config.readeck_api_key, native.Field { placeholder: "Bearer API token", secure: true, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetReadeckKey(move t) }
+            }
+            .Linkwarden => {
+                v.text("lw_u_lbl", "Linkwarden URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("lw_url", s.config.linkwarden_url, native.Field { placeholder: "https://linkwarden.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetLinkwardenUrl(move t) }
+                v.text("lw_k_lbl", "Access Token (Settings → Access Tokens)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+                v.field("lw_key", s.config.linkwarden_api_key, native.Field { placeholder: "Bearer access token", secure: true, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetLinkwardenKey(move t) }
+            }
+            .MinifluxIntegration => {
+                v.text("mf_int_note", "Calls POST /v1/entries/{id}/save on your Miniflux server (works with Karakeep, Wallabag, Readeck, Linkwarden, etc. configured in Miniflux → Settings → Integrations).", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            }
+            .LocalShare => {
+                v.text("sh_note", "No server needed. Swiping right opens the native iOS Share Sheet so you can save articles to Apple Reading List, Raindrop, Obsidian, or Notes.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            }
+        }
+    }
+}
+
+priv fn draw_pro_card(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_pro", native.Style { background: look.surface, border_width: 1.0, border_color: if s.pro_unlocked { look.save.fade(0.45) } else { look.read.fade(0.4) }, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
+        v.row("pro_top", native.Style { justify: .Between, align: .Center }) { v =>
+            v.text("pro_title", "Bleedr AI", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            let badge_txt = if s.pro_unlocked { "UNLOCKED" } else { s.pro_price }
+            let badge_tint = if s.pro_unlocked { look.save } else { look.read }
+            v.col("pro_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 9.0, background: badge_tint.fade(0.16) }) { v =>
+                v.text("pp", badge_txt, native.Style { font_size: 11.0, weight: .Bold, color: badge_tint })
+            }
+        }
+        v.text("pro_desc", if s.pro_unlocked { "MCP auto-sync and Markdown/JSONL taste exports are unlocked on this device." } else { "One-time purchase unlocks automated MCP server sync, webhooks, and Markdown/JSONL exports for your AI agents." }, native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        if !s.pro_unlocked {
+            v.button("pro_unlock", "Unlock Bleedr AI · ${s.pro_price}", .OpenPaywall, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
+        }
+        v.button("pro_restore", if s.iap_restoring { "Restoring…" } else { "Restore Purchases" }, .StartRestore, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
     }
 }
 
 priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    if !s.pro_unlocked {
+        v.col("sec_tel_locked", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
+            v.text("tl_t", "AI Taste MCP Server", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            v.text("tl_d", "Unlock Bleedr AI to auto-POST every skip, verified ≥25% read, and save to your Streamable HTTP MCP server (record_reading_event, get_taste_profile, get_feed_stats).", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            v.button("tl_unlock", "Unlock Bleedr AI (${s.pro_price})", .OpenPaywall, native.Style { padding_y: 12.0, radius: 12.0, background: look.surface_alt, color: look.read, font_size: 14.0, weight: .Bold })
+        }
+        return
+    }
     v.col("sec_tel", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("tel_head", native.Style { justify: .Between, align: .Center }) { v =>
             v.text("tel_title", "Usage Data Stack", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
@@ -81,7 +165,7 @@ priv fn draw_connection_actions(s: State, mut v: native.View<Msg>, look: Look) {
                 v.text("tr_txt", s.test_status, native.Style { font_size: 13.0, line_height: 19.0, color: tint, weight: .Medium })
             }
         }
-        v.button("save_connect", "Save & Load Unread Stack", .SaveSettings, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+        v.button("save_connect", "Save & Load Stack", .SaveSettings, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
         let testing = s.testing_miniflux || s.testing_karakeep || s.testing_telemetry
         v.button("test_conn", if testing { "Testing…" } else { "Test Connections" }, .TestConnection, native.Style { padding_y: 14.0, radius: 14.0, background: look.surface, border_width: 1.0, border_color: look.line, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
         v.button("demo_btn", if s.demo_mode { "Reload Demo Stack" } else { "Open Demo Stack" }, .LoadDemo, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.muted, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
@@ -108,7 +192,7 @@ priv fn seg_style(active: bool, look: Look) -> native.Style {
         radius: 11.0
         background: if active { look.ink } else { look.surface_alt }
         color: if active { look.paper } else { look.ink }
-        font_size: 13.0
+        font_size: 12.0
         weight: .Semibold
         press_opacity: 0.7
     }

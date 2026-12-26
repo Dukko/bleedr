@@ -82,7 +82,7 @@ pub fn draw_deck_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let bot_pad = v.env.bottom + 14.0
     v.col("stack_page", native.Style { flex: 1.0, background: look.paper, padding_top: top_pad, padding_bottom: bot_pad, padding_x: 18.0, gap: 10.0 }) { v =>
         draw_stack_header(s, rem, failed, pending, mut v, look)
-        if !s.demo_mode && !s.config.miniflux_ready() {
+        if !s.demo_mode && !s.config.source_ready() {
             draw_unconfigured(mut v, look)
         } else if s.loading_entries && s.entries.is_empty() {
             draw_loading_card(mut v, look)
@@ -108,7 +108,7 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                     }
                 }
             }
-            let sub = if s.demo_mode { "$rem sample articles left" } else if s.config.miniflux_ready() { "$rem unread in stack" } else { "Miniflux + Karakeep" }
+            let sub = if s.demo_mode { "$rem sample articles left" } else if s.config.source_ready() { "$rem unread · ${source_label(s.config.feed_source)}" } else { "RSS · OPDS · Read-it-later" }
             v.text("subtitle", sub, native.Style { font_size: 13.0, color: look.muted })
         }
         v.row("header_actions", native.Style { gap: 8.0, align: .Center }) { v =>
@@ -123,7 +123,7 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                     v.text("pend_txt", "$pending", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted, tabular: true })
                 }
             }
-            if s.config.miniflux_ready() || s.demo_mode {
+            if s.config.source_ready() || s.demo_mode {
                 v.col("refresh_btn", native.Style { width: 38.0, height: 38.0, radius: 19.0, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, justify: .Center, press_scale: 0.94 }) { v =>
                     v.on_press(.Refresh)
                     v.label("Refresh unread stack")
@@ -144,21 +144,21 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
 priv fn draw_card_stack(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("deck", native.Style { flex: 1.0, margin_top: 4.0, margin_bottom: 6.0 }) { v =>
         if s.deck.has_thrown && s.deck.thrown_index < s.entries.len() {
-            draw_card(s.deck, s.entries[s.deck.thrown_index], s.deck.thrown_index, true, mut v, look)
+            draw_card(s.deck, s.entries[s.deck.thrown_index], s.deck.thrown_index, true, s.config.save_mode, mut v, look)
         }
-        let back: u64 = 0
+            let back: u64 = 0
         while back < 3 {
             let offset = 2 - back
             let idx = s.deck.top + offset
             if idx < s.entries.len() {
-                draw_card(s.deck, s.entries[idx], idx, false, mut v, look)
+                draw_card(s.deck, s.entries[idx], idx, false, s.config.save_mode, mut v, look)
             }
             back += 1
         }
     }
 }
 
-priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, mut v: native.View<Msg>, look: Look) {
+priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: SaveMode, mut v: native.View<Msg>, look: Look) {
     let is_top = !thrown && idx == d.top
     let depth_target: f32 = if thrown || is_top { 0.0 } else { (idx - d.top).to_f32() }
     let depth = v.spring("depth_${entry.id}", depth_target, native.SNAPPY)
@@ -253,12 +253,12 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, mut v: native.V
             }
         }
         if is_top && d.dragging {
-            draw_drag_stamp(d, mut v, look)
+            draw_drag_stamp(d, save_mode, mut v, look)
         }
     }
 }
 
-priv fn draw_drag_stamp(d: Deck, mut v: native.View<Msg>, look: Look) {
+priv fn draw_drag_stamp(d: Deck, save_mode: SaveMode, mut v: native.View<Msg>, look: Look) {
     let abs_x = if d.drag_x < 0.0 { -d.drag_x } else { d.drag_x }
     let abs_y = if d.drag_y < 0.0 { -d.drag_y } else { d.drag_y }
     if d.drag_y < -STAMP_THRESHOLD && abs_y > abs_x {
@@ -271,7 +271,7 @@ priv fn draw_drag_stamp(d: Deck, mut v: native.View<Msg>, look: Look) {
         }
     } else if d.drag_x > STAMP_THRESHOLD {
         v.col("stamp_right", native.Style { position: .Absolute, top: 28.0, left: 22.0, padding_x: 14.0, padding_y: 8.0, radius: 12.0, background: look.paper.fade(0.92), border_width: 3.0, border_color: look.save, rotate: -12.0 }) { v =>
-            v.text("st_r", "KARAKEEP", native.Style { font_size: 18.0, weight: .Black, color: look.save, letter_spacing: 1.2 })
+            v.text("st_r", save_stamp_label(save_mode), native.Style { font_size: 18.0, weight: .Black, color: look.save, letter_spacing: 1.2 })
         }
     }
 }
@@ -316,13 +316,13 @@ priv fn draw_unconfigured(mut v: native.View<Msg>, look: Look) {
     v.col("welcome", native.Style { flex: 1.0, justify: .Center, gap: 16.0 }) { v =>
         v.col("welcome_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 26.0, gap: 16.0 }) { v =>
             v.text("w_title", "Triage your RSS stack at thumb speed", native.Style { font: .Serif, font_size: 28.0, line_height: 34.0, weight: .Bold, color: look.ink })
-            v.text("w_desc", "Connect your Miniflux instance to pull unread entries, send keepers straight to Karakeep, and build a reading taste profile for your AI agents.", native.Style { font_size: 16.0, line_height: 23.0, color: look.muted })
+            v.text("w_desc", "Connect Miniflux, FreshRSS, or add local RSS / Atom / OPDS feeds directly — then save keepers to Karakeep, Readeck, Linkwarden, or iOS Share Sheet.", native.Style { font_size: 16.0, line_height: 23.0, color: look.muted })
             v.col("legend", native.Style { gap: 8.0, padding_y: 6.0 }) { v =>
-                v.text("lg1", "← Swipe left to skip (clears unread)", native.Style { font_size: 14.0, weight: .Semibold, color: look.read })
-                v.text("lg2", "→ Swipe right to send to Karakeep & mark read", native.Style { font_size: 14.0, weight: .Semibold, color: look.save })
+                v.text("lg1", "← Swipe left to skip", native.Style { font_size: 14.0, weight: .Semibold, color: look.read })
+                v.text("lg2", "→ Swipe right to save for later", native.Style { font_size: 14.0, weight: .Semibold, color: look.save })
                 v.text("lg3", "↑ Swipe up or tap to read (counts at ≥25%)", native.Style { font_size: 14.0, weight: .Semibold, color: look.reader })
             }
-            v.button("go_settings", "Connect Miniflux", .ShowTab(.Settings), native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("go_settings", "Set Up Feeds", .ShowTab(.Settings), native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
             v.button("try_demo", "Try Demo Stack", .LoadDemo, native.Style { padding_y: 14.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
         }
     }
@@ -346,7 +346,7 @@ priv fn draw_loading_card(mut v: native.View<Msg>, look: Look) {
 priv fn draw_error_card(err: str, mut v: native.View<Msg>, look: Look) {
     v.col("err_wrap", native.Style { flex: 1.0, justify: .Center }) { v =>
         v.col("err_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.4), radius: 24.0, padding: 24.0, gap: 14.0 }) { v =>
-            v.text("er_t", "Couldn't load Miniflux", native.Style { font_size: 22.0, weight: .Bold, color: look.ink })
+            v.text("er_t", "Couldn't load feeds", native.Style { font_size: 22.0, weight: .Bold, color: look.ink })
             v.text("er_m", err, native.Style { font_size: 15.0, line_height: 22.0, color: look.muted })
             v.button("retry", "Retry", .Refresh, native.Style { padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
             v.button("open_cfg", "Check Settings", .ShowTab(.Settings), native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })

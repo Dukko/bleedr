@@ -1,7 +1,12 @@
 namespace app
 
+pub const PRO_PRODUCT_ID: str = "bleedr.pro.mcp"
+
 @derive(Copy, Eq, std.Json)
-pub enum SaveMode { DirectKarakeep, MinifluxIntegration }
+pub enum FeedSource { Miniflux, FreshRss, LocalFeeds }
+
+@derive(Copy, Eq, std.Json)
+pub enum SaveMode { DirectKarakeep, Readeck, Linkwarden, MinifluxIntegration, LocalShare }
 
 @derive(Copy, Eq, std.Json)
 pub enum SortOrder { Newest, Oldest }
@@ -13,7 +18,17 @@ pub enum ReaderFont { Serif, Sans }
 pub enum TabPlace { Stack, Insights, Settings }
 
 @derive(Copy, Eq, std.Json)
-pub enum JobKind { MarkRead, MarkUnread, KarakeepDirect, MinifluxSave, ReportUsage }
+pub enum JobKind {
+    MarkRead
+    MarkUnread
+    FreshRssMarkRead
+    FreshRssMarkUnread
+    KarakeepDirect
+    ReadeckSave
+    LinkwardenSave
+    MinifluxSave
+    ReportUsage
+}
 
 @derive(Copy, Eq, std.Json)
 pub enum UndoAction { Skip, Read, Saved }
@@ -23,11 +38,20 @@ pub enum SwipeOutcome { None, Left, Right, Up }
 
 @derive(Eq, std.Json)
 pub struct Config {
+    pub feed_source: FeedSource = .Miniflux
     pub miniflux_url: str = ""
     pub miniflux_api_key: str = ""
+    pub freshrss_url: str = ""
+    pub freshrss_user: str = ""
+    pub freshrss_pass: str = ""
+    pub local_feeds: Vec<str> = []
     pub save_mode: SaveMode = .DirectKarakeep
     pub karakeep_url: str = ""
     pub karakeep_api_key: str = ""
+    pub readeck_url: str = ""
+    pub readeck_api_key: str = ""
+    pub linkwarden_url: str = ""
+    pub linkwarden_api_key: str = ""
     pub telemetry_url: str = ""
     pub telemetry_token: str = ""
     pub telemetry_enabled: bool = true
@@ -46,6 +70,7 @@ pub struct FeedInfo {
 @derive(Eq, std.Json)
 pub struct Entry {
     pub id: u64 = 0
+    pub remote_id: str = ""
     pub feed_id: u64 = 0
     pub status: str = "unread"
     pub title: str = ""
@@ -81,6 +106,60 @@ pub struct MeResponse {
 pub struct UpdateEntriesReq {
     pub entry_ids: Vec<u64> = []
     pub status: str = "read"
+}
+
+@derive(std.Json)
+pub struct GReaderHref {
+    pub href: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderSummary {
+    pub content: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderOrigin {
+    pub streamId: str = ""
+    pub title: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub author: str = ""
+    pub published: i64 = 0
+    pub canonical: Vec<GReaderHref> = []
+    pub alternate: Vec<GReaderHref> = []
+    pub summary: GReaderSummary = GReaderSummary {}
+    pub origin: GReaderOrigin = GReaderOrigin {}
+}
+
+@derive(std.Json)
+pub struct GReaderResponse {
+    pub items: Vec<GReaderItem> = []
+}
+
+@derive(std.Json)
+pub struct StoreProductResp {
+    pub available: bool = false
+    pub id: str = ""
+    pub title: str = ""
+    pub description: str = ""
+    pub price: str = ""
+}
+
+@derive(std.Json)
+pub struct StoreEntitlementResp {
+    pub unlocked: bool = false
+    pub productId: str = ""
+}
+
+@derive(std.Json)
+pub struct StorePurchaseResp {
+    pub unlocked: bool = false
+    pub status: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -132,6 +211,7 @@ pub struct SyncJob {
 @derive(Eq, std.Json)
 pub struct UndoItem {
     pub entry_id: u64 = 0
+    pub remote_id: str = ""
     pub prev_index: u64 = 0
     pub action: UndoAction = .Skip
 }
@@ -156,6 +236,7 @@ pub struct State {
     pub booting: bool = true
     pub config_loaded: bool = false
     pub usage_loaded: bool = false
+    pub seen_loaded: bool = false
     pub place: TabPlace = .Stack
     pub config: Config = Config {}
     pub demo_mode: bool = false
@@ -170,6 +251,14 @@ pub struct State {
     pub next_job_id: u64 = 1
     pub usage_log: Vec<UsageEvent> = []
     pub next_event_id: u64 = 1
+    pub local_seen: Vec<u64> = []
+    pub local_fetch_pending: Vec<u64> = []
+    pub new_feed_input: str = ""
+    pub opml_input: str = ""
+    pub freshrss_auth: str = ""
+    pub freshrss_token: str = ""
+    pub freshrss_logging_in: bool = false
+    pub freshrss_fetching_token: bool = false
     pub card_shown_at: i64 = 0
     pub reader_open: bool = false
     pub reader_entry: Entry = Entry {}
@@ -188,6 +277,16 @@ pub struct State {
     pub test_seq: u64 = 0
     pub test_status: str = ""
     pub test_ok: bool = false
+    pub pro_unlocked: bool = false
+    pub pro_checked: bool = false
+    pub pro_product_loaded: bool = false
+    pub pro_price: str = "$1.99"
+    pub paywall_open: bool = false
+    pub iap_purchasing: bool = false
+    pub iap_restoring: bool = false
+    pub iap_seq: u64 = 0
+    pub iap_error: str = ""
+    pub iap_notice: str = ""
     pub toast: str = ""
     pub toast_seq: u64 = 0
 }
@@ -196,6 +295,7 @@ pub struct State {
 pub enum Msg {
     LoadedConfig(bool, str)
     LoadedUsage(bool, str)
+    LoadedSeen(bool, str)
     ShowTab(TabPlace)
     OpenTopReader
     CloseReader
@@ -212,6 +312,10 @@ pub enum Msg {
     LoadDemo
     ExitDemo
     EntriesLoaded(bool, u32, str)
+    LocalFeedLoaded(u64, bool, u32, str)
+    FreshRssLoggedIn(bool, u32, str)
+    FreshRssTokenLoaded(bool, u32, str)
+    FreshRssEntriesLoaded(bool, u32, str)
     JobDone(u64, bool, u32, str)
     RetryFailedJobs
     ClearFailedJobs
@@ -220,11 +324,25 @@ pub enum Msg {
     FontSmaller
     FontLarger
     ToggleFont
+    SetFeedSource(FeedSource)
     SetMinifluxUrl(str)
     SetMinifluxKey(str)
+    SetFreshRssUrl(str)
+    SetFreshRssUser(str)
+    SetFreshRssPass(str)
+    SetNewFeedInput(str)
+    AddLocalFeed
+    RemoveLocalFeed(u64)
+    SetOpmlInput(str)
+    ImportOpml
+    AddStarterFeeds
     SetSaveMode(SaveMode)
     SetKarakeepUrl(str)
     SetKarakeepKey(str)
+    SetReadeckUrl(str)
+    SetReadeckKey(str)
+    SetLinkwardenUrl(str)
+    SetLinkwardenKey(str)
     SetTelemetryUrl(str)
     SetTelemetryToken(str)
     ToggleTelemetry(bool)
@@ -240,6 +358,15 @@ pub enum Msg {
     AskClearUsage
     ClearUsageLog
     KeepUsageLog
+    OpenPaywall
+    ClosePaywall
+    StartPurchase
+    StartRestore
+    ProductLoaded(bool, str)
+    EntitlementChecked(bool, str)
+    PurchaseDone(bool, str)
+    RestoreDone(bool, str)
+    EntitlementUpdated(bool, str)
     Leave
     Return
     HideToast
@@ -251,6 +378,13 @@ pub fn trim_slash(raw: str) -> str {
     while end > 0 && trimmed.byte(end - 1) == '/' { end -= 1 }
     let s: view str = trimmed[0..end]
     s.to_owned()
+}
+
+pub fn freshrss_base(raw: str) -> str {
+    let base = trim_slash(raw)
+    if base.is_empty() { return "" }
+    if base.ends_with("/api/greader.php") { return base }
+    "$base/api/greader.php"
 }
 
 pub fn domain_of(url: str) -> str {
@@ -266,8 +400,32 @@ pub fn Config.miniflux_ready(c: Config) -> bool {
     !trim_slash(c.miniflux_url).is_empty() && !c.miniflux_api_key.trim().is_empty()
 }
 
+pub fn Config.freshrss_ready(c: Config) -> bool {
+    !trim_slash(c.freshrss_url).is_empty() && !c.freshrss_user.trim().is_empty() && !c.freshrss_pass.trim().is_empty()
+}
+
+pub fn Config.local_feeds_ready(c: Config) -> bool {
+    !c.local_feeds.is_empty()
+}
+
+pub fn Config.source_ready(c: Config) -> bool {
+    match c.feed_source {
+        .Miniflux => c.miniflux_ready()
+        .FreshRss => c.freshrss_ready()
+        .LocalFeeds => c.local_feeds_ready()
+    }
+}
+
 pub fn Config.karakeep_direct_ready(c: Config) -> bool {
     !trim_slash(c.karakeep_url).is_empty() && !c.karakeep_api_key.trim().is_empty()
+}
+
+pub fn Config.readeck_ready(c: Config) -> bool {
+    !trim_slash(c.readeck_url).is_empty() && !c.readeck_api_key.trim().is_empty()
+}
+
+pub fn Config.linkwarden_ready(c: Config) -> bool {
+    !trim_slash(c.linkwarden_url).is_empty() && !c.linkwarden_api_key.trim().is_empty()
 }
 
 pub fn Config.telemetry_ready(c: Config) -> bool {
@@ -278,6 +436,36 @@ pub fn karakeep_bookmark_json(url: str, title: str) -> str {
     let u = native.quoted(url)
     let t = native.quoted(title)
     "{\"type\":\"link\",\"url\":$u,\"title\":$t}"
+}
+
+pub fn readeck_bookmark_json(url: str, title: str) -> str {
+    let u = native.quoted(url)
+    let t = native.quoted(title)
+    "{\"url\":$u,\"title\":$t,\"labels\":[\"bleedr\"]}"
+}
+
+pub fn linkwarden_link_json(url: str, title: str) -> str {
+    let u = native.quoted(url)
+    let t = native.quoted(title)
+    "{\"url\":$u,\"name\":$t}"
+}
+
+pub fn source_label(src: FeedSource) -> str {
+    match src {
+        .Miniflux => "Miniflux"
+        .FreshRss => "FreshRSS"
+        .LocalFeeds => "Local / OPDS"
+    }
+}
+
+pub fn save_stamp_label(mode: SaveMode) -> str {
+    match mode {
+        .DirectKarakeep => "KARAKEEP"
+        .Readeck => "READECK"
+        .Linkwarden => "LINKWARDEN"
+        .MinifluxIntegration => "SAVE"
+        .LocalShare => "SHARE"
+    }
 }
 
 pub fn feed_label(entry: Entry) -> str {

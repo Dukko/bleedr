@@ -1,0 +1,385 @@
+namespace app
+
+priv fn xml_ascii_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+
+priv fn xml_is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+pub fn unwrap_cdata(raw: str) -> str {
+    let s = raw.trim()
+    if s.starts_with("<![CDATA[") && s.ends_with("]]>") && s.len() >= 12 {
+        let inner: view str = s[9..(s.len() - 3)]
+        return inner.trim().clone()
+    }
+    decode_entities(s)
+}
+
+priv fn find_sub(hay: str, needle: str, from: u64) -> i64 {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if nlen == 0 || from + nlen > hlen { return -1 }
+    let i = from
+    while i + nlen <= hlen {
+        let ok = true
+        let j: u64 = 0
+        while j < nlen {
+            if xml_ascii_lower(hay.byte(i + j)) != xml_ascii_lower(needle.byte(j)) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+priv fn xml_tag_end(xml: str, from: u64) -> u64 {
+    let i = from
+    let n = xml.len()
+    let quote: u8 = 0
+    while i < n {
+        let b = xml.byte(i)
+        if quote != 0 {
+            if b == quote { quote = 0 }
+        } else if b == '"' || b == '\'' {
+            quote = b
+        } else if b == '>' {
+            return i
+        }
+        i += 1
+    }
+    n
+}
+
+priv fn xml_attr(xml: str, start: u64, end: u64, attr: str) -> str {
+    let i = start
+    let alen = attr.len()
+    while i < end {
+        while i < end && xml_is_ws(xml.byte(i)) { i += 1 }
+        if i >= end || xml.byte(i) == '/' { break }
+        let ns = i
+        while i < end && !xml_is_ws(xml.byte(i)) && xml.byte(i) != '=' && xml.byte(i) != '/' { i += 1 }
+        let ne = i
+        while i < end && xml_is_ws(xml.byte(i)) { i += 1 }
+        if i >= end || xml.byte(i) != '=' { continue }
+        i += 1
+        while i < end && xml_is_ws(xml.byte(i)) { i += 1 }
+        let vs = i
+        let ve = i
+        if i < end && (xml.byte(i) == '"' || xml.byte(i) == '\'') {
+            let q = xml.byte(i)
+            i += 1
+            vs = i
+            while i < end && xml.byte(i) != q { i += 1 }
+            ve = i
+            if i < end { i += 1 }
+        } else {
+            while i < end && !xml_is_ws(xml.byte(i)) && xml.byte(i) != '>' { i += 1 }
+            ve = i
+        }
+        let matched = ne - ns == alen
+        if matched {
+            let k: u64 = 0
+            while k < alen {
+                if xml_ascii_lower(xml.byte(ns + k)) != xml_ascii_lower(attr.byte(k)) {
+                    matched = false
+                    break
+                }
+                k += 1
+            }
+        }
+        if matched {
+            let val: view str = xml[vs..ve]
+            return decode_entities(val.to_owned())
+        }
+    }
+    ""
+}
+
+priv fn extract_tag_text(block: str, tag: str) -> str {
+    let open = "<$tag"
+    let close = "</$tag>"
+    let pos: u64 = 0
+    while pos < block.len() {
+        let hit = find_sub(block, open, pos)
+        if hit < 0 { return "" }
+        let start = hit.to_u64()
+        let after = start + open.len()
+        if after >= block.len() { return "" }
+        let ch = block.byte(after)
+        if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+            pos = after
+            continue
+        }
+        let gt = xml_tag_end(block, after)
+        if gt >= block.len() { return "" }
+        if gt > start && block.byte(gt - 1) == '/' {
+            pos = gt + 1
+            continue
+        }
+        let body_start = gt + 1
+        let cpos = find_sub(block, close, body_start)
+        if cpos < 0 { return "" }
+        let raw: view str = block[body_start..cpos.to_u64()]
+        return unwrap_cdata(raw.to_owned())
+    }
+    ""
+}
+
+priv fn extract_atom_links(block: str, base_url: str) -> (str, str) {
+    let alt_url = ""
+    let fallback_url = ""
+    let cover_url = ""
+    let pos: u64 = 0
+    while pos < block.len() {
+        let hit = find_sub(block, "<link", pos)
+        if hit < 0 { break }
+        let start = hit.to_u64()
+        let after = start + 5
+        if after >= block.len() { break }
+        let ch = block.byte(after)
+        if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+            pos = after
+            continue
+        }
+        let gt = xml_tag_end(block, after)
+        let href = xml_attr(block, after, gt, "href")
+        let rel = xml_attr(block, after, gt, "rel")
+        let resolved = resolve_url(href, base_url)
+        if !resolved.is_empty() {
+            if rel.contains("opds-spec.org/image") && cover_url.is_empty() {
+                cover_url = resolved
+            } else if rel == "alternate" && alt_url.is_empty() {
+                alt_url = resolved
+            } else if fallback_url.is_empty() && !rel.contains("self") && !rel.contains("opds-spec.org/image") {
+                fallback_url = resolved
+            }
+        }
+        pos = if gt < block.len() { gt + 1 } else { block.len() }
+    }
+    let final_url = if !alt_url.is_empty() { alt_url } else { fallback_url }
+    (final_url, cover_url)
+}
+
+priv fn extract_categories(block: str) -> Vec<str> {
+    let tags: Vec<str> = []
+    let pos: u64 = 0
+    while pos < block.len() && tags.len() < 4 {
+        let hit = find_sub(block, "<category", pos)
+        if hit < 0 { break }
+        let start = hit.to_u64()
+        let after = start + 9
+        if after >= block.len() { break }
+        let ch = block.byte(after)
+        if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+            pos = after
+            continue
+        }
+        let gt = xml_tag_end(block, after)
+        let term = xml_attr(block, after, gt, "term")
+        if !term.is_empty() {
+            if !tags.contains(term) { tags.push(term) }
+        } else if gt > start && block.byte(gt - 1) != '/' {
+            let cpos = find_sub(block, "</category>", gt + 1)
+            if cpos > gt.to_i64() {
+                let raw: view str = block[(gt + 1)..cpos.to_u64()]
+                let clean = unwrap_cdata(raw.to_owned())
+                if !clean.is_empty() && !tags.contains(clean) { tags.push(clean) }
+            }
+        }
+        pos = if gt < block.len() { gt + 1 } else { block.len() }
+    }
+    tags
+}
+
+priv fn resolve_url(href: str, base_url: str) -> str {
+    let h = href.trim()
+    if h.is_empty() { return "" }
+    if h.starts_with("https://") || h.starts_with("http://") { return h.clone() }
+    if h.starts_with("/") {
+        let dom = domain_of(base_url)
+        if !dom.is_empty() {
+            let scheme = if base_url.starts_with("http://") { "http://" } else { "https://" }
+            return "$scheme$dom$h"
+        }
+    }
+    ""
+}
+
+priv fn stable_entry_id(key: str) -> u64 {
+    let h = std.hash.fnv1a(key)
+    if h == 0 { 1 } else { h }
+}
+
+priv fn estimate_mins(html: str) -> u64 {
+    let words = word_count(strip_html(html))
+    if words == 0 { return 1 }
+    let mins = (words + 220) / 250
+    if mins == 0 { 1 } else { mins }
+}
+
+pub fn parse_opml_urls(xml: str) -> Vec<str> {
+    let urls: Vec<str> = []
+    let pos: u64 = 0
+    while pos < xml.len() {
+        let hit = find_sub(xml, "<outline", pos)
+        if hit < 0 { break }
+        let start = hit.to_u64()
+        let after = start + 8
+        let gt = xml_tag_end(xml, after)
+        let u = xml_attr(xml, after, gt, "xmlUrl")
+        if (u.starts_with("https://") || u.starts_with("http://")) && !urls.contains(u) {
+            urls.push(u)
+        }
+        pos = if gt < xml.len() { gt + 1 } else { xml.len() }
+    }
+    urls
+}
+
+pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
+    let is_atom = find_sub(xml, "<entry", 0) >= 0
+    let item_tag = if is_atom { "entry" } else { "item" }
+    let open_tok = "<$item_tag"
+    let close_tok = "</$item_tag>"
+    let first_hit = find_sub(xml, open_tok, 0)
+    let header_slice: view str = if first_hit > 0 { xml[0..first_hit.to_u64()] } else { xml[0..0] }
+    let feed_title = extract_tag_text(header_slice.to_owned(), "title")
+    if feed_title.is_empty() { feed_title = domain_of(source_url) }
+    if feed_title.is_empty() { feed_title = "Local Feed" }
+    let feed_id = stable_entry_id(source_url)
+
+    let entries: Vec<Entry> = []
+    let pos: u64 = 0
+    while pos < xml.len() && entries.len() < 40 {
+        let hit = find_sub(xml, open_tok, pos)
+        if hit < 0 { break }
+        let start = hit.to_u64()
+        let after = start + open_tok.len()
+        if after >= xml.len() { break }
+        let ch = xml.byte(after)
+        if ch != '>' && !xml_is_ws(ch) {
+            pos = after
+            continue
+        }
+        let gt = xml_tag_end(xml, after)
+        let cpos = find_sub(xml, close_tok, gt + 1)
+        if cpos < 0 { break }
+        let block_v: view str = xml[(gt + 1)..cpos.to_u64()]
+        let block = block_v.to_owned()
+        pos = cpos.to_u64() + close_tok.len()
+
+        let title = strip_html(extract_tag_text(block, "title"))
+        let content = ""
+        let url = ""
+        let cover = ""
+        let guid = ""
+        let author = ""
+        let pub_date = ""
+        let tags = extract_categories(block)
+
+        if is_atom {
+            let (l, c) = extract_atom_links(block, source_url)
+            url = l
+            cover = c
+            guid = extract_tag_text(block, "id")
+            let body = extract_tag_text(block, "content")
+            if body.is_empty() { body = extract_tag_text(block, "summary") }
+            content = body
+            let author_blk = extract_tag_text(block, "author")
+            let aname = extract_tag_text(author_blk, "name")
+            author = if !aname.is_empty() { aname } else { strip_html(author_blk) }
+            pub_date = extract_tag_text(block, "published")
+            if pub_date.is_empty() { pub_date = extract_tag_text(block, "updated") }
+        } else {
+            url = extract_tag_text(block, "link")
+            guid = extract_tag_text(block, "guid")
+            content = extract_tag_text(block, "content:encoded")
+            if content.is_empty() { content = extract_tag_text(block, "description") }
+            author = extract_tag_text(block, "dc:creator")
+            if author.is_empty() { author = extract_tag_text(block, "author") }
+            pub_date = extract_tag_text(block, "pubDate")
+        }
+
+        if !cover.is_empty() && first_image_url(content).is_empty() {
+            let img_tag = "<img src=\"$cover\" />"
+            content = "$img_tag$content"
+        }
+        if title.is_empty() && url.is_empty() { continue }
+        let key = if !guid.is_empty() { guid.clone() } else if !url.is_empty() { url.clone() } else { title.clone() }
+        entries.push(Entry {
+            id: stable_entry_id(key)
+            remote_id: key
+            feed_id
+            title: if title.is_empty() { url.clone() } else { title }
+            url
+            author
+            published_at: pub_date
+            content
+            reading_time: estimate_mins(content)
+            tags
+            feed: FeedInfo { id: feed_id, title: feed_title.clone(), site_url: source_url.clone() }
+        })
+    }
+    entries
+}
+
+pub fn parse_client_login_auth(body: str) -> str {
+    for line in body.lines() {
+        let t = line.trim()
+        if t.starts_with("Auth=") {
+            let v: view str = t[5..t.len()]
+            return v.to_owned()
+        }
+    }
+    ""
+}
+
+pub fn parse_freshrss_entries(body: str) -> Vec<Entry> {
+    let res = std.json.decode<GReaderResponse>(body) catch { _ => return [] }
+    let out: Vec<Entry> = []
+    for item in res.items {
+        let url = if !item.canonical.is_empty() { item.canonical[0].href.clone() } else if !item.alternate.is_empty() { item.alternate[0].href.clone() } else { "" }
+        let html = item.summary.content.clone()
+        let ftitle = item.origin.title.clone()
+        let fid = stable_entry_id(item.origin.streamId)
+        out.push(Entry {
+            id: stable_entry_id(item.id)
+            remote_id: item.id.clone()
+            feed_id: fid
+            title: item.title.clone()
+            url
+            author: item.author.clone()
+            content: html.clone()
+            reading_time: estimate_mins(html)
+            feed: FeedInfo { id: fid, title: ftitle }
+        })
+    }
+    out
+}
+
+pub fn url_encode(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        let unreserved = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '~'
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex_upper(b >> 4))
+            out.push_byte(hex_upper(b & 15))
+        }
+        i += 1
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn hex_upper(n: u8) -> u8 {
+    if n < 10 { '0' + n } else { 'A' + (n - 10) }
+}

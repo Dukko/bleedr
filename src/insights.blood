@@ -48,20 +48,33 @@ priv fn kpi_box(key: str, label: str, value: str, tint: native.Color, mut v: nat
 
 priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: Look) {
     v.col("export_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("ex_title", "AI Agent Taste Profile", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
-        v.text("ex_desc", "Export your swipe & reading signals (skips, verified ≥25% reads, and Karakeep saves) as Markdown or raw JSONL.", native.Style { font_size: 14.0, line_height: 20.0, color: look.muted })
+        v.row("ex_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.text("ex_title", "AI Agent Taste Profile", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            if !s.pro_unlocked {
+                v.col("pro_badge", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.read.fade(0.16) }) { v =>
+                    v.text("pb", "PRO · ${s.pro_price}", native.Style { font_size: 11.0, weight: .Bold, color: look.read })
+                }
+            }
+        }
+        v.text("ex_desc", "Export your swipe & reading signals (skips, verified ≥25% reads, and saves) as Markdown or raw JSONL.", native.Style { font_size: 14.0, line_height: 20.0, color: look.muted })
         v.row("ex_btns", native.Style { gap: 10.0 }) { v =>
-            v.button("exp_md", "Share Markdown", .ExportTasteMarkdown, native.Style { flex: 1.0, padding_y: 13.0, radius: 12.0, background: look.reader, color: native.WHITE, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
-            v.button("exp_jl", "Share JSONL", .ExportUsageJson, native.Style { flex: 1.0, padding_y: 13.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+            let md_lbl = if s.pro_unlocked { "Share Markdown" } else { "Unlock Markdown" }
+            let jl_lbl = if s.pro_unlocked { "Share JSONL" } else { "Unlock JSONL" }
+            v.button("exp_md", md_lbl, .ExportTasteMarkdown, native.Style { flex: 1.0, padding_y: 13.0, radius: 12.0, background: if s.pro_unlocked { look.reader } else { look.read }, color: native.WHITE, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("exp_jl", jl_lbl, .ExportUsageJson, native.Style { flex: 1.0, padding_y: 13.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
         }
         v.row("sync_row", native.Style { justify: .Between, align: .Center, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
-            let status_txt = if s.config.telemetry_ready() {
+            let status_txt = if !s.pro_unlocked {
+                "Unlock Bleedr AI to auto-sync to your MCP server"
+            } else if s.config.telemetry_ready() {
                 if unsent == 0 { "All events synced to MCP" } else { "$unsent events queued to send" }
             } else {
                 "MCP endpoint not configured"
             }
-            v.text("syn_lbl", status_txt, native.Style { font_size: 12.0, color: look.muted })
-            if s.config.telemetry_ready() && unsent > 0 {
+            v.text("syn_lbl", status_txt, native.Style { flex: 1.0, font_size: 12.0, color: look.muted })
+            if !s.pro_unlocked {
+                v.button("unlock_btn", "Unlock", .OpenPaywall, native.Style { padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.read.fade(0.16), color: look.read, font_size: 12.0, weight: .Bold })
+            } else if s.config.telemetry_ready() && unsent > 0 {
                 v.button("flush_btn", "Sync Now", .FlushUsage, native.Style { padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.save.fade(0.16), color: look.save, font_size: 12.0, weight: .Bold })
             }
         }

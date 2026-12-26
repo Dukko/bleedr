@@ -2,7 +2,11 @@
 
 A Tinder-swipe RSS reader built in **[Blood Native](https://github.com/erkamyaman/blood-native)** (real native iOS/Android views via Expo + Fabric, zero React in the render path).
 
-Bleedr connects to **Miniflux** for your unread stack, sends keepers straight to **Karakeep**, and automatically reports crisp reading-taste signals to an included zero-dependency **Streamable HTTP MCP server** so your AI agents actually know what you like reading and what you skip.
+Bleedr works standalone with **Local RSS / Atom / OPDS / OPML feeds** or connects to popular self-hosted servers:
+
+- **Feed Sources:** Miniflux, FreshRSS / Google Reader API (FreshRSS, Inoreader, BazQux), and **Local RSS 2.0 / Atom / OPDS 1.2 feeds** (+ OPML import)
+- **Save For Later (Swipe Right):** Karakeep, Readeck, Linkwarden, Via Miniflux Integrations, and native **iOS Share Sheet**
+- **Bleedr AI (\$1.99 One-Time StoreKit 2 IAP on `appstore` branch):** Gates automated **MCP server sync**, webhook reporting, and Markdown/JSONL taste profile exports while keeping all reading, swiping, and on-device Insights free. See [APPSTORE.md](APPSTORE.md) for local Xcode StoreKit 2 testing & App Store Connect setup.
 
 ## Gestures & Signal Model
 

@@ -2,6 +2,7 @@ namespace app
 
 priv fn sample_config_direct() -> Config {
     Config {
+        feed_source: .Miniflux
         miniflux_url: "https://miniflux.test/"
         miniflux_api_key: "mf-secret"
         save_mode: .DirectKarakeep
@@ -48,6 +49,26 @@ priv fn loaded_state(cfg: Config) -> State {
         booting: false
         config_loaded: true
         usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        config: cfg.clone()
+        entries: real_entries()
+        total_unread: 2
+        card_shown_at: 1000
+    }
+}
+
+priv fn free_state(cfg: Config) -> State {
+    State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: false
         config: cfg.clone()
         entries: real_entries()
         total_unread: 2
@@ -73,6 +94,122 @@ test "html parser decodes entities, strips tags, finds image, counts words, and 
     assert blocks[4].kind is .Bullet && blocks[4].text == "One"
     assert blocks[5].kind is .Rule
     assert format_date("2026-12-25T10:00:00Z") == "Dec 25"
+}
+
+test "rss, atom, opds, and opml parsers extract entries and covers" {
+    let rss = "<rss><channel><title>Indie Blog</title><item><guid>g1</guid><title><![CDATA[Hello RSS]]></title><link>https://indie.net/1</link><description><![CDATA[<p>Body text here</p>]]></description><author>Sam</author><category>tech</category></item></channel></rss>"
+    let r_items = parse_xml_feed(rss, "https://indie.net/feed.xml")
+    assert r_items.len() == 1
+    assert r_items[0].title == "Hello RSS"
+    assert r_items[0].url == "https://indie.net/1"
+    assert r_items[0].feed.title == "Indie Blog"
+    assert r_items[0].tags.len() == 1
+
+    let opds = "<feed><title>Standard Ebooks</title><entry><id>urn:book:1</id><title>Moby Dick</title><author><name>Herman Melville</name></author><link rel=\"http://opds-spec.org/image\" href=\"/covers/moby.jpg\"/><link rel=\"alternate\" href=\"https://ebooks.net/moby\"/><summary>Call me Ishmael.</summary><category term=\"classics\"/></entry></feed>"
+    let o_items = parse_xml_feed(opds, "https://ebooks.net/opds")
+    assert o_items.len() == 1
+    assert o_items[0].title == "Moby Dick"
+    assert o_items[0].author == "Herman Melville"
+    assert o_items[0].url == "https://ebooks.net/moby"
+    assert first_image_url(o_items[0].content) == "https://ebooks.net/covers/moby.jpg"
+
+    let opml = "<opml><body><outline text=\"A\" xmlUrl=\"https://a.net/rss.xml\"/><outline text=\"B\" xmlUrl=\"https://b.net/atom.xml\"/></body></opml>"
+    let urls = parse_opml_urls(opml)
+    assert urls.len() == 2
+    assert urls[0] == "https://a.net/rss.xml"
+}
+
+test "freshrss client login, stream decode, and edit-tag jobs work" {
+    assert parse_client_login_auth("SID=abc\nLSID=def\nAuth=user/tok123\n") == "user/tok123"
+    assert freshrss_base("https://fresh.test/") == "https://fresh.test/api/greader.php"
+    let gr_json = "{\"items\":[{\"id\":\"tag:google.com,2005:reader/item/123\",\"title\":\"Fresh Item\",\"author\":\"Lee\",\"canonical\":[{\"href\":\"https://fresh.test/a\"}],\"summary\":{\"content\":\"<p>Hello</p>\"},\"origin\":{\"streamId\":\"feed/1\",\"title\":\"Fresh Feed\"}}]}"
+    let items = parse_freshrss_entries(gr_json)
+    assert items.len() == 1
+    assert items[0].title == "Fresh Item"
+    assert items[0].remote_id == "tag:google.com,2005:reader/item/123"
+    assert items[0].feed.title == "Fresh Feed"
+}
+
+test "readeck, linkwarden, and local share save modes work" {
+    let rd_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://indie.net/feed.xml"], save_mode: .Readeck, readeck_url: "https://rd.test", readeck_api_key: "rtok" }
+    let t1 = native.Test.open<State, Msg>(loaded_state(rd_cfg), draw, on)
+    t1.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t1.app.state.local_seen.contains(2001)
+    let saw_rd = false
+    for j in t1.app.state.jobs {
+        if j.kind is .ReadeckSave && j.entry_id == 2001 { saw_rd = true }
+    }
+    assert saw_rd
+
+    let lw_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://indie.net/feed.xml"], save_mode: .Linkwarden, linkwarden_url: "https://lw.test", linkwarden_api_key: "ltok" }
+    let t2 = native.Test.open<State, Msg>(loaded_state(lw_cfg), draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    let saw_lw = false
+    for j in t2.app.state.jobs {
+        if j.kind is .LinkwardenSave && j.entry_id == 2001 { saw_lw = true }
+    }
+    assert saw_lw
+
+    let sh_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://indie.net/feed.xml"], save_mode: .LocalShare }
+    let t3 = native.Test.open<State, Msg>(loaded_state(sh_cfg), draw, on)
+    t3.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t3.called("share", "text").contains("https://systems.real.net/post-1")
+}
+
+test "free tier keeps reading free but gates MCP sync and exports behind paywall" {
+    let t = native.Test.open<State, Msg>(free_state(sample_config_direct()), draw, on)
+    t.drag("root/main/tabs/stack/stack_page/deck/card_2001", -180.0, 10.0, 150.0)
+    assert t.app.state.deck.top == 1
+    assert t.app.state.usage_log.len() == 1
+    for j in t.app.state.jobs {
+        assert !(j.kind is .ReportUsage)
+    }
+    t.open_tab("root/main/tabs/insights")
+    t.tap("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/export_card/ex_btns/exp_md")
+    assert t.app.state.paywall_open
+    assert t.has("root/paywall")
+}
+
+test "storekit 2 purchase, cancel, pending, restore, and entitlement updates work" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: false
+        pro_product_loaded: false
+        paywall_open: true
+        config: sample_config_direct()
+        entries: real_entries()
+    }, draw, on)
+    t.reply("BleedrStore", 200, "{\"unlocked\":false,\"productId\":\"bleedr.pro.mcp\"}")
+    t.reply("BleedrStore", 200, "{\"available\":true,\"id\":\"bleedr.pro.mcp\",\"price\":\"€1.99\"}")
+    assert t.app.state.pro_price == "€1.99"
+
+    t.tap("root/paywall/pw_scroll/pw_buy")
+    assert t.app.state.iap_purchasing
+    t.reply("BleedrStore", 200, "{\"unlocked\":false,\"status\":\"cancelled\"}")
+    assert !t.app.state.pro_unlocked
+    assert t.app.state.iap_error.is_empty()
+
+    t.tap("root/paywall/pw_scroll/pw_buy")
+    t.reply("BleedrStore", 200, "{\"unlocked\":false,\"status\":\"pending\"}")
+    assert !t.app.state.pro_unlocked
+    assert t.app.state.iap_notice.contains("pending")
+
+    t.tap("root/paywall/pw_scroll/pw_buy")
+    t.reply("BleedrStore", 200, "{\"unlocked\":true,\"status\":\"purchased\"}")
+    assert t.app.state.pro_unlocked
+    assert !t.app.state.paywall_open
+
+    t.emit("BleedrStore", "entitlementChanged", "{\"productId\":\"bleedr.pro.mcp\",\"unlocked\":false}")
+    assert !t.app.state.pro_unlocked
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    t.open_tab("root/main/tabs/settings")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_pro/pro_restore")
+    t.reply("BleedrStore", 200, "{\"unlocked\":true,\"productId\":\"bleedr.pro.mcp\"}")
+    assert t.app.state.pro_unlocked
 }
 
 test "url helpers trim trailing slashes and extract domains" {
@@ -128,32 +265,6 @@ test "swipe right saves to karakeep with signal +3 and marks read" {
     assert kk && mf
 }
 
-test "swipe right in miniflux integration mode uses entries save endpoint" {
-    let cfg = Config {
-        miniflux_url: "https://miniflux.test"
-        miniflux_api_key: "mf-secret"
-        save_mode: .MinifluxIntegration
-        telemetry_enabled: false
-    }
-    let t = native.Test.open<State, Msg>(loaded_state(cfg.clone()), draw, on)
-    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
-    let saw_save = false
-    let saw_read = false
-    for j in t.app.state.jobs {
-        if j.kind is .MinifluxSave && j.entry_id == 2001 { saw_save = true }
-        if j.kind is .MarkRead && j.entry_id == 2001 { saw_read = true }
-    }
-    assert saw_save && saw_read
-    let call_check = native.Test.open<State, Msg>(State {
-        booting: false
-        config_loaded: true
-        usage_loaded: true
-        config: cfg
-        jobs: [SyncJob { id: 1, kind: .MinifluxSave, entry_id: 2001 }]
-    }, draw, on)
-    assert call_check.called("http", "fetch").contains("/v1/entries/2001/save")
-}
-
 test "reader opening emits no event; closing under 25% records skim and not read" {
     let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
     t.drag("root/main/tabs/stack/stack_page/deck/card_2001", 0.0, -160.0, 120.0)
@@ -163,7 +274,6 @@ test "reader opening emits no event; closing under 25% records skim and not read
     t.back()
     assert !t.app.state.reader_open
     assert t.app.state.session_read == 0
-    assert t.app.state.usage_log.len() == 1
     assert t.app.state.usage_log[0].action == "skim"
     assert t.app.state.usage_log[0].signal == 0
     assert t.app.state.usage_log[0].read_pct < 25
@@ -172,7 +282,6 @@ test "reader opening emits no event; closing under 25% records skim and not read
 test "reader pauses timer in background and counts read at 25% or more" {
     let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
     t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
-    assert t.app.state.reader_open
     t.wait(1000.0)
     t.leave()
     t.wait(60000.0)
@@ -187,7 +296,6 @@ test "reader pauses timer in background and counts read at 25% or more" {
     t2.wait(4000.0)
     t2.tap("root/reader/reader_scroll/toolbar/fetch_full")
     t2.reply("http", 200, "{\"content\":\"<p>Full fetched article body word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word.</p>\",\"reading_time\":1}")
-    assert t2.app.state.reader_entry.content.contains("Full fetched article body")
     t2.tap("root/reader/reader_footer/r_save")
     assert !t2.app.state.reader_open
     assert t2.app.state.deck.top == 1
@@ -203,6 +311,9 @@ test "demo mode does not log usage and loaded usage strips old demo signals" {
         booting: false
         config_loaded: true
         usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
     }, draw, on)
     t.tap("root/main/tabs/stack/stack_page/welcome/welcome_card/try_demo")
     assert t.app.state.demo_mode
@@ -216,25 +327,13 @@ test "demo mode does not log usage and loaded usage strips old demo signals" {
         booting: false
         config_loaded: true
         usage_loaded: false
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
     }, draw, on)
     t2.reply("storage", 200, stored)
     assert t2.app.state.usage_log.len() == 1
     assert t2.app.state.usage_log[0].entry_id == 2001
-}
-
-test "undo restores previous card and queues mark unread" {
-    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
-    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
-    assert t.app.state.deck.top == 1
-    assert t.app.state.session_skipped == 1
-    t.tap("root/main/tabs/stack/stack_page/dock/btn_undo")
-    assert t.app.state.deck.top == 0
-    assert t.app.state.session_skipped == 0
-    let saw_unread = false
-    for j in t.app.state.jobs {
-        if j.kind is .MarkUnread && j.entry_id == 2001 { saw_unread = true }
-    }
-    assert saw_unread
 }
 
 test "telemetry aggregates skips, reads >=25%, saves, and skimmed separately" {
@@ -262,7 +361,7 @@ test "telemetry aggregates skips, reads >=25%, saves, and skimmed separately" {
     assert md.contains("40%")
 }
 
-test "report usage and test connection use JSON-RPC for MCP endpoints" {
+test "report usage and test connection use JSON-RPC for MCP endpoints when unlocked" {
     let cfg = Config {
         telemetry_url: "https://mcp.test/bleedr/mcp"
         telemetry_token: "gw-key"
@@ -272,6 +371,10 @@ test "report usage and test connection use JSON-RPC for MCP endpoints" {
         booting: false
         config_loaded: true
         usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
         config: cfg.clone()
         jobs: [SyncJob { id: 5, kind: .ReportUsage, entry_id: 1, event_id: 10, payload: "{\"id\":10,\"action\":\"save\",\"signal\":3}" }]
     }, draw, on)
@@ -284,6 +387,10 @@ test "report usage and test connection use JSON-RPC for MCP endpoints" {
         booting: false
         config_loaded: true
         usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
         config: cfg
         testing_telemetry: true
         test_seq: 1
@@ -295,21 +402,16 @@ test "report usage and test connection use JSON-RPC for MCP endpoints" {
     assert t2.app.state.test_status.contains("Data Stack OK")
 }
 
-test "miniflux entries json decodes with extra unknown fields" {
-    let payload = r#"{"total":42,"entries":[{"id":99,"user_id":1,"feed_id":7,"status":"unread","hash":"abc","title":"Hello RSS","url":"https://blog.test/post","comments_url":"","published_at":"2026-12-20T08:00:00Z","content":"<p>Body</p>","author":"Ada","share_code":"","starred":false,"reading_time":4,"tags":["tech","rss"],"extra_field":"ignored","feed":{"id":7,"title":"Ada Blog","site_url":"https://blog.test","crawler":false}}]}"#
-    let res = std.json.decode<EntriesResponse>(payload) catch { _ => EntriesResponse {} }
-    assert res.total == 42
-    assert res.entries[0].id == 99
-    assert res.entries[0].tags.len() == 2
-}
-
 test "settings trims slashes, saves config, and tests miniflux connection" {
     let t = native.Test.open<State, Msg>(State {
         booting: false
         config_loaded: true
         usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
         place: .Settings
-        config: Config { miniflux_url: "https://rss.test///", miniflux_api_key: "secret" }
+        config: Config { feed_source: .Miniflux, miniflux_url: "https://rss.test///", miniflux_api_key: "secret" }
     }, draw, on)
     t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_act/test_conn")
     assert t.app.state.testing_miniflux

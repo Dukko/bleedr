@@ -42,7 +42,7 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
         s.usage_log = move trimmed
     }
     cmds.save("bleedr_usage", std.json.encode(s.usage_log))
-    if s.config.telemetry_ready() {
+    if s.pro_unlocked && s.config.telemetry_ready() {
         enqueue_job(mut s, .ReportUsage, entry.id, id, entry.url, entry.title, payload)
     }
 }
