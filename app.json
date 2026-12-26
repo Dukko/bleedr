@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Swipess",
-    "slug": "swipess",
+    "name": "Bleedr",
+    "slug": "bleedr",
     "version": "1.0.0",
-    "scheme": "swipess",
+    "scheme": "bleedr",
     "platforms": [
       "ios",
       "android"
@@ -12,7 +12,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.example.swipess",
+      "bundleIdentifier": "com.example.bleedr",
       "supportsTablet": true,
       "infoPlist": {
         "NSAppTransportSecurity": {
@@ -26,7 +26,7 @@
       }
     },
     "android": {
-      "package": "com.example.swipess",
+      "package": "com.example.bleedr",
       "adaptiveIcon": {
         "backgroundColor": "#12141C",
         "foregroundImage": "./assets/android-icon-foreground.png",

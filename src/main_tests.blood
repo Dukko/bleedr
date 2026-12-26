@@ -57,9 +57,9 @@ priv fn loaded_state(cfg: Config) -> State {
 
 test "html parser decodes entities, strips tags, finds image, counts words, and estimates read time" {
     assert decode_entities("Tom &amp; Jerry &mdash; &ldquo;hi&rdquo; &#39;ok&#39;") == "Tom & Jerry — \"hi\" 'ok'"
-    let raw = "<style>body{color:red}</style><p>Hello <b>world</b>&nbsp;from</p><p>Swipess</p><script>bad()</script>"
-    assert strip_html(raw) == "Hello world from Swipess"
-    assert word_count("Hello world from Swipess") == 4
+    let raw = "<style>body{color:red}</style><p>Hello <b>world</b>&nbsp;from</p><p>Bleedr</p><script>bad()</script>"
+    assert strip_html(raw) == "Hello world from Bleedr"
+    assert word_count("Hello world from Bleedr") == 4
     let est = estimate_read_ms(real_entries()[0])
     assert est == 12000
     let with_img = "<p>Intro</p><img src=\"https://cdn.example.org/pixel.gif\" /><img src='https://cdn.example.org/hero.jpg?w=800' />"
@@ -79,7 +79,7 @@ test "url helpers trim trailing slashes and extract domains" {
     assert trim_slash("https://miniflux.test///  ") == "https://miniflux.test"
     assert domain_of("https://www.example.org/post/1?ref=rss") == "example.org"
     assert telemetry_health_url("http://mac.local:8787/events/") == "http://mac.local:8787/health"
-    assert is_mcp_endpoint("https://mcp.example.com/swipess/mcp/")
+    assert is_mcp_endpoint("https://mcp.example.com/bleedr/mcp/")
     assert !is_mcp_endpoint("http://mac.local:8787/events")
     assert mcp_record_event_json(7, "{\"action\":\"save\"}") == "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"record_reading_event\",\"arguments\":{\"event\":{\"action\":\"save\"}}}}"
     assert karakeep_bookmark_json("https://a.com", "Hello \"World\"") == "{\"type\":\"link\",\"url\":\"https://a.com\",\"title\":\"Hello \\\"World\\\"\"}"
@@ -264,7 +264,7 @@ test "telemetry aggregates skips, reads >=25%, saves, and skimmed separately" {
 
 test "report usage and test connection use JSON-RPC for MCP endpoints" {
     let cfg = Config {
-        telemetry_url: "https://mcp.test/swipess/mcp"
+        telemetry_url: "https://mcp.test/bleedr/mcp"
         telemetry_token: "gw-key"
         telemetry_enabled: true
     }

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 const PORT = Number(process.env.PORT ?? 8787)
 const HOST = process.env.HOST ?? '0.0.0.0'
 const DATA_DIR = resolve(process.env.DATA_DIR ?? './data')
-const TOKEN = (process.env.SWIPESS_COLLECTOR_TOKEN ?? '').trim()
+const TOKEN = (process.env.BLEEDR_COLLECTOR_TOKEN ?? '').trim()
 
 const EVENTS_FILE = join(DATA_DIR, 'usage.jsonl')
 const PROFILE_FILE = join(DATA_DIR, 'taste_profile.md')
@@ -105,7 +105,7 @@ function generateProfile(events) {
   const engagePct = triaged > 0 ? Math.round(((saved + read) * 100) / triaged) : 0
 
   const lines = [
-    '# Reading Taste Profile (Swipess)',
+    '# Reading Taste Profile (Bleedr)',
     '',
     `Updated: ${new Date().toISOString()}`,
     '',
@@ -199,13 +199,13 @@ function appendEvents(batch) {
 const MCP_TOOLS = [
   {
     name: 'record_reading_event',
-    description: 'Record a swipe, open, read, or save reading event from Swipess into the reading taste log (usage.jsonl + taste_profile.md).',
+    description: 'Record a swipe, open, read, or save reading event from Bleedr into the reading taste log (usage.jsonl + taste_profile.md).',
     inputSchema: {
       type: 'object',
       properties: {
         event: {
           type: 'object',
-          description: 'Full UsageEvent JSON object from Swipess.',
+          description: 'Full UsageEvent JSON object from Bleedr.',
         },
         action: { type: 'string', description: 'e.g. skip, skim, read (>=25%), save, read_and_save, open_browser, share, undo' },
         signal: { type: 'number', description: 'Preference weight (-1 skip, 0 skim/undo, +2 read/share/browser, +3 save, +4 read_and_save)' },
@@ -231,7 +231,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'get_reading_signals',
-    description: 'Query logged Swipess reading/swipe events with optional filters.',
+    description: 'Query logged Bleedr reading/swipe events with optional filters.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -246,22 +246,22 @@ const MCP_TOOLS = [
   },
   {
     name: 'get_feed_stats',
-    description: 'Return ranked feed and topic/tag affinity statistics computed from all logged Swipess events.',
+    description: 'Return ranked feed and topic/tag affinity statistics computed from all logged Bleedr events.',
     inputSchema: { type: 'object', properties: {} },
   },
 ]
 
 const MCP_RESOURCES = [
   {
-    uri: 'swipess://taste-profile',
+    uri: 'bleedr://taste-profile',
     name: 'Reading Taste Profile',
     description: 'Live Markdown summary of liked/disliked RSS feeds, topics, and articles.',
     mimeType: 'text/markdown',
   },
   {
-    uri: 'swipess://recent-events',
+    uri: 'bleedr://recent-events',
     name: 'Recent Reading Signals',
-    description: 'Latest 100 raw Swipess reading/swipe events as JSON.',
+    description: 'Latest 100 raw Bleedr reading/swipe events as JSON.',
     mimeType: 'application/json',
   },
 ]
@@ -324,7 +324,7 @@ function handleJsonRpc(msg) {
       result: {
         protocolVersion: params?.protocolVersion ?? '2025-03-26',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'swipess-mcp', version: '1.0.0' },
+        serverInfo: { name: 'bleedr-mcp', version: '1.0.0' },
       },
     }
   }
@@ -341,14 +341,14 @@ function handleJsonRpc(msg) {
   if (method === 'resources/list') return { jsonrpc: '2.0', id, result: { resources: MCP_RESOURCES } }
   if (method === 'resources/read') {
     const uri = params?.uri
-    if (uri === 'swipess://taste-profile') {
+    if (uri === 'bleedr://taste-profile') {
       return {
         jsonrpc: '2.0',
         id,
         result: { contents: [{ uri, mimeType: 'text/markdown', text: generateProfile(readEvents()) }] },
       }
     }
-    if (uri === 'swipess://recent-events') {
+    if (uri === 'bleedr://recent-events') {
       const events = readEvents().slice(-100).reverse()
       return {
         jsonrpc: '2.0',
@@ -490,10 +490,10 @@ const server = createServer(async (req, res) => {
 })
 
 server.listen(PORT, HOST, () => {
-  console.log(`Swipess MCP & collector listening on http://${HOST}:${PORT}`)
+  console.log(`Bleedr MCP & collector listening on http://${HOST}:${PORT}`)
   console.log(`  POST /mcp        -> Streamable HTTP MCP (4 tools, 2 resources)`)
   console.log(`  POST /events     -> ${EVENTS_FILE}`)
   console.log(`  GET  /profile.md -> ${PROFILE_FILE}`)
   console.log(`  GET  /health`)
-  if (TOKEN) console.log('  Auth: Bearer token required (SWIPESS_COLLECTOR_TOKEN)')
+  if (TOKEN) console.log('  Auth: Bearer token required (BLEEDR_COLLECTOR_TOKEN)')
 })

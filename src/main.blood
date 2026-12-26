@@ -31,7 +31,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.next_event_id = max_id + 1
                 s.usage_log = move cleaned
                 if removed {
-                    cmds.save("swipess_usage", std.json.encode(s.usage_log))
+                    cmds.save("bleedr_usage", std.json.encode(s.usage_log))
                 }
             }
             if s.config_loaded && s.usage_loaded { s.booting = false }
@@ -249,18 +249,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .FontSmaller => {
             if s.config.reader_size > 14.0 {
                 s.config.reader_size -= 1.0
-                cmds.save("swipess_config", std.json.encode(s.config))
+                cmds.save("bleedr_config", std.json.encode(s.config))
             }
         }
         .FontLarger => {
             if s.config.reader_size < 26.0 {
                 s.config.reader_size += 1.0
-                cmds.save("swipess_config", std.json.encode(s.config))
+                cmds.save("bleedr_config", std.json.encode(s.config))
             }
         }
         .ToggleFont => {
             s.config.reader_font = if s.config.reader_font is .Serif { .Sans } else { .Serif }
-            cmds.save("swipess_config", std.json.encode(s.config))
+            cmds.save("bleedr_config", std.json.encode(s.config))
         }
         .SetMinifluxUrl(text) => { s.config.miniflux_url = move text }
         .SetMinifluxKey(text) => { s.config.miniflux_api_key = move text }
@@ -317,7 +317,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.config.miniflux_url = trim_slash(s.config.miniflux_url)
             s.config.karakeep_url = trim_slash(s.config.karakeep_url)
             s.config.telemetry_url = trim_slash(s.config.telemetry_url)
-            cmds.save("swipess_config", std.json.encode(s.config))
+            cmds.save("bleedr_config", std.json.encode(s.config))
             if s.config.miniflux_ready() {
                 s.demo_mode = false
                 start_fetch_entries(mut s)
@@ -360,7 +360,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .ClearUsageLog => {
             s.usage_log.clear()
-            cmds.save("swipess_usage", std.json.encode(s.usage_log))
+            cmds.save("bleedr_usage", std.json.encode(s.usage_log))
             show_toast(mut s, "Local history cleared")
         }
         .KeepUsageLog => ()
@@ -371,8 +371,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.reader_resumed_at = 0
                 s.reader_now = now
             }
-            cmds.save("swipess_config", std.json.encode(s.config))
-            cmds.save("swipess_usage", std.json.encode(s.usage_log))
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.save("bleedr_usage", std.json.encode(s.usage_log))
         }
         .Return => {
             if s.reader_open {
@@ -508,7 +508,7 @@ priv fn handle_job_done(mut s: State, mut cmds: native.Cmds<Msg>, job_id: u64, o
             show_toast(mut s, "Saved to Karakeep")
         } else if job.kind is .ReportUsage {
             mark_usage_reported(mut s, job.event_id)
-            cmds.save("swipess_usage", std.json.encode(s.usage_log))
+            cmds.save("bleedr_usage", std.json.encode(s.usage_log))
         }
         return
     }
@@ -570,10 +570,10 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
 
 priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
     if !s.config_loaded {
-        v.call("load_config", "storage", "get", "[\"swipess_config\"]") { move r => .LoadedConfig(r.ok, r.body.clone()) }
+        v.call("load_config", "storage", "get", "[\"bleedr_config\"]") { move r => .LoadedConfig(r.ok, r.body.clone()) }
     }
     if !s.usage_loaded {
-        v.call("load_usage", "storage", "get", "[\"swipess_usage\"]") { move r => .LoadedUsage(r.ok, r.body.clone()) }
+        v.call("load_usage", "storage", "get", "[\"bleedr_usage\"]") { move r => .LoadedUsage(r.ok, r.body.clone()) }
     }
     if s.reader_open {
         v.every("reader_tick", 1000.0, .ReaderTick)

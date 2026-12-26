@@ -41,7 +41,7 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
         for i in drop_count..s.usage_log.len() { trimmed.push(s.usage_log[i].clone()) }
         s.usage_log = move trimmed
     }
-    cmds.save("swipess_usage", std.json.encode(s.usage_log))
+    cmds.save("bleedr_usage", std.json.encode(s.usage_log))
     if s.config.telemetry_ready() {
         enqueue_job(mut s, .ReportUsage, entry.id, id, entry.url, entry.title, payload)
     }
@@ -189,7 +189,7 @@ pub fn format_taste_markdown(events: Vec<UsageEvent>) -> str {
     }
     let triaged = saved_n + read_n + skipped_n
     let engage_pct: u64 = if triaged > 0 { ((saved_n + read_n) * 100) / triaged } else { 0 }
-    let out = "# Reading Taste Profile (Swipess)\n\n"
+    let out = "# Reading Taste Profile (Bleedr)\n\n"
     out.push("## Summary\n")
     out.push("- Total signals: ${events.len()}\n")
     out.push("- Saved to Karakeep: $saved_n\n")

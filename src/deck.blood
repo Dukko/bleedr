@@ -101,7 +101,7 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
     v.row("header", native.Style { justify: .Between, align: .Center, padding_y: 4.0 }) { v =>
         v.col("titles", native.Style { gap: 2.0 }) { v =>
             v.row("title_row", native.Style { align: .Center, gap: 8.0 }) { v =>
-                v.text("brand", "Swipess", native.Style { font_size: 28.0, line_height: 32.0, weight: .Bold, color: look.ink, letter_spacing: -0.6 })
+                v.text("brand", "Bleedr", native.Style { font_size: 28.0, line_height: 32.0, weight: .Bold, color: look.ink, letter_spacing: -0.6 })
                 if s.demo_mode {
                     v.col("demo_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 10.0, background: look.amber.fade(0.18) }) { v =>
                         v.text("demo_lbl", "DEMO", native.Style { font_size: 11.0, weight: .Bold, color: look.amber, letter_spacing: 0.6 })

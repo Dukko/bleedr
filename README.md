@@ -1,8 +1,8 @@
-# Swipess
+# Bleedr
 
 A Tinder-swipe RSS reader built in **[Blood Native](https://github.com/erkamyaman/blood-native)** (real native iOS/Android views via Expo + Fabric, zero React in the render path).
 
-Swipess connects to **Miniflux** for your unread stack, sends keepers straight to **Karakeep**, and automatically reports crisp reading-taste signals to an included zero-dependency **Streamable HTTP MCP server** so your AI agents actually know what you like reading and what you skip.
+Bleedr connects to **Miniflux** for your unread stack, sends keepers straight to **Karakeep**, and automatically reports crisp reading-taste signals to an included zero-dependency **Streamable HTTP MCP server** so your AI agents actually know what you like reading and what you skip.
 
 ## Gestures & Signal Model
 
@@ -48,7 +48,7 @@ npx expo run:ios --device --configuration Release
 `collector/server.mjs` is a zero-dependency Node.js server exposing both a plain HTTP webhook and a stateless **Streamable HTTP MCP** endpoint:
 
 ```sh
-PORT=8787 DATA_DIR=./data SWIPESS_COLLECTOR_TOKEN=your-secret npm run collector
+PORT=8787 DATA_DIR=./data BLEEDR_COLLECTOR_TOKEN=your-secret npm run collector
 ```
 
 | Endpoint | Description |
@@ -60,7 +60,7 @@ PORT=8787 DATA_DIR=./data SWIPESS_COLLECTOR_TOKEN=your-secret npm run collector
 | `GET /health` | Health check |
 
 **MCP Tools:** `record_reading_event`, `get_taste_profile`, `get_reading_signals`, `get_feed_stats`  
-**MCP Resources:** `swipess://taste-profile`, `swipess://recent-events`
+**MCP Resources:** `bleedr://taste-profile`, `bleedr://recent-events`
 
 Point **Settings → Usage Data Stack → MCP Server or Webhook URL** at `https://<your-host>/mcp` (or `http://<lan-ip>:8787/events`) with your Bearer token.
 

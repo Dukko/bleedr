@@ -65,9 +65,9 @@ priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: nativ
             v.text("tel_title", "Usage Data Stack", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
             v.switch("tel_on", s.config.telemetry_enabled, look.save) { on => .ToggleTelemetry(on) }
         }
-        v.text("tel_hint", "Auto-sends every swipe & read signal directly to your Swipess MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        v.text("tel_hint", "Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
         v.text("tel_u_lbl", "MCP Server or Webhook URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-        v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/swipess/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
+        v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/bleedr/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
         v.text("tel_k_lbl", "Bearer Token (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
         v.field("tel_key", s.config.telemetry_token, native.Field { placeholder: "Gateway API key", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryToken(move t) }
     }
