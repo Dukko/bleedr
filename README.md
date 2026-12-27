@@ -11,7 +11,11 @@
 > [!NOTE]
 > **Coded with AI support:** This repository is built with AI coding assistance alongside human direction, review, and testing.
 
-Bleedr connects to **Miniflux** for your unread stack, sends keepers straight to **Karakeep**, and automatically reports crisp reading-taste signals to an included zero-dependency **Streamable HTTP MCP server** so your AI agents actually know what you like reading and what you skip.
+Bleedr works standalone with **Local RSS / Atom / OPDS / OPML feeds** or connects to popular self-hosted servers:
+
+- **Feed Sources:** Miniflux, FreshRSS / Google Reader API (FreshRSS, Feedbin, Feedly, BazQux, The Old Reader, Inoreader), and **Local RSS 2.0 / Atom / OPDS 1.2 feeds** (+ OPML import)
+- **Save For Later (Swipe Right):** Karakeep, Readeck, Linkwarden, Via Miniflux Integrations, and native **iOS Share Sheet**
+- **Free Core + Optional Bleedr AI ($1.99 One-Time StoreKit 2 IAP):** Core reading, swiping, self-hosted feeds, and syncing to your own self-hosted MCP server stay free forever. The optional $1.99 one-time IAP unlocks managed 24/7 **Bleedr Cloud MCP** (`bleedr.drukhal.dev`), Markdown/JSONL taste profile exports, and alternate app icons. See [APPSTORE.md](APPSTORE.md) and [cloudflare/README.md](cloudflare/README.md) for setup and deployment details.
 
 ![Bleedr swipe deck and Reading Taste MCP demo](assets/demo.gif)
 

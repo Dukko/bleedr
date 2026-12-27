@@ -1,0 +1,32 @@
+{
+  "identifier": "BLEEDR-STOREKIT-2",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "1.99",
+      "familyShareable": false,
+      "internalID": "10000001",
+      "localizations": [
+        {
+          "description": "Unlock automated MCP server sync, webhook reporting, and Markdown/JSONL taste profile exports for your AI agents.",
+          "displayName": "Bleedr AI — MCP Taste Server",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "bleedr.pro.mcp",
+      "referenceName": "Bleedr AI MCP Unlock",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

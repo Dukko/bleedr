@@ -45,7 +45,92 @@ function isSkipAction(action) {
   return action === 'skip' || action === 'swipe_left'
 }
 
+function normAction(action) {
+  if (action === 'swipe_right' || action === 'reader_save') return 'save'
+  if (action === 'swipe_left') return 'skip'
+  return String(action ?? '').trim()
+}
+
+function resolveArticleEvents(events) {
+  const byKey = new Map()
+
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i]
+    if (!ev || typeof ev !== 'object') continue
+    const entryId = Number(ev.entry_id ?? 0)
+    const url = String(ev.url ?? '').trim()
+    const key = entryId > 0 ? `e:${entryId}` : url ? `u:${url}` : `i:${i}`
+    const act = normAction(ev.action)
+
+    if (act === 'undo') {
+      byKey.delete(key)
+      continue
+    }
+
+    const prev = byKey.get(key)
+    if (!prev) {
+      byKey.set(key, { ...ev, action: act })
+      continue
+    }
+
+    const prevAct = normAction(prev.action)
+    const maxDwell = Math.max(Number(prev.dwell_ms ?? 0), Number(ev.dwell_ms ?? 0))
+    const maxPct = Math.max(Number(prev.read_pct ?? 0), Number(ev.read_pct ?? 0))
+    const merged = { ...prev, ...ev, dwell_ms: maxDwell, read_pct: maxPct }
+
+    if (act === 'read_and_save') {
+      merged.action = 'read_and_save'
+      merged.signal = 4
+    } else if (act === 'save') {
+      if (isReadAction(prevAct)) {
+        merged.action = 'read_and_save'
+        merged.signal = 4
+      } else {
+        merged.action = 'save'
+        merged.signal = 3
+      }
+    } else if (act === 'read') {
+      if (isSaveAction(prevAct)) {
+        merged.action = 'read_and_save'
+        merged.signal = 4
+      } else {
+        merged.action = 'read'
+        merged.signal = 2
+      }
+    } else if (act === 'skip') {
+      if (isReadAction(prevAct) || isSaveAction(prevAct)) {
+        merged.action = prevAct
+        merged.signal = Number(prev.signal ?? 0)
+      } else {
+        merged.action = 'skip'
+        merged.signal = -1
+      }
+    } else if (act === 'skim') {
+      if (prevAct !== 'skim') {
+        merged.action = prevAct
+        merged.signal = Number(prev.signal ?? 0)
+      } else {
+        merged.action = 'skim'
+        merged.signal = 0
+      }
+    } else if (act === 'open_browser' || act === 'share') {
+      if (isReadAction(prevAct) || isSaveAction(prevAct)) {
+        merged.action = prevAct
+        merged.signal = Number(prev.signal ?? 0)
+      } else {
+        merged.action = act
+        merged.signal = 2
+      }
+    }
+
+    byKey.set(key, merged)
+  }
+
+  return [...byKey.values()]
+}
+
 function computeStats(events) {
+  const resolved = resolveArticleEvents(events)
   let saved = 0
   let read = 0
   let skipped = 0
@@ -53,7 +138,7 @@ function computeStats(events) {
   const feeds = new Map()
   const tags = new Map()
 
-  for (const ev of events) {
+  for (const ev of resolved) {
     const sig = Number(ev.signal ?? 0)
     const feedName = String(ev.feed_title || ev.domain || 'Unknown Feed').trim()
     const f = feeds.get(feedName) ?? { feed: feedName, liked: 0, read: 0, skipped: 0, skimmed: 0, readMs: 0, readPctSum: 0, readCount: 0, score: 0 }
@@ -96,11 +181,12 @@ function computeStats(events) {
   const tagList = [...tags.entries()]
     .map(([tag, score]) => ({ tag, score }))
     .sort((a, b) => b.score - a.score)
-  return { total: events.length, saved, read, skipped, skimmed, feeds: feedList, tags: tagList }
+  return { total: resolved.length, saved, read, skipped, skimmed, feeds: feedList, tags: tagList }
 }
 
 function generateProfile(events) {
-  const { saved, read, skipped, skimmed, feeds: feedList, tags: tagList } = computeStats(events)
+  const resolved = resolveArticleEvents(events)
+  const { saved, read, skipped, skimmed, feeds: feedList, tags: tagList } = computeStats(resolved)
   const triaged = saved + read + skipped
   const engagePct = triaged > 0 ? Math.round(((saved + read) * 100) / triaged) : 0
 
@@ -110,8 +196,8 @@ function generateProfile(events) {
     `Updated: ${new Date().toISOString()}`,
     '',
     '## Summary',
-    `- Total signals: ${events.length}`,
-    `- Saved to Karakeep: ${saved}`,
+    `- Total signals: ${resolved.length}`,
+    `- Saved: ${saved}`,
     `- Actually read (>=25%): ${read}`,
     `- Skipped: ${skipped}`,
     `- Skimmed (<25%): ${skimmed}`,
@@ -148,7 +234,7 @@ function generateProfile(events) {
   }
 
   lines.push('', '## Recent High-Interest Articles')
-  const hi = [...events].reverse().filter((e) => Number(e.signal ?? 0) >= 2).slice(0, 15)
+  const hi = [...resolved].reverse().filter((e) => Number(e.signal ?? 0) >= 2).slice(0, 15)
   if (hi.length === 0) {
     lines.push('- None yet.')
   } else {

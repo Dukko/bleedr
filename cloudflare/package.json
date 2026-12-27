@@ -1,0 +1,14 @@
+{
+  "name": "bleedr-mcp-worker",
+  "version": "1.0.0",
+  "description": "Zero-dependency Cloudflare Workers + D1 Streamable HTTP MCP server for Bleedr with Apple StoreKit 2 JWS provisioning.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 execute bleedr-mcp --local --file=./schema.sql",
+    "db:migrate:remote": "wrangler d1 execute bleedr-mcp --remote --file=./schema.sql",
+    "test": "node --test test/*.test.mjs"
+  }
+}
