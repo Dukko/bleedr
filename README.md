@@ -2,6 +2,9 @@
 
 A Tinder-swipe RSS reader built in **[Blood Native](https://github.com/erkamyaman/blood-native)** (real native iOS/Android views via Expo + Fabric, zero React in the render path).
 
+> [!NOTE]
+> **Coded with AI support:** This repository is built with AI coding assistance alongside human direction, review, and testing.
+
 Bleedr connects to **Miniflux** for your unread stack, sends keepers straight to **Karakeep**, and automatically reports crisp reading-taste signals to an included zero-dependency **Streamable HTTP MCP server** so your AI agents actually know what you like reading and what you skip.
 
 ## Gestures & Signal Model
