@@ -101,7 +101,7 @@ Create under **App Store Connect → Monetization → In-App Purchases → Non-C
 | **Reference Name** | `Bleedr AI MCP Unlock` |
 | **Price Tier** | `$1.99 USD` |
 | **Display Name** | `Bleedr AI — MCP Taste Server` |
-| **Description** | `Unlock managed Bleedr Cloud MCP, Markdown/JSONL taste profile exports, and alternate app icons.` |
+| **Description** | `Unlock Cloud MCP, taste exports & alternate app icons.` |
 | **Review Screenshot** | `screenshots/iap-review-paywall.png` (`1320 × 2868`, RGB PNG, no alpha) |
 
 > **Important:** For a first-time IAP, attach `bleedr.pro.mcp` to version `1.0.0` under **In-App Purchases and Subscriptions** before clicking **Add for Review**.
