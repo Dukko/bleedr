@@ -376,7 +376,7 @@ priv fn draw_icon_section(s: State, mut v: native.View<Msg>, look: Look) {
         }
         v.text("ico_desc", desc, native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
         v.row("ico_row", native.Style { gap: 10.0 }) { v =>
-            draw_icon_tile("icon_default", "Classic", "default", "asset:icon.png", s.app_icon, false, mut v, look)
+            draw_icon_tile("icon_default", "Classic", "default", "asset:icon-classic.png", s.app_icon, false, mut v, look)
             draw_icon_tile("icon_editorial", "Editorial", "AppIconEditorial", "asset:icon-editorial.png", s.app_icon, !s.pro_unlocked, mut v, look)
             draw_icon_tile("icon_bleeding", "Bleeding", "AppIconBleeding", "asset:icon-bleeding.png", s.app_icon, !s.pro_unlocked, mut v, look)
         }
