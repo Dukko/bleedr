@@ -2,6 +2,9 @@
 
 A Tinder-swipe RSS reader built in **[Blood Native](https://github.com/erkamyaman/blood-native)** (real native iOS/Android views via Expo + Fabric, zero React in the render path).
 
+> [!NOTE]
+> **Coded with AI support:** This repository is built with AI coding assistance alongside human direction, review, and testing.
+
 Bleedr works standalone with **Local RSS / Atom / OPDS / OPML feeds** or connects to popular self-hosted servers:
 
 - **Feed Sources:** Miniflux, FreshRSS / Google Reader API (FreshRSS, Inoreader, BazQux), and **Local RSS 2.0 / Atom / OPDS 1.2 feeds** (+ OPML import)
