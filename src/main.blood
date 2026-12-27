@@ -1289,7 +1289,9 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
     }
 
     if !s.toast.is_empty() {
-        v.col("toast", native.Style { position: .Absolute, top: v.env.top + 56.0, left: 32.0, right: 32.0, padding_x: 16.0, padding_y: 10.0, radius: 14.0, background: look.ink.fade(0.92), align: .Center }) { v =>
+        let tl = page_left(v.env, 440.0, 32.0)
+        let tr = page_right(v.env, 440.0, 32.0)
+        v.col("toast", native.Style { position: .Absolute, top: v.env.top + 56.0, left: tl, right: tr, padding_x: 16.0, padding_y: 10.0, radius: 14.0, background: look.ink.fade(0.92), align: .Center }) { v =>
             v.text("t_txt", s.toast, native.Style { font_size: 13.0, weight: .Semibold, color: look.paper })
         }
         v.after("toast_${s.toast_seq}", 2400.0, .HideToast)

@@ -18,7 +18,9 @@ pub fn draw_reader_screen(s: State, mut v: native.View<Msg>, look: Look) {
         let body_font: native.Font = if s.config.reader_font is .Serif { .Serif } else { .System }
         let body_size = s.config.reader_size
         let pad_bottom: f32 = 104.0 + v.env.bottom
-        v.scroll("reader_scroll", native.Style { padding_x: 22.0, padding_top: 12.0, padding_bottom: pad_bottom, gap: 14.0 }) { v =>
+        let pad_l = page_left(v.env, 600.0, 22.0)
+        let pad_r = page_right(v.env, 600.0, 22.0)
+        v.scroll("reader_scroll", native.Style { padding_left: pad_l, padding_right: pad_r, padding_top: 12.0, padding_bottom: pad_bottom, gap: 14.0 }) { v =>
             draw_progress_strip(pct, counted_read, mut v, look)
             draw_reader_toolbar(s, mut v, look)
             v.text("r_title", entry.title, native.Style {
@@ -102,7 +104,7 @@ priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native
             }
         }
         .Image => {
-            v.image("blk_$i", b.text, .Contain, native.Style { width_pct: 100.0, height: 220.0, radius: 14.0, background: look.surface_alt })
+            v.image("blk_$i", b.text, .Contain, native.Style { width_pct: 100.0, height: if is_wide_screen(v.env) { 280.0 } else { 220.0 }, radius: 14.0, background: look.surface_alt })
         }
         .Rule => {
             v.space("blk_$i", native.Style { height: 1.0, width_pct: 100.0, background: look.line, margin_y: 6.0 })
@@ -116,7 +118,8 @@ priv fn draw_reader_footer(counted_read: bool, mut v: native.View<Msg>, look: Lo
         left: 0.0
         right: 0.0
         bottom: 0.0
-        padding_x: 18.0
+        padding_left: page_left(v.env, 600.0, 18.0)
+        padding_right: page_right(v.env, 600.0, 18.0)
         padding_top: 12.0
         padding_bottom: 14.0 + v.env.bottom
         gap: 12.0

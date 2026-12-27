@@ -758,3 +758,31 @@ test "deep links open demo stack and paywall sheet" {
     assert !t.app.state.paywall_open
     assert t.app.state.reader_open
 }
+
+test "responsive duo helpers compute gutters and breakpoints" {
+    let phone = native.Env { width: 393.0, height: 852.0 }
+    assert !is_compact_height(phone)
+    assert !is_wide_screen(phone)
+    assert page_left(phone, 600.0, 18.0) == 18.0
+    assert page_right(phone, 600.0, 18.0) == 18.0
+
+    let duo_folded = native.Env { width: 466.0, height: 678.0, left: 0.0, right: 88.0 }
+    assert is_compact_height(duo_folded)
+    assert !is_wide_screen(duo_folded)
+    assert page_left(duo_folded, 520.0, 18.0) == 18.0
+    assert page_right(duo_folded, 520.0, 18.0) == 106.0
+
+    let duo_open = native.Env { width: 669.0, height: 951.0, left: 0.0, right: 0.0 }
+    assert !is_compact_height(duo_open)
+    assert is_wide_screen(duo_open)
+    assert page_left(duo_open, 520.0, 18.0) == 74.5
+    assert page_right(duo_open, 520.0, 18.0) == 74.5
+    assert page_left(duo_open, 600.0, 22.0) == 34.5
+    assert page_right(duo_open, 600.0, 22.0) == 34.5
+
+    let duo_land = native.Env { width: 951.0, height: 669.0, left: 48.0, right: 48.0 }
+    assert is_compact_height(duo_land)
+    assert is_wide_screen(duo_land)
+    assert page_left(duo_land, 600.0, 18.0) == 175.5
+    assert page_right(duo_land, 600.0, 18.0) == 175.5
+}

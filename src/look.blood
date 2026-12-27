@@ -45,3 +45,27 @@ pub fn Look.of(dark: bool) -> Look {
         dark: false
     }
 }
+
+pub fn page_left(env: native.Env, max_content: f32, base: f32) -> f32 {
+    let usable = env.width - env.left - env.right
+    if usable > max_content {
+        let pad = env.left + (usable - max_content) * 0.5
+        if pad > base + env.left { pad } else { base + env.left }
+    } else {
+        base + env.left
+    }
+}
+
+pub fn page_right(env: native.Env, max_content: f32, base: f32) -> f32 {
+    let usable = env.width - env.left - env.right
+    if usable > max_content {
+        let pad = env.right + (usable - max_content) * 0.5
+        if pad > base + env.right { pad } else { base + env.right }
+    } else {
+        base + env.right
+    }
+}
+
+pub fn is_compact_height(env: native.Env) -> bool { env.height < 720.0 }
+
+pub fn is_wide_screen(env: native.Env) -> bool { env.width >= 600.0 }
