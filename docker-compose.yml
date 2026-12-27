@@ -1,0 +1,19 @@
+services:
+  bleedr-collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    container_name: bleedr-collector
+    restart: unless-stopped
+    ports:
+      - "${BLEEDR_PORT:-8787}:8787"
+    environment:
+      PORT: 8787
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      BLEEDR_COLLECTOR_TOKEN: ${BLEEDR_COLLECTOR_TOKEN:-}
+    volumes:
+      - bleedr_data:/data
+
+volumes:
+  bleedr_data:

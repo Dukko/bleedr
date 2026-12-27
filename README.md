@@ -1,11 +1,19 @@
-# Bleedr
+<p align="center">
+  <img src="assets/icon.png" alt="Bleedr app icon" width="76" height="76">
+</p>
 
-A Tinder-swipe RSS reader built in **[Blood Native](https://github.com/erkamyaman/blood-native)** (real native iOS/Android views via Expo + Fabric, zero React in the render path).
+<h1 align="center">Bleedr</h1>
+
+<p align="center">
+  A Tinder-swipe RSS reader built in <strong><a href="https://github.com/erkamyaman/blood-native">Blood Native</a></strong> (real native iOS/Android views via Expo + Fabric, zero React in the render path).
+</p>
 
 > [!NOTE]
 > **Coded with AI support:** This repository is built with AI coding assistance alongside human direction, review, and testing.
 
 Bleedr connects to **Miniflux** for your unread stack, sends keepers straight to **Karakeep**, and automatically reports crisp reading-taste signals to an included zero-dependency **Streamable HTTP MCP server** so your AI agents actually know what you like reading and what you skip.
+
+![Bleedr swipe deck and Reading Taste MCP demo](assets/demo.gif)
 
 ## Gestures & Signal Model
 
@@ -67,6 +75,36 @@ PORT=8787 DATA_DIR=./data BLEEDR_COLLECTOR_TOKEN=your-secret npm run collector
 
 Point **Settings → Usage Data Stack → MCP Server or Webhook URL** at `https://<your-host>/mcp` (or `http://<lan-ip>:8787/events`) with your Bearer token.
 
+### Self-Hosting with Docker Compose
+
+Run the collector in a single container with persistent storage and health checks:
+
+```sh
+cp .env.example .env
+# Edit .env and set BLEEDR_COLLECTOR_TOKEN to a long random secret
+docker compose up -d
+```
+
+Data is persisted to the `bleedr_data` volume (`/data/usage.jsonl` and `/data/taste_profile.md`).
+
+### MCP Client Configuration
+
+Point any Streamable HTTP MCP client (Claude, Cursor, or custom agents) at your collector endpoint:
+
+```json
+{
+  "mcpServers": {
+    "bleedr": {
+      "type": "http",
+      "url": "https://<your-host>/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-bleedr-collector-token>"
+      }
+    }
+  }
+}
+```
+
 ### Querying with DuckDB
 
 ```sql
@@ -75,3 +113,7 @@ FROM read_json_auto('./data/usage.jsonl')
 GROUP BY feed_title
 ORDER BY score DESC;
 ```
+
+## License
+
+Licensed under the [MIT License](LICENSE).
