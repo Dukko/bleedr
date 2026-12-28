@@ -10,8 +10,7 @@ expo-env.d.ts
 .blood-native/
 workspace.blood
 
-# made by npx expo prebuild, run:ios and run:android
-/ios
+# made by npx expo prebuild / run:android (ios/ is tracked; ios/.gitignore excludes build/ and Pods/)
 /android
 
 # keys
@@ -27,3 +26,6 @@ npm-debug.*
 
 # local usage data stack output
 data/
+
+# generated App Store screenshots
+/screenshots

@@ -1,0 +1,27 @@
+name = "bleedr-mcp"
+main = "src/worker.js"
+compatibility_date = "2025-03-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bleedr-mcp"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+APP_BUNDLE_ID = "com.example.bleedr"
+IAP_PRODUCT_ID = "bleedr.pro.mcp"
+MAX_EVENTS_PER_USER = "2000"
+ALLOW_XCODE_ENV = "false"
+
+# Optional public origin override (for example behind a custom domain):
+# PUBLIC_BASE_URL = "https://mcp.bleedr.app"
+
+# Configure secrets with `wrangler secret put <NAME>`:
+#
+#   wrangler secret put PROVISION_SECRET
+#     Required for multi-tenant StoreKit 2 IAP provisioning (/v1/provision, /v1/rotate).
+#     Use a long random secret (e.g. `openssl rand -base64 32`).
+#
+#   wrangler secret put API_TOKEN
+#     Optional for single-tenant 1-click self-deploy without StoreKit / Apple IAP.
+#     Accepts either `Authorization: Bearer <API_TOKEN>` or `/u/<API_TOKEN>/mcp`.
