@@ -51,6 +51,28 @@ pub enum UndoAction { Skip, Read, Saved }
 @derive(Copy, Eq)
 pub enum SwipeOutcome { None, Left, Right, Up }
 
+@derive(Copy, Eq, std.Json)
+pub enum NotifPermission { Unknown, Granted, Denied, Unavailable }
+
+@derive(Eq, std.Json)
+pub struct NotifSeen {
+    pub seeded: bool = false
+    pub ids: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct NotifStatusResp {
+    pub status: str = ""
+    pub canAskAgain: bool = true
+    pub backgroundAvailable: bool = false
+}
+
+@derive(std.Json)
+pub struct NotifTestResp {
+    pub ok: bool = false
+    pub status: str = ""
+}
+
 @derive(Eq, std.Json)
 pub struct Config {
     pub feed_source: FeedSource = .Miniflux
@@ -97,6 +119,9 @@ pub struct Config {
     pub sort_order: SortOrder = .Newest
     pub reader_font: ReaderFont = .Serif
     pub reader_size: f32 = 18.0
+    pub notifications_enabled: bool = false
+    pub badge_enabled: bool = true
+    pub notify_interval_min: u64 = 30
 }
 
 @derive(Eq, std.Json)
@@ -472,6 +497,20 @@ pub struct State {
     pub app_icon_seq: u64 = 0
     pub toast: str = ""
     pub toast_seq: u64 = 0
+    pub notif_seen_loaded: bool = false
+    pub notif_seeded: bool = false
+    pub notif_known_ids: Vec<u64> = []
+    pub notif_permission: NotifPermission = .Unknown
+    pub notif_status_loaded: bool = false
+    pub notif_bg_available: bool = false
+    pub notif_requesting: bool = false
+    pub notif_request_seq: u64 = 0
+    pub notif_testing: bool = false
+    pub notif_test_seq: u64 = 0
+    pub last_badge_sent: i64 = -1
+    pub last_checked_at: i64 = 0
+    pub auto_checking: bool = false
+    pub auto_check_seq: u64 = 0
 }
 
 @derive(Eq)
@@ -479,6 +518,10 @@ pub enum Msg {
     LoadedConfig(bool, str)
     LoadedUsage(bool, str)
     LoadedSeen(bool, str)
+    LoadedNotifSeen(bool, str)
+    NotifStatusLoaded(bool, str)
+    NotifPermissionReply(bool, str)
+    NotifTestReply(bool, str)
     ShowTab(TabPlace)
     OpenTopReader
     CloseReader
@@ -495,6 +538,9 @@ pub enum Msg {
     LoadDemo
     ExitDemo
     EntriesLoaded(bool, u32, str)
+    AutoCheckEntries
+    AutoEntriesLoaded(bool, u32, str)
+    NotificationTapped(str)
     LocalFeedLoaded(u64, bool, u32, str)
     FreshRssLoggedIn(bool, u32, str)
     FreshRssTokenLoaded(bool, u32, str)
@@ -559,6 +605,12 @@ pub enum Msg {
     SetTelemetryUrl(str)
     SetTelemetryToken(str)
     ToggleTelemetry(bool)
+    ToggleNotifications(bool)
+    ToggleBadge(bool)
+    SetNotifyInterval(u64)
+    RequestNotifPermission
+    OpenSystemSettings
+    SendTestNotification
     SetMcpMode(McpMode)
     SetCloudMcpBase(str)
     ProvisionCloudMcp

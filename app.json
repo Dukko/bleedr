@@ -13,7 +13,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.drukhal.bleedr",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -50,7 +50,17 @@
             "backgroundColor": "#0E0F12"
           }
         }
-      ]
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#DC2626",
+          "defaultChannel": "bleedr-queue",
+          "enableRemoteNotifications": false
+        }
+      ],
+      "expo-background-task"
     ]
   }
 }
