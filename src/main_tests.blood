@@ -786,3 +786,74 @@ test "responsive duo helpers compute gutters and breakpoints" {
     assert page_left(duo_land, 600.0, 18.0) == 175.5
     assert page_right(duo_land, 600.0, 18.0) == 175.5
 }
+
+test "ipad breakpoint helpers distinguish compact, medium, and tablet split widths" {
+    assert !is_tablet_split(native.Env { width: 393.0, height: 852.0 })
+    assert !is_tablet_split(native.Env { width: 669.0, height: 951.0 })
+    assert !is_tablet_split(native.Env { width: 819.0, height: 1180.0 })
+    assert is_tablet_split(native.Env { width: 820.0, height: 1180.0 })
+    assert deck_pane_width(native.Env { width: 820.0, height: 1180.0 }) == 390.0
+    assert deck_pane_width(native.Env { width: 1020.0, height: 768.0 }) == 420.0
+    assert deck_pane_width(native.Env { width: 1366.0, height: 1024.0 }) == 420.0
+
+    assert save_action_label(.DirectKarakeep) == "Send to Karakeep"
+    assert save_action_label(.Readwise) == "Send to Readwise"
+    assert save_action_label(.Raindrop) == "Save to Raindrop"
+    assert save_action_label(.Wallabag) == "Save to Wallabag"
+    assert save_action_label(.Readeck) == "Save to Readeck"
+    assert save_action_label(.Linkwarden) == "Save to Linkwarden"
+    assert save_action_label(.MinifluxIntegration) == "Save via Miniflux"
+    assert save_action_label(.LocalShare) == "Share Article"
+}
+
+test "ipad split view renders side-by-side deck and inline reader and preserves swipe telemetry" {
+    let ipad = native.Env { width: 1180.0, height: 820.0 }
+    let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    assert t.has("root/main/tabs/stack/stack_page/split_row/deck_pane/dock/btn_save")
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001")
+    t.wait(5000.0)
+    assert !t.app.state.inline_engaged
+    t.tap("root/main/tabs/stack/stack_page/split_row/deck_pane/dock/btn_read")
+    assert t.app.state.usage_log[0].action == "skip"
+    assert t.app.state.session_read == 0
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2002")
+
+    let t2 = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    t2.scroll_to("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001", 80.0)
+    t2.wait(50.0)
+    assert t2.app.state.inline_engaged
+    assert t2.app.state.inline_entry_id == 2001
+    t2.wait(4000.0)
+    t2.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_footer/ir_read")
+    assert t2.app.state.session_read == 1
+    assert t2.app.state.usage_log[0].action == "read"
+    assert t2.app.state.usage_log[0].read_pct >= 25
+    assert !t2.app.state.inline_engaged
+}
+
+test "ipad insights and settings use 2-column layouts and keyboard shortcuts dispatch actions" {
+    let ipad = native.Env { width: 1180.0, height: 820.0 }
+    let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"tab_insights\"}")
+    assert t.app.state.place is .Insights
+    assert t.has("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_cols/ins_left")
+    assert t.has("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_cols/ins_right")
+
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"tab_settings\"}")
+    assert t.app.state.place is .Settings
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/set_cols/set_left")
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/set_cols/set_right")
+
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"tab_stack\"}")
+    assert t.app.state.place is .Stack
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"reader\"}")
+    assert t.app.state.reader_open
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"close\"}")
+    assert !t.app.state.reader_open
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"save\"}")
+    assert t.app.state.session_saved == 1
+    assert t.app.state.deck.top == 1
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"undo\"}")
+    assert t.app.state.session_saved == 0
+    assert t.app.state.deck.top == 0
+}

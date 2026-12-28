@@ -313,6 +313,11 @@ pub struct AppIconResp {
     pub error: str = ""
 }
 
+@derive(std.Json)
+pub struct KeyCommandEvent {
+    pub action: str = ""
+}
+
 @derive(Eq, std.Json)
 pub struct UsageEvent {
     pub id: u64 = 0
@@ -427,6 +432,12 @@ pub struct State {
     pub reader_resumed_at: i64 = 0
     pub reader_est_ms: i64 = 12000
     pub reader_now: i64 = 0
+    pub inline_entry_id: u64 = 0
+    pub inline_engaged: bool = false
+    pub inline_read_accum_ms: i64 = 0
+    pub inline_read_resumed_at: i64 = 0
+    pub inline_read_est_ms: i64 = 12000
+    pub inline_read_now: i64 = 0
     pub loading_entries: bool = false
     pub fetch_seq: u64 = 0
     pub load_error: str = ""
@@ -585,6 +596,11 @@ pub enum Msg {
     AppIconChanged(bool, str)
     OpenLink(str)
     HideToast
+    EngageInlineReader(u64)
+    InlineReadTick
+    InlineMarkRead
+    InlineSave
+    KeyCommand(bool, str)
 }
 
 pub fn trim_slash(raw: str) -> str {
@@ -877,6 +893,19 @@ pub fn save_stamp_label(mode: SaveMode) -> str {
     }
 }
 
+pub fn save_action_label(mode: SaveMode) -> str {
+    match mode {
+        .DirectKarakeep => "Send to Karakeep"
+        .Readwise => "Send to Readwise"
+        .Raindrop => "Save to Raindrop"
+        .Wallabag => "Save to Wallabag"
+        .Readeck => "Save to Readeck"
+        .Linkwarden => "Save to Linkwarden"
+        .MinifluxIntegration => "Save via Miniflux"
+        .LocalShare => "Share Article"
+    }
+}
+
 pub fn feed_label(entry: Entry) -> str {
     let title = entry.feed.title.trim()
     if !title.is_empty() { return title.clone() }
@@ -941,6 +970,11 @@ pub fn enqueue_job(mut s: State, kind: JobKind, entry_id: u64, event_id: u64, ur
 pub fn active_read_ms(s: State, now: i64) -> i64 {
     let extra: i64 = if s.reader_resumed_at > 0 && now > s.reader_resumed_at { now - s.reader_resumed_at } else { 0 }
     s.reader_accum_ms + extra
+}
+
+pub fn active_inline_read_ms(s: State, now: i64) -> i64 {
+    let extra: i64 = if s.inline_read_resumed_at > 0 && now > s.inline_read_resumed_at { now - s.inline_read_resumed_at } else { 0 }
+    s.inline_read_accum_ms + extra
 }
 
 pub fn calc_read_pct(read_ms: i64, est_ms: i64) -> u64 {

@@ -45,8 +45,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             finish_boot_if_ready(mut s)
         }
         .ShowTab(place) => {
+            if s.place is .Stack && !(place is .Stack) {
+                pause_inline_reader(mut s, cmds.time())
+            }
             s.place = place
-            if place is .Stack && s.card_shown_at == 0 { s.card_shown_at = cmds.time() }
+            if place is .Stack {
+                if s.card_shown_at == 0 { s.card_shown_at = cmds.time() }
+                resume_inline_reader(mut s, cmds.time())
+            }
         }
         .CardDrag(drag) => {
             if s.deck.top >= s.entries.len() { return }
@@ -74,59 +80,32 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .ReaderTick => {
             if s.reader_open { s.reader_now = cmds.time() }
         }
-        .CloseReader => {
-            if s.reader_open {
-                let read_ms = active_read_ms(s, cmds.time())
-                let pct = calc_read_pct(read_ms, s.reader_est_ms)
-                let entry = s.reader_entry.clone()
-                if pct >= 25 {
-                    s.session_read += 1
-                    record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
-                } else {
-                    record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
-                }
-            }
-            reset_reader(mut s)
-            s.card_shown_at = cmds.time()
-        }
-        .ReaderMarkRead => {
-            let read_ms = active_read_ms(s, cmds.time())
-            let pct = calc_read_pct(read_ms, s.reader_est_ms)
-            let entry = s.reader_entry.clone()
-            reset_reader(mut s)
-            if pct >= 25 {
-                record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
-                if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
-                    mark_top_done_no_usage(mut s, mut cmds, .Read)
-                }
-            } else {
-                record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
-                if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
-                    mark_top_done_no_usage(mut s, mut cmds, .Skip)
-                }
+        .CloseReader => close_reader(mut s, mut cmds)
+        .ReaderMarkRead => reader_mark_read(mut s, mut cmds)
+        .ReaderSave => reader_save(mut s, mut cmds)
+        .EngageInlineReader(id) => {
+            if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == id {
+                engage_inline_for_top(mut s, cmds.time())
             }
         }
-        .ReaderSave => {
-            let read_ms = active_read_ms(s, cmds.time())
-            let pct = calc_read_pct(read_ms, s.reader_est_ms)
-            let entry = s.reader_entry.clone()
-            reset_reader(mut s)
-            if pct >= 25 {
-                s.session_read += 1
-                record_usage(mut s, mut cmds, entry, "read_and_save", 4, read_ms, pct)
-            } else {
-                record_usage(mut s, mut cmds, entry, "save", 3, read_ms, pct)
-            }
-            if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
-                save_top_no_usage(mut s, mut cmds)
+        .InlineReadTick => {
+            if s.inline_engaged && s.place is .Stack && !s.reader_open && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id {
+                s.inline_read_now = cmds.time()
             }
         }
+        .InlineMarkRead => inline_mark_read(mut s, mut cmds)
+        .InlineSave => inline_save(mut s, mut cmds)
+        .KeyCommand(ok, body) => handle_key_command(mut s, mut cmds, ok, body)
         .OpenUrl(url) => {
             if !url.is_empty() {
                 if s.reader_open {
                     let read_ms = active_read_ms(s, cmds.time())
                     let pct = calc_read_pct(read_ms, s.reader_est_ms)
                     record_usage(mut s, mut cmds, s.reader_entry.clone(), "open_browser", 2, read_ms, pct)
+                } else if s.inline_engaged && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id {
+                    let read_ms = active_inline_read_ms(s, cmds.time())
+                    let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+                    record_usage(mut s, mut cmds, s.entries[s.deck.top].clone(), "open_browser", 2, read_ms, pct)
                 }
                 cmds.open_url(url)
             }
@@ -137,32 +116,21 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                     let read_ms = active_read_ms(s, cmds.time())
                     let pct = calc_read_pct(read_ms, s.reader_est_ms)
                     record_usage(mut s, mut cmds, s.reader_entry.clone(), "share", 2, read_ms, pct)
+                } else if s.inline_engaged && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id {
+                    let read_ms = active_inline_read_ms(s, cmds.time())
+                    let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+                    record_usage(mut s, mut cmds, s.entries[s.deck.top].clone(), "share", 2, read_ms, pct)
                 }
                 cmds.share(url)
             }
         }
-        .Refresh => {
-            if s.demo_mode {
-                s.entries = demo_entries()
-                Deck.reset(mut s.deck)
-                s.session_skipped = 0
-                s.session_read = 0
-                s.session_saved = 0
-                s.undo_stack.clear()
-                s.card_shown_at = cmds.time()
-                cmds.haptic(.Light)
-            } else if s.config.source_ready() {
-                start_fetch_entries(mut s)
-                cmds.haptic(.Light)
-            } else {
-                s.place = .Settings
-            }
-        }
+        .Refresh => refresh_stack(mut s, mut cmds)
         .LoadDemo => {
             s.demo_mode = true
             s.entries = demo_entries()
             s.total_unread = s.entries.len()
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.load_error = ""
             s.session_skipped = 0
             s.session_read = 0
@@ -177,6 +145,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.demo_mode = false
             s.entries.clear()
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             if s.config.source_ready() { start_fetch_entries(mut s) }
         }
@@ -196,6 +165,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = res.total
             s.entries = move res.entries
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
         }
@@ -261,6 +231,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = items.len()
             s.entries = move items
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
         }
@@ -277,6 +248,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.entries.clear()
                 s.total_unread = 0
                 Deck.reset(mut s.deck)
+                reset_inline_reader(mut s)
                 s.undo_stack.clear()
                 return
             }
@@ -294,6 +266,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = items.len()
             s.entries = move items
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
         }
@@ -323,6 +296,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = items.len()
             s.entries = move items
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
         }
@@ -337,6 +311,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = items.len()
             s.entries = move items
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
         }
@@ -366,6 +341,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = items.len()
             s.entries = move items
             Deck.reset(mut s.deck)
+            reset_inline_reader(mut s)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
         }
@@ -399,9 +375,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .ClearFailedJobs => s.jobs.retain { j => !j.failed }
         .FetchFullArticle => {
-            if s.demo_mode || !(s.config.feed_source is .Miniflux) || !s.config.miniflux_ready() || s.reader_entry.id == 0 { return }
-            s.fetching_full_id = s.reader_entry.id
-            s.full_error = ""
+            if s.demo_mode || !(s.config.feed_source is .Miniflux) || !s.config.miniflux_ready() { return }
+            if s.reader_open {
+                if s.reader_entry.id == 0 { return }
+                s.fetching_full_id = s.reader_entry.id
+                s.full_error = ""
+            } else if s.place is .Stack && s.deck.top < s.entries.len() {
+                let top_id = s.entries[s.deck.top].id
+                if top_id == 0 { return }
+                s.fetching_full_id = top_id
+                s.full_error = ""
+                engage_inline_for_top(mut s, cmds.time())
+            }
         }
         .FullArticleLoaded(ok, status, body) => {
             let id = s.fetching_full_id
@@ -420,13 +405,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.full_error = "Miniflux returned empty content"
                 return
             }
-            s.reader_entry.content = res.content.clone()
-            if res.reading_time > 0 { s.reader_entry.reading_time = res.reading_time }
-            s.reader_est_ms = estimate_read_ms(s.reader_entry)
+            if s.reader_open && s.reader_entry.id == id {
+                s.reader_entry.content = res.content.clone()
+                if res.reading_time > 0 { s.reader_entry.reading_time = res.reading_time }
+                s.reader_est_ms = estimate_read_ms(s.reader_entry)
+            }
             for i in 0..s.entries.len() {
                 if s.entries[i].id == id {
                     s.entries[i].content = res.content.clone()
                     if res.reading_time > 0 { s.entries[i].reading_time = res.reading_time }
+                    if s.inline_engaged && s.inline_entry_id == id {
+                        s.inline_read_est_ms = estimate_read_ms(s.entries[i].clone())
+                    }
                     break
                 }
             }
@@ -438,16 +428,25 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.config.reader_size -= 1.0
                 cmds.save("bleedr_config", std.json.encode(s.config))
             }
+            if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() {
+                engage_inline_for_top(mut s, cmds.time())
+            }
         }
         .FontLarger => {
             if s.config.reader_size < 26.0 {
                 s.config.reader_size += 1.0
                 cmds.save("bleedr_config", std.json.encode(s.config))
             }
+            if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() {
+                engage_inline_for_top(mut s, cmds.time())
+            }
         }
         .ToggleFont => {
             s.config.reader_font = if s.config.reader_font is .Serif { .Sans } else { .Serif }
             cmds.save("bleedr_config", std.json.encode(s.config))
+            if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() {
+                engage_inline_for_top(mut s, cmds.time())
+            }
         }
         .ToggleFeedPicker => {
             s.feed_picker_open = !s.feed_picker_open
@@ -859,22 +858,25 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .KeepUsageLog => ()
         .Leave => {
+            let now = cmds.time()
             if s.reader_open && s.reader_resumed_at > 0 {
-                let now = cmds.time()
                 if now > s.reader_resumed_at { s.reader_accum_ms += now - s.reader_resumed_at }
                 s.reader_resumed_at = 0
                 s.reader_now = now
             }
+            pause_inline_reader(mut s, now)
             cmds.save("bleedr_config", std.json.encode(s.config))
             cmds.save("bleedr_usage", std.json.encode(s.usage_log))
             cmds.save("bleedr_seen", std.json.encode(s.local_seen))
         }
         .Return => {
             s.pro_checked = false
+            let now = cmds.time()
             if s.reader_open {
-                let now = cmds.time()
                 s.reader_resumed_at = now
                 s.reader_now = now
+            } else {
+                resume_inline_reader(mut s, now)
             }
         }
         .SelectAppIcon(name) => {
@@ -910,6 +912,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .OpenLink(url) => {
             if url.contains("paywall") {
+                pause_inline_reader(mut s, cmds.time())
                 s.reader_open = false
                 open_paywall(mut s)
             } else if url.contains("reader") {
@@ -919,6 +922,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                     s.entries = demo_entries()
                     s.total_unread = s.entries.len()
                     Deck.reset(mut s.deck)
+                    reset_inline_reader(mut s)
                     s.load_error = ""
                     s.place = .Stack
                 }
@@ -932,6 +936,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.entries = demo_entries()
                 s.total_unread = s.entries.len()
                 Deck.reset(mut s.deck)
+                reset_inline_reader(mut s)
                 s.load_error = ""
                 s.session_skipped = 0
                 s.session_read = 0
@@ -940,10 +945,12 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.card_shown_at = cmds.time()
                 s.place = .Stack
             } else if url.contains("insights") {
+                pause_inline_reader(mut s, cmds.time())
                 s.paywall_open = false
                 s.reader_open = false
                 s.place = .Insights
             } else if url.contains("settings") {
+                pause_inline_reader(mut s, cmds.time())
                 s.paywall_open = false
                 s.reader_open = false
                 s.place = .Settings
@@ -951,6 +958,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.paywall_open = false
                 s.reader_open = false
                 s.place = .Stack
+                resume_inline_reader(mut s, cmds.time())
             }
         }
         .HideToast => { s.toast = "" }
@@ -982,7 +990,219 @@ priv fn reset_reader(mut s: State) {
     s.full_error = ""
 }
 
+priv fn reset_inline_reader(mut s: State) {
+    s.inline_entry_id = 0
+    s.inline_engaged = false
+    s.inline_read_accum_ms = 0
+    s.inline_read_resumed_at = 0
+    s.inline_read_est_ms = 12000
+    s.inline_read_now = 0
+}
+
+priv fn pause_inline_reader(mut s: State, now: i64) {
+    if s.inline_engaged && s.inline_read_resumed_at > 0 {
+        if now > s.inline_read_resumed_at { s.inline_read_accum_ms += now - s.inline_read_resumed_at }
+        s.inline_read_resumed_at = 0
+        s.inline_read_now = now
+    }
+}
+
+priv fn resume_inline_reader(mut s: State, now: i64) {
+    if s.inline_engaged && s.place is .Stack && !s.reader_open && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id {
+        s.inline_read_resumed_at = now
+        s.inline_read_now = now
+    }
+}
+
+priv fn engage_inline_for_top(mut s: State, now: i64) {
+    if s.deck.top >= s.entries.len() { return }
+    let entry = s.entries[s.deck.top].clone()
+    if s.inline_engaged && s.inline_entry_id == entry.id { return }
+    s.inline_entry_id = entry.id
+    s.inline_engaged = true
+    s.inline_read_accum_ms = 0
+    s.inline_read_resumed_at = now
+    s.inline_read_now = now
+    s.inline_read_est_ms = estimate_read_ms(entry)
+}
+
+priv fn close_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.reader_open {
+        let read_ms = active_read_ms(s, cmds.time())
+        let pct = calc_read_pct(read_ms, s.reader_est_ms)
+        let entry = s.reader_entry.clone()
+        if pct >= 25 {
+            s.session_read += 1
+            record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+        } else {
+            record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
+        }
+    }
+    reset_reader(mut s)
+    s.card_shown_at = cmds.time()
+}
+
+priv fn reader_mark_read(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let read_ms = active_read_ms(s, cmds.time())
+    let pct = calc_read_pct(read_ms, s.reader_est_ms)
+    let entry = s.reader_entry.clone()
+    reset_reader(mut s)
+    if pct >= 25 {
+        record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+        if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+            mark_top_done_no_usage(mut s, mut cmds, .Read)
+        }
+    } else {
+        record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
+        if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+            mark_top_done_no_usage(mut s, mut cmds, .Skip)
+        }
+    }
+}
+
+priv fn reader_save(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let read_ms = active_read_ms(s, cmds.time())
+    let pct = calc_read_pct(read_ms, s.reader_est_ms)
+    let entry = s.reader_entry.clone()
+    reset_reader(mut s)
+    if pct >= 25 {
+        s.session_read += 1
+        record_usage(mut s, mut cmds, entry, "read_and_save", 4, read_ms, pct)
+    } else {
+        record_usage(mut s, mut cmds, entry, "save", 3, read_ms, pct)
+    }
+    if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+        save_top_no_usage(mut s, mut cmds)
+    }
+}
+
+priv fn inline_mark_read(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.deck.top >= s.entries.len() { return }
+    let entry = s.entries[s.deck.top].clone()
+    if s.inline_engaged && s.inline_entry_id == entry.id {
+        let read_ms = active_inline_read_ms(s, cmds.time())
+        let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+        reset_inline_reader(mut s)
+        if pct >= 25 {
+            record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+            mark_top_done_no_usage(mut s, mut cmds, .Read)
+        } else {
+            record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
+            mark_top_done_no_usage(mut s, mut cmds, .Skip)
+        }
+        return
+    }
+    complete_swipe_left(mut s, mut cmds)
+}
+
+priv fn inline_save(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.deck.top >= s.entries.len() { return }
+    let entry = s.entries[s.deck.top].clone()
+    if s.inline_engaged && s.inline_entry_id == entry.id {
+        let read_ms = active_inline_read_ms(s, cmds.time())
+        let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+        reset_inline_reader(mut s)
+        if pct >= 25 {
+            s.session_read += 1
+            record_usage(mut s, mut cmds, entry, "read_and_save", 4, read_ms, pct)
+        } else {
+            record_usage(mut s, mut cmds, entry, "save", 3, read_ms, pct)
+        }
+        save_top_no_usage(mut s, mut cmds)
+        return
+    }
+    complete_swipe_right(mut s, mut cmds)
+}
+
+priv fn refresh_stack(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.demo_mode {
+        s.entries = demo_entries()
+        Deck.reset(mut s.deck)
+        reset_inline_reader(mut s)
+        s.session_skipped = 0
+        s.session_read = 0
+        s.session_saved = 0
+        s.undo_stack.clear()
+        s.card_shown_at = cmds.time()
+        cmds.haptic(.Light)
+    } else if s.config.source_ready() {
+        start_fetch_entries(mut s)
+        cmds.haptic(.Light)
+    } else {
+        s.place = .Settings
+    }
+}
+
+priv fn handle_key_command(mut s: State, mut cmds: native.Cmds<Msg>, ok: bool, body: str) {
+    if !ok || body.is_empty() { return }
+    let ev = std.json.decode<KeyCommandEvent>(body) catch { _ => return }
+    let act = ev.action.trim().clone()
+    if act.is_empty() { return }
+    if act == "close" {
+        if s.paywall_open {
+            s.paywall_open = false
+            s.iap_error = ""
+            s.iap_notice = ""
+        } else if s.reader_open {
+            close_reader(mut s, mut cmds)
+        }
+        return
+    }
+    if act == "tab_stack" {
+        s.paywall_open = false
+        if s.reader_open { close_reader(mut s, mut cmds) }
+        s.place = .Stack
+        resume_inline_reader(mut s, cmds.time())
+        return
+    }
+    if act == "tab_insights" {
+        pause_inline_reader(mut s, cmds.time())
+        s.paywall_open = false
+        if s.reader_open { close_reader(mut s, mut cmds) }
+        s.place = .Insights
+        return
+    }
+    if act == "tab_settings" {
+        pause_inline_reader(mut s, cmds.time())
+        s.paywall_open = false
+        if s.reader_open { close_reader(mut s, mut cmds) }
+        s.place = .Settings
+        return
+    }
+    if s.paywall_open { return }
+    if act == "refresh" {
+        if s.place is .Stack && !s.reader_open { refresh_stack(mut s, mut cmds) }
+        return
+    }
+    if act == "undo" {
+        if s.place is .Stack && !s.reader_open { undo_last(mut s, mut cmds) }
+        return
+    }
+    if act == "skip" {
+        if s.reader_open {
+            reader_mark_read(mut s, mut cmds)
+        } else if s.place is .Stack && s.deck.top < s.entries.len() {
+            complete_swipe_left(mut s, mut cmds)
+        }
+        return
+    }
+    if act == "save" {
+        if s.reader_open {
+            reader_save(mut s, mut cmds)
+        } else if s.place is .Stack && s.deck.top < s.entries.len() {
+            complete_swipe_right(mut s, mut cmds)
+        }
+        return
+    }
+    if act == "reader" {
+        if s.place is .Stack && !s.reader_open && s.deck.top < s.entries.len() {
+            open_top_reader(mut s, mut cmds)
+        }
+    }
+}
+
 priv fn start_fetch_entries(mut s: State) {
+    reset_inline_reader(mut s)
     s.loading_entries = true
     s.load_error = ""
     s.fetch_seq += 1
@@ -1014,9 +1234,15 @@ priv fn start_fetch_entries(mut s: State) {
 priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
     let entry = s.entries[s.deck.top].clone()
     let now = cmds.time()
+    let carried_ms: i64 = if s.inline_engaged && s.inline_entry_id == entry.id {
+        active_inline_read_ms(s, now)
+    } else {
+        0
+    }
+    reset_inline_reader(mut s)
     s.reader_entry = entry.clone()
     s.reader_open = true
-    s.reader_accum_ms = 0
+    s.reader_accum_ms = carried_ms
     s.reader_resumed_at = now
     s.reader_now = now
     s.reader_est_ms = estimate_read_ms(entry)
@@ -1026,7 +1252,18 @@ priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
 
 priv fn complete_swipe_left(mut s: State, mut cmds: native.Cmds<Msg>) {
     let entry = s.entries[s.deck.top].clone()
-    let dwell = if s.card_shown_at > 0 { cmds.time() - s.card_shown_at } else { 0 }
+    let now = cmds.time()
+    if s.inline_engaged && s.inline_entry_id == entry.id {
+        let read_ms = active_inline_read_ms(s, now)
+        let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+        reset_inline_reader(mut s)
+        if pct >= 25 {
+            record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+            mark_top_done_no_usage(mut s, mut cmds, .Read)
+            return
+        }
+    }
+    let dwell = if s.card_shown_at > 0 { now - s.card_shown_at } else { 0 }
     record_usage(mut s, mut cmds, entry, "skip", -1, dwell, 0)
     mark_top_done_no_usage(mut s, mut cmds, .Skip)
 }
@@ -1035,6 +1272,7 @@ priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action:
     let idx = s.deck.top
     let entry = s.entries[idx].clone()
     Deck.throw_card(mut s.deck, -1.0)
+    reset_inline_reader(mut s)
     if action is .Read { s.session_read += 1 } else { s.session_skipped += 1 }
     s.undo_stack.push(UndoItem { entry_id: entry.id, remote_id: entry.remote_id.clone(), prev_index: idx, action })
     s.card_shown_at = cmds.time()
@@ -1044,7 +1282,19 @@ priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action:
 
 priv fn complete_swipe_right(mut s: State, mut cmds: native.Cmds<Msg>) {
     let entry = s.entries[s.deck.top].clone()
-    let dwell = if s.card_shown_at > 0 { cmds.time() - s.card_shown_at } else { 0 }
+    let now = cmds.time()
+    if s.inline_engaged && s.inline_entry_id == entry.id {
+        let read_ms = active_inline_read_ms(s, now)
+        let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+        reset_inline_reader(mut s)
+        if pct >= 25 {
+            s.session_read += 1
+            record_usage(mut s, mut cmds, entry, "read_and_save", 4, read_ms, pct)
+            save_top_no_usage(mut s, mut cmds)
+            return
+        }
+    }
+    let dwell = if s.card_shown_at > 0 { now - s.card_shown_at } else { 0 }
     record_usage(mut s, mut cmds, entry, "save", 3, dwell, 0)
     save_top_no_usage(mut s, mut cmds)
 }
@@ -1053,6 +1303,7 @@ priv fn save_top_no_usage(mut s: State, mut cmds: native.Cmds<Msg>) {
     let idx = s.deck.top
     let entry = s.entries[idx].clone()
     Deck.throw_card(mut s.deck, 1.0)
+    reset_inline_reader(mut s)
     s.session_saved += 1
     s.undo_stack.push(UndoItem { entry_id: entry.id, remote_id: entry.remote_id.clone(), prev_index: idx, action: .Saved })
     s.card_shown_at = cmds.time()
@@ -1171,6 +1422,7 @@ priv fn undo_last(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.deck.has_thrown = false
     s.deck.x = native.Hand {}
     s.deck.y = native.Hand {}
+    reset_inline_reader(mut s)
     s.card_shown_at = cmds.time()
     if last.action is .Skip && s.session_skipped > 0 { s.session_skipped -= 1 }
     if last.action is .Read && s.session_read > 0 { s.session_read -= 1 }
@@ -1327,6 +1579,7 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
         v.call("iap_restore_${s.iap_seq}", "BleedrStore", "restore", "[\"$PRO_PRODUCT_ID\"]") { move r => .RestoreDone(r.ok, r.body.clone()) }
     }
     v.listen("iap_updates", "BleedrStore", "entitlementChanged", "[]") { move r => .EntitlementUpdated(r.ok, r.body.clone()) }
+    v.listen("kbd_commands", "BleedrStore", "keyCommand", "[]") { move r => .KeyCommand(r.ok, r.body.clone()) }
     if !s.app_icon_loaded && s.pro_checked && s.pro_product_loaded && !s.iap_purchasing && !s.iap_restoring {
         v.call("load_icon", "BleedrStore", "getAppIcon", "[]") { move r => .AppIconLoaded(r.ok, r.body.clone()) }
     }
@@ -1336,6 +1589,8 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
 
     if s.reader_open {
         v.every("reader_tick", 1000.0, .ReaderTick)
+    } else if s.inline_engaged && s.place is .Stack && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id {
+        v.every("inline_read_tick", 1000.0, .InlineReadTick)
     }
 
     if s.loading_entries {

@@ -1,6 +1,6 @@
 # Bleedr — App Store Connect Submission Kit (v1.0.0)
 
-Copy-pasteable metadata, review notes, privacy disclosures, screenshot mapping, and final launch steps for **Bleedr v1.0.0** (`com.drukhal.bleedr`, **iPhone-only**).
+Copy-pasteable metadata, review notes, privacy disclosures, screenshot mapping, and final launch steps for **Bleedr v1.0.0** (`com.drukhal.bleedr`, **iPhone & iPad**).
 
 ---
 
@@ -12,10 +12,10 @@ Copy-pasteable metadata, review notes, privacy disclosures, screenshot mapping, 
 | **Subtitle** | `Swipe RSS Reader & AI Taste` | 27 / 30 chars |
 | **Bundle ID** | `com.drukhal.bleedr` | — |
 | **SKU** | `bleedr-ios-001` | — |
-| **Version** | `1.0.0` (Build `1`) | Matches `app.json` & Xcode |
+| **Version** | `1.0.0` (Build `4`) | Matches `app.json` & Xcode |
 | **Primary Category** | `News` | — |
 | **Secondary Category** | `Productivity` | — |
-| **Target Devices** | iPhone only (`TARGETED_DEVICE_FAMILY = 1`, `supportsTablet: false`) | Runs in compatibility mode on iPad |
+| **Target Devices** | iPhone & iPad (`TARGETED_DEVICE_FAMILY = "1,2"`, `supportsTablet: true`) | Native iPad 2-pane split view, 2-column grids, Split View / Stage Manager multitasking |
 | **Minimum iOS Version** | `17.4` | Matches Xcode target |
 | **Price** | Free (with optional `$1.99` non-consumable IAP) | — |
 | **Privacy Policy URL** | `https://bleedr.drukhal.dev/privacy` | Live (HTTP 200) |
@@ -112,7 +112,14 @@ Create under **App Store Connect → Monetization → In-App Purchases → Non-C
 
 All screenshots live in `screenshots/` (gitignored so they stay on disk without bloating git history) and have been verified as `1320 × 2868`, `8-bit/color RGB`, `hasAlpha: no`.
 
-Because v1.0.0 is **iPhone-only**, no iPad screenshots are required.
+Because v1.0.0 Build `4` is universal (**iPhone & iPad**), also upload an **iPad Pro 13" (M4)** screenshot set (`2064 × 2752` portrait or `2752 × 2064` landscape, opaque RGB PNG, no alpha):
+
+| Upload Slot | File | Shows |
+| :--- | :--- | :--- |
+| **iPad 13" #1** | `screenshots/ipad-13-01-split.png` | 2-pane Deck + Live Inline Reader split (`DEMO` stack) in landscape |
+| **iPad 13" #2** | `screenshots/ipad-13-02-reader.png` | Full-screen distraction-free Reader View (`680pt` reading measure) |
+| **iPad 13" #3** | `screenshots/ipad-13-03-insights.png` | 2-column Insights KPI grid, AI Agent Taste Profile & Feed Affinity |
+| **iPad 13" #4** | `screenshots/ipad-13-04-settings.png` | 2-column grouped Settings cards |
 
 | Upload Slot | File | Shows |
 | :--- | :--- | :--- |

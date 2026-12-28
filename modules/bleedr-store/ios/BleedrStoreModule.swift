@@ -4,13 +4,24 @@ import UIKit
 
 public final class BleedrStoreModule: Module {
   private var updatesTask: Task<Void, Never>?
+  private var keyObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("BleedrStore")
 
-    Events("entitlementChanged")
+    Events("entitlementChanged", "keyCommand")
 
     OnStartObserving {
+      if self.keyObserver == nil {
+        self.keyObserver = NotificationCenter.default.addObserver(
+          forName: Notification.Name("BleedrKeyCommand"),
+          object: nil,
+          queue: .main
+        ) { [weak self] note in
+          guard let action = note.userInfo?["action"] as? String, !action.isEmpty else { return }
+          self?.sendEvent("keyCommand", ["action": action])
+        }
+      }
       guard self.updatesTask == nil else { return }
       self.updatesTask = Task.detached(priority: .background) { [weak self] in
         for await result in Transaction.updates {
@@ -28,11 +39,19 @@ public final class BleedrStoreModule: Module {
     OnStopObserving {
       self.updatesTask?.cancel()
       self.updatesTask = nil
+      if let observer = self.keyObserver {
+        NotificationCenter.default.removeObserver(observer)
+        self.keyObserver = nil
+      }
     }
 
     OnDestroy {
       self.updatesTask?.cancel()
       self.updatesTask = nil
+      if let observer = self.keyObserver {
+        NotificationCenter.default.removeObserver(observer)
+        self.keyObserver = nil
+      }
     }
 
     AsyncFunction("loadProduct") { (productId: String) async throws -> [String: Any] in
