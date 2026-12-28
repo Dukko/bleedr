@@ -320,3 +320,142 @@ test "settings trims slashes, saves config, and tests miniflux connection" {
     assert t.app.state.place is .Stack
     assert t.app.state.loading_entries
 }
+
+test "app icon badge updates on load, swipe, undo, demo mode, and badge toggle" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Granted
+        config: sample_config_direct()
+        loading_entries: true
+        fetch_seq: 1
+    }, draw, on)
+    let payload = r#"{"total":5,"entries":[{"id":2001,"feed_id":10,"title":"First","url":"https://a.test/1","feed":{"id":10,"title":"Feed A"}},{"id":2002,"feed_id":11,"title":"Second","url":"https://b.test/2","feed":{"id":11,"title":"Feed B"}},{"id":2003,"feed_id":12,"title":"Third","url":"https://c.test/3","feed":{"id":12,"title":"Feed C"}}]}"#
+    t.reply("http", 200, payload)
+    assert t.app.state.total_unread == 5
+    assert t.called("notifications", "setBadge") == "[5]"
+    assert t.called("notifications", "syncBackground").contains("\"minifluxUrl\":\"https://miniflux.test\"")
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    assert t.app.state.total_unread == 4
+    assert t.called("notifications", "setBadge") == "[4]"
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t.app.state.total_unread == 3
+    assert t.called("notifications", "setBadge") == "[3]"
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_undo")
+    assert t.app.state.total_unread == 4
+    assert t.called("notifications", "setBadge") == "[4]"
+
+    t.open_tab("root/main/tabs/settings")
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_badge_row/badge_on", false)
+    assert !t.app.state.config.badge_enabled
+    assert t.called("notifications", "setBadge") == "[0]"
+
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_badge_row/badge_on", true)
+    assert t.called("notifications", "setBadge") == "[4]"
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_act/demo_btn")
+    assert t.app.state.demo_mode
+    assert t.called("notifications", "setBadge") == "[0]"
+}
+
+test "auto check notifies on new queue items without disrupting current card or duplicating alerts" {
+    let cfg = Config {
+        miniflux_url: "https://miniflux.test"
+        miniflux_api_key: "mf-secret"
+        notifications_enabled: true
+        badge_enabled: true
+        notify_interval_min: 15
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Granted
+        notif_seeded: true
+        notif_known_ids: [2001, 2002]
+        config: cfg
+        entries: real_entries()
+        total_unread: 2
+        card_shown_at: 1000
+    }, draw, on)
+    t.wait(900000.0)
+    assert t.app.state.auto_checking
+    let with_new = r#"{"total":3,"entries":[{"id":2003,"feed_id":12,"title":"Fresh Dispatch","url":"https://wire.test/3","feed":{"id":12,"title":"Wire Feed"}},{"id":2001,"feed_id":10,"title":"Systems Programming in 2027","url":"https://systems.real.net/post-1","feed":{"id":10,"title":"Systems Journal"}},{"id":2002,"feed_id":11,"title":"Second Real Article","url":"https://design.real.net/post-2","feed":{"id":11,"title":"Design Notes"}}]}"#
+    t.reply("http", 200, with_new)
+    assert !t.app.state.auto_checking
+    assert t.app.state.deck.top == 0
+    assert t.app.state.entries.len() == 3
+    assert t.app.state.total_unread == 3
+    assert t.called("notifications", "setBadge") == "[3]"
+    let notify_args = t.called("notifications", "notifyNew")
+    assert notify_args == "[1,\"Fresh Dispatch\",\"Wire Feed\",3]"
+    assert find_new_entries(t.app.state.entries, t.app.state.notif_known_ids).is_empty()
+}
+
+test "tapping a notification opens stack, clears delivered alerts, and refreshes queue" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Granted
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    t.emit("notifications", "tap", "{\"type\":\"new_entries\",\"count\":2}")
+    assert t.app.state.place is .Stack
+    assert t.app.state.loading_entries
+    assert t.called("notifications", "clearDelivered") == "[]"
+}
+
+test "notification settings toggle requests permission, sets interval, and sends test alert" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Unknown
+        place: .Settings
+        config: sample_config_direct()
+        total_unread: 7
+    }, draw, on)
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_alert_row/notif_on", true)
+    assert t.app.state.config.notifications_enabled
+    assert t.app.state.notif_requesting
+    assert t.called("notifications", "request") == "[]"
+    t.reply("notifications", 200, "{\"status\":\"granted\",\"canAskAgain\":true,\"backgroundAvailable\":true}")
+    assert t.app.state.notif_permission is .Granted
+    assert t.app.state.notif_bg_available
+    assert t.called("notifications", "setBadge") == "[7]"
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_freq/nf_row/iv_15")
+    assert t.app.state.config.notify_interval_min == 15
+    assert t.called("notifications", "syncBackground").contains("\"intervalMinutes\":15")
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/test_notif")
+    assert t.app.state.notif_testing
+    assert t.called("notifications", "sendTest") == "[7]"
+    t.reply("notifications", 200, "{\"ok\":true,\"status\":\"granted\"}")
+    assert !t.app.state.notif_testing
+    assert t.app.state.toast == "Test notification sent"
+}
+
+test "legacy config json without notification fields decodes with defaults" {
+    let legacy = r#"{"miniflux_url":"https://rss.test","miniflux_api_key":"k","save_mode":"DirectKarakeep","karakeep_url":"","karakeep_api_key":"","telemetry_url":"","telemetry_token":"","telemetry_enabled":true,"sort_order":"Newest","reader_font":"Serif","reader_size":18.0}"#
+    let decoded = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert decoded.miniflux_url == "https://rss.test"
+    assert !decoded.notifications_enabled
+    assert decoded.badge_enabled
+    assert decoded.notify_interval_min == 30
+}
+

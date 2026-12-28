@@ -10,7 +10,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             if s.config.miniflux_ready() {
                 start_fetch_entries(mut s)
+                sync_background_task(s, mut cmds)
             }
+            sync_badge(mut s, mut cmds)
             if s.config_loaded && s.usage_loaded { s.booting = false }
         }
         .LoadedUsage(ok, body) => {
@@ -35,6 +37,79 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 }
             }
             if s.config_loaded && s.usage_loaded { s.booting = false }
+        }
+        .LoadedNotifSeen(ok, body) => {
+            s.notif_seen_loaded = true
+            if ok && !body.is_empty() {
+                let seen = std.json.decode<NotifSeen>(body) catch { _ => NotifSeen {} }
+                if seen.seeded { s.notif_seeded = true }
+                for id in seen.ids {
+                    if id > 0 && !has_entry_id(s.notif_known_ids, id) {
+                        s.notif_known_ids.push(id)
+                    }
+                }
+                if s.config.miniflux_ready() {
+                    sync_background_task(s, mut cmds)
+                }
+            }
+        }
+        .NotifStatusLoaded(ok, body) => {
+            s.notif_status_loaded = true
+            if ok && !body.is_empty() {
+                let resp = std.json.decode<NotifStatusResp>(body) catch { _ => NotifStatusResp {} }
+                s.notif_permission = parse_notif_permission(resp.status)
+                s.notif_bg_available = resp.backgroundAvailable
+                if s.notif_permission is .Granted {
+                    s.last_badge_sent = -1
+                    sync_badge(mut s, mut cmds)
+                }
+            }
+        }
+        .NotifPermissionReply(ok, body) => {
+            s.notif_requesting = false
+            s.notif_status_loaded = true
+            if ok && !body.is_empty() {
+                let resp = std.json.decode<NotifStatusResp>(body) catch { _ => NotifStatusResp {} }
+                s.notif_permission = parse_notif_permission(resp.status)
+                s.notif_bg_available = resp.backgroundAvailable
+            } else {
+                s.notif_permission = .Unavailable
+            }
+            if s.notif_permission is .Granted {
+                s.last_badge_sent = -1
+                sync_badge(mut s, mut cmds)
+                sync_background_task(s, mut cmds)
+                show_toast(mut s, "Notifications & badge enabled")
+                cmds.haptic(.Success)
+            } else if s.notif_permission is .Denied {
+                show_toast(mut s, "Enable notifications in system Settings")
+            } else if s.notif_permission is .Unavailable {
+                show_toast(mut s, "Notifications need a native iOS/Android build")
+            }
+        }
+        .NotifTestReply(ok, body) => {
+            s.notif_testing = false
+            let resp = if ok && !body.is_empty() {
+                std.json.decode<NotifTestResp>(body) catch { _ => NotifTestResp {} }
+            } else {
+                NotifTestResp {}
+            }
+            if ok && resp.ok {
+                s.notif_permission = .Granted
+                s.last_badge_sent = -1
+                sync_badge(mut s, mut cmds)
+                show_toast(mut s, "Test notification sent")
+                cmds.haptic(.Success)
+            } else {
+                let perm = parse_notif_permission(resp.status)
+                if !(perm is .Unknown) { s.notif_permission = perm }
+                let msg = if s.notif_permission is .Denied {
+                    "Permission denied — open system Settings"
+                } else {
+                    "Notifications need a native iOS/Android build"
+                }
+                show_toast(mut s, msg)
+            }
         }
         .ShowTab(place) => {
             s.place = place
@@ -164,14 +239,17 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
             s.place = .Stack
+            sync_badge(mut s, mut cmds)
             show_toast(mut s, "Demo stack loaded (not tracked)")
             cmds.haptic(.Success)
         }
         .ExitDemo => {
             s.demo_mode = false
             s.entries.clear()
+            s.total_unread = 0
             Deck.reset(mut s.deck)
             s.undo_stack.clear()
+            sync_badge(mut s, mut cmds)
             if s.config.miniflux_ready() {
                 start_fetch_entries(mut s)
             }
@@ -189,11 +267,63 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 }
             }
             s.load_error = ""
-            s.total_unread = res.total
+            let fresh = find_new_entries(res.entries, s.notif_known_ids)
+            let was_seeded = s.notif_seeded
+            s.total_unread = if res.total >= res.entries.len() { res.total } else { res.entries.len() }
+            s.notif_known_ids = merge_known_ids(s.notif_known_ids, res.entries)
+            s.notif_seeded = true
             s.entries = move res.entries
             Deck.reset(mut s.deck)
             s.undo_stack.clear()
             s.card_shown_at = cmds.time()
+            s.last_checked_at = cmds.time()
+            save_notif_seen(s, mut cmds)
+            sync_badge(mut s, mut cmds)
+            sync_background_task(s, mut cmds)
+            if was_seeded && !fresh.is_empty() {
+                let n = fresh.len()
+                show_toast(mut s, if n == 1 { "1 new item in queue" } else { "$n new items in queue" })
+            }
+        }
+        .AutoCheckEntries => {
+            if s.demo_mode || !s.config.miniflux_ready() || s.loading_entries || s.auto_checking { return }
+            if !s.config.notifications_enabled && !s.config.badge_enabled { return }
+            s.auto_checking = true
+            s.auto_check_seq += 1
+        }
+        .AutoEntriesLoaded(ok, _, body) => {
+            s.auto_checking = false
+            if !ok { return }
+            let res = std.json.decode<EntriesResponse>(body) catch { _ => return }
+            s.last_checked_at = cmds.time()
+            let fresh = find_new_entries(res.entries, s.notif_known_ids)
+            let was_seeded = s.notif_seeded
+            s.notif_known_ids = merge_known_ids(s.notif_known_ids, res.entries)
+            s.notif_seeded = true
+            if remaining_count(s) == 0 {
+                s.entries = move res.entries
+                Deck.reset(mut s.deck)
+                s.undo_stack.clear()
+                s.card_shown_at = cmds.time()
+            } else {
+                let _ = append_unseen_entries(mut s.entries, res.entries)
+            }
+            let rem = remaining_count(s)
+            s.total_unread = if res.total >= rem { res.total } else { rem }
+            save_notif_seen(s, mut cmds)
+            sync_badge(mut s, mut cmds)
+            sync_background_task(s, mut cmds)
+            if was_seeded && !fresh.is_empty() && s.config.notifications_enabled {
+                dispatch_new_items_notification(s, fresh, mut cmds)
+            }
+        }
+        .NotificationTapped(_) => {
+            s.place = .Stack
+            if s.reader_open { reset_reader(mut s) }
+            cmds.call("notifications", "clearDelivered", "[]")
+            if !s.demo_mode && s.config.miniflux_ready() && !s.loading_entries {
+                start_fetch_entries(mut s)
+            }
         }
         .JobDone(job_id, ok, status, body) => handle_job_done(mut s, mut cmds, job_id, ok, status, body)
         .RetryFailedJobs => {
@@ -270,6 +400,47 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .SetTelemetryUrl(text) => { s.config.telemetry_url = move text }
         .SetTelemetryToken(text) => { s.config.telemetry_token = move text }
         .ToggleTelemetry(on) => { s.config.telemetry_enabled = on }
+        .ToggleNotifications(on) => {
+            s.config.notifications_enabled = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            sync_background_task(s, mut cmds)
+            if on {
+                if !(s.notif_permission is .Granted) && !(s.notif_permission is .Unavailable) {
+                    s.notif_requesting = true
+                    s.notif_request_seq += 1
+                } else {
+                    show_toast(mut s, "New item alerts enabled")
+                }
+            } else {
+                show_toast(mut s, "New item alerts paused")
+            }
+        }
+        .ToggleBadge(on) => {
+            s.config.badge_enabled = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            sync_badge(mut s, mut cmds)
+            sync_background_task(s, mut cmds)
+            if on && !(s.notif_permission is .Granted) && !(s.notif_permission is .Unavailable) {
+                s.notif_requesting = true
+                s.notif_request_seq += 1
+            }
+        }
+        .SetNotifyInterval(mins) => {
+            s.config.notify_interval_min = if mins < 15 { 15 } else { mins }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            sync_background_task(s, mut cmds)
+        }
+        .RequestNotifPermission => {
+            s.notif_requesting = true
+            s.notif_request_seq += 1
+        }
+        .OpenSystemSettings => {
+            cmds.call("notifications", "openSettings", "[]")
+        }
+        .SendTestNotification => {
+            s.notif_testing = true
+            s.notif_test_seq += 1
+        }
         .SetSortOrder(order) => { s.config.sort_order = order }
         .TestConnection => {
             s.test_seq += 1
@@ -318,9 +489,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.config.karakeep_url = trim_slash(s.config.karakeep_url)
             s.config.telemetry_url = trim_slash(s.config.telemetry_url)
             cmds.save("bleedr_config", std.json.encode(s.config))
+            sync_badge(mut s, mut cmds)
+            sync_background_task(s, mut cmds)
             if s.config.miniflux_ready() {
                 s.demo_mode = false
                 start_fetch_entries(mut s)
+                if (s.config.notifications_enabled || s.config.badge_enabled) && s.notif_status_loaded && s.notif_permission is .Unknown {
+                    s.notif_requesting = true
+                    s.notif_request_seq += 1
+                }
                 s.place = .Stack
                 show_toast(mut s, "Settings saved — loading unread")
                 cmds.haptic(.Success)
@@ -373,12 +550,21 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             cmds.save("bleedr_config", std.json.encode(s.config))
             cmds.save("bleedr_usage", std.json.encode(s.usage_log))
+            save_notif_seen(s, mut cmds)
+            sync_badge(mut s, mut cmds)
+            sync_background_task(s, mut cmds)
         }
         .Return => {
+            let now = cmds.time()
+            s.notif_status_loaded = false
             if s.reader_open {
-                let now = cmds.time()
                 s.reader_resumed_at = now
                 s.reader_now = now
+            } else if !s.demo_mode && s.config.miniflux_ready() && !s.loading_entries && !s.auto_checking && (s.config.notifications_enabled || s.config.badge_enabled) {
+                if s.last_checked_at == 0 || now - s.last_checked_at >= 60_000 {
+                    s.auto_checking = true
+                    s.auto_check_seq += 1
+                }
             }
         }
         .HideToast => { s.toast = "" }
@@ -426,8 +612,12 @@ priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action:
     if action is .Read { s.session_read += 1 } else { s.session_skipped += 1 }
     s.undo_stack.push(UndoItem { entry_id: entry.id, prev_index: idx, action })
     s.card_shown_at = cmds.time()
-    if !s.demo_mode && s.config.miniflux_ready() {
-        enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
+    if !s.demo_mode {
+        if s.total_unread > 0 { s.total_unread -= 1 }
+        if s.config.miniflux_ready() {
+            enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
+        }
+        sync_badge(mut s, mut cmds)
     }
     cmds.haptic(.Light)
 }
@@ -448,10 +638,12 @@ priv fn save_top_no_usage(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.card_shown_at = cmds.time()
 
     if !s.demo_mode {
+        if s.total_unread > 0 { s.total_unread -= 1 }
         enqueue_save_job(mut s, entry.clone())
         if s.config.miniflux_ready() {
             enqueue_job(mut s, .MarkRead, entry.id, 0, "", "", "")
         }
+        sync_badge(mut s, mut cmds)
         show_toast(mut s, "Sending to Karakeep…")
     } else {
         show_toast(mut s, "Saved (demo mode)")
@@ -485,8 +677,12 @@ priv fn undo_last(mut s: State, mut cmds: native.Cmds<Msg>) {
         let entry = s.entries[last.prev_index].clone()
         record_usage(mut s, mut cmds, entry, "undo", 0, 0, 0)
     }
-    if !s.demo_mode && s.config.miniflux_ready() {
-        enqueue_job(mut s, .MarkUnread, last.entry_id, 0, "", "", "")
+    if !s.demo_mode {
+        s.total_unread += 1
+        if s.config.miniflux_ready() {
+            enqueue_job(mut s, .MarkUnread, last.entry_id, 0, "", "", "")
+        }
+        sync_badge(mut s, mut cmds)
     }
     cmds.haptic(.Medium)
     show_toast(mut s, "Restored card")
@@ -575,8 +771,27 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
     if !s.usage_loaded {
         v.call("load_usage", "storage", "get", "[\"bleedr_usage\"]") { move r => .LoadedUsage(r.ok, r.body.clone()) }
     }
+    if !s.notif_seen_loaded {
+        v.call("load_notif_seen", "storage", "get", "[\"bleedr_notif_seen\"]") { move r => .LoadedNotifSeen(r.ok, r.body.clone()) }
+    }
+    if !s.notif_status_loaded {
+        v.call("notif_status", "notifications", "status", "[]") { move r => .NotifStatusLoaded(r.ok, r.body.clone()) }
+    }
+    if s.notif_requesting {
+        v.call("notif_req_${s.notif_request_seq}", "notifications", "request", "[]") { move r => .NotifPermissionReply(r.ok, r.body.clone()) }
+    }
+    if s.notif_testing {
+        let badge: i64 = if s.config.badge_enabled { app_badge_count(s).to_i64() } else { -1 }
+        v.call("notif_test_${s.notif_test_seq}", "notifications", "sendTest", "[$badge]") { move r => .NotifTestReply(r.ok, r.body.clone()) }
+    }
+    v.listen("notif_tap", "notifications", "tap", "[]") { move r => .NotificationTapped(r.body.clone()) }
     if s.reader_open {
         v.every("reader_tick", 1000.0, .ReaderTick)
+    }
+    if !s.demo_mode && s.config.miniflux_ready() && s.config.notifications_enabled && !s.reader_open {
+        let mins: u64 = if s.config.notify_interval_min < 15 { 15 } else { s.config.notify_interval_min }
+        let ms: f32 = (mins * 60_000).to_f32()
+        v.every("auto_check_${mins}", ms, .AutoCheckEntries)
     }
     if s.loading_entries && s.config.miniflux_ready() {
         let base = trim_slash(s.config.miniflux_url)
@@ -585,6 +800,14 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
             url: "$base/v1/entries?status=unread&direction=$dir&limit=50"
             headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
         }) { move r => .EntriesLoaded(r.ok, r.status, r.body.clone()) }
+    }
+    if s.auto_checking && s.config.miniflux_ready() {
+        let base = trim_slash(s.config.miniflux_url)
+        let dir = if s.config.sort_order is .Newest { "desc" } else { "asc" }
+        v.fetch("auto_entries_${s.auto_check_seq}", native.Request {
+            url: "$base/v1/entries?status=unread&direction=$dir&limit=50"
+            headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+        }) { move r => .AutoEntriesLoaded(r.ok, r.status, r.body.clone()) }
     }
     if s.fetching_full_id > 0 && s.config.miniflux_ready() {
         let base = trim_slash(s.config.miniflux_url)
