@@ -811,6 +811,8 @@ test "ipad split view renders side-by-side deck and inline reader and preserves 
     let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
     assert t.has("root/main/tabs/stack/stack_page/split_row/deck_pane/dock/btn_save")
     assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001")
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_head/ih_expand")
+    assert !t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001/toolbar/expand")
     t.wait(5000.0)
     assert !t.app.state.inline_engaged
     t.tap("root/main/tabs/stack/stack_page/split_row/deck_pane/dock/btn_read")
@@ -819,8 +821,7 @@ test "ipad split view renders side-by-side deck and inline reader and preserves 
     assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2002")
 
     let t2 = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
-    t2.scroll_to("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001", 80.0)
-    t2.wait(50.0)
+    t2.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001/inline_body")
     assert t2.app.state.inline_engaged
     assert t2.app.state.inline_entry_id == 2001
     t2.wait(4000.0)
@@ -829,6 +830,16 @@ test "ipad split view renders side-by-side deck and inline reader and preserves 
     assert t2.app.state.usage_log[0].action == "read"
     assert t2.app.state.usage_log[0].read_pct >= 25
     assert !t2.app.state.inline_engaged
+
+    let t3 = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    t3.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_head/ih_left/ih_pill")
+    assert t3.app.state.inline_engaged
+    assert t3.app.state.inline_entry_id == 2001
+    t3.wait(2500.0)
+    t3.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_head/ih_expand")
+    assert t3.app.state.reader_open
+    assert !t3.app.state.inline_engaged
+    assert t3.app.state.reader_accum_ms >= 2500
 }
 
 test "ipad insights and settings use 2-column layouts and keyboard shortcuts dispatch actions" {

@@ -100,7 +100,7 @@ pub fn draw_deck_screen(s: State, mut v: native.View<Msg>, look: Look) {
             draw_caught_up(s, mut v, look)
         } else if split {
             v.row("split_row", native.Style { flex: 1.0, gap: 20.0, align: .Stretch }) { v =>
-                v.col("deck_pane", native.Style { width: deck_pane_width(v.env), gap: page_gap }) { v =>
+                v.col("deck_pane", native.Style { width: deck_pane_width(v.env), gap: page_gap, z: 10.0 }) { v =>
                     draw_card_stack(s, mut v, look)
                     draw_action_dock(s, mut v, look)
                 }

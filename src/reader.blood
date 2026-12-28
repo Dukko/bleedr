@@ -42,10 +42,6 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
         radius: 24.0
         overflow: .Hidden
     }) { v =>
-        let sy = v.scroll_y(scroll_key.clone())
-        if sy > 24.0 && !engaged {
-            v.after("inline_eng_${entry.id}", 0.0, .EngageInlineReader(entry.id))
-        }
         v.row("inline_head", native.Style {
             padding_x: 20.0
             padding_y: 12.0
@@ -57,9 +53,14 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
         }) { v =>
             v.row("ih_left", native.Style { flex: 1.0, align: .Center, gap: 8.0 }) { v =>
                 v.lines("ih_feed", feed_label(entry), 1, native.Style { shrink: 1.0, font_size: 13.0, weight: .Bold, color: look.ink })
-                let pill_tint = if counted_read { look.save } else if engaged { look.reader } else { look.muted }
-                let pill_txt = if engaged { "Reading · $pct%" } else { "Live Preview" }
-                v.col("ih_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: pill_tint.fade(0.14) }) { v =>
+                let pill_tint = if counted_read { look.save } else { look.reader }
+                let pill_txt = if engaged { "Reading · $pct%" } else { "Tap to Read" }
+                let pill_press: f32 = if engaged { native.UNSET } else { 0.65 }
+                v.col("ih_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: pill_tint.fade(0.14), press_opacity: pill_press }) { v =>
+                    if !engaged {
+                        v.on_press(.EngageInlineReader(entry.id))
+                        v.label("Start reading article inline")
+                    }
                     v.text("ih_pt", pill_txt, native.Style { font_size: 11.0, weight: .Semibold, color: pill_tint, tabular: true })
                 }
             }
@@ -85,7 +86,13 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
                 draw_progress_strip(pct, counted_read, mut v, look)
             }
             draw_reader_toolbar(s, entry.clone(), true, mut v, look)
-            draw_reader_article_body(s, entry.clone(), mut v, look)
+            v.col("inline_body", native.Style { gap: 14.0 }) { v =>
+                if !engaged {
+                    v.on_press(.EngageInlineReader(entry.id))
+                    v.label("Start reading article inline")
+                }
+                draw_reader_article_body(s, entry.clone(), mut v, look)
+            }
         }
         v.row("inline_footer", native.Style {
             padding_x: 20.0
@@ -178,7 +185,6 @@ priv fn draw_reader_toolbar(s: State, entry: Entry, is_inline: bool, mut v: nati
         }
         if is_inline {
             v.button("safari", "Safari", .OpenUrl(entry.url.clone()), native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface_alt, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
-            v.button("expand", "Expand", .OpenTopReader, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface_alt, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
         }
         v.button("share", "Share", .ShareUrl(entry.url.clone()), native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: if is_inline { look.surface_alt } else { look.surface }, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
     }

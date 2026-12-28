@@ -20,11 +20,10 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
     if !Self.isEditingText() {
       commands.append(contentsOf: [
         makeKeyCommand(title: "Skip Article", input: UIKeyCommand.inputLeftArrow, modifiers: [], actionName: "skip"),
-        makeKeyCommand(title: "Skip Article", input: "j", modifiers: [], actionName: "skip"),
+        makeKeyCommand(title: "", input: "j", modifiers: [], actionName: "skip"),
         makeKeyCommand(title: "Save Article", input: UIKeyCommand.inputRightArrow, modifiers: [], actionName: "save"),
-        makeKeyCommand(title: "Save Article", input: "k", modifiers: [], actionName: "save"),
-        makeKeyCommand(title: "Expand Reader", input: " ", modifiers: [], actionName: "reader"),
-        makeKeyCommand(title: "Expand Reader", input: UIKeyCommand.inputUpArrow, modifiers: [], actionName: "reader"),
+        makeKeyCommand(title: "", input: "k", modifiers: [], actionName: "save"),
+        makeKeyCommand(title: "Expand Reader", input: "o", modifiers: [], actionName: "reader"),
         makeKeyCommand(title: "Close", input: UIKeyCommand.inputEscape, modifiers: [], actionName: "close"),
         makeKeyCommand(title: "Undo Swipe", input: "z", modifiers: .command, actionName: "undo")
       ])
