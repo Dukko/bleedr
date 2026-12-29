@@ -690,6 +690,10 @@ test('public landing, privacy, and support routes return 200 text/html', async (
     assert.match(res.headers.get('content-type'), /text\/html/)
     assert.match(res.text, new RegExp(needle))
     assert.match(res.text, /bleedr-support@drukhal\.dev/)
+    if (path === '/') {
+      assert.match(res.text, /https:\/\/apps\.apple\.com\/us\/app\/bleedr\/id6852475209/)
+      assert.match(res.text, /Download on the App Store/)
+    }
   }
 })
 
