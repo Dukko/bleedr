@@ -144,6 +144,70 @@ pub struct Config {
     pub notifications_enabled: bool = false
     pub badge_enabled: bool = true
     pub notify_interval_min: u64 = 30
+    pub icloud_sync_enabled: bool = true
+    pub config_updated_at: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct CloudCredentials {
+    pub updated_at: i64 = 0
+    pub feed_source: FeedSource = .Miniflux
+    pub miniflux_url: str = ""
+    pub miniflux_api_key: str = ""
+    pub freshrss_url: str = ""
+    pub freshrss_user: str = ""
+    pub freshrss_pass: str = ""
+    pub feedbin_email: str = ""
+    pub feedbin_pass: str = ""
+    pub feedly_token: str = ""
+    pub bazqux_user: str = ""
+    pub bazqux_pass: str = ""
+    pub oldreader_user: str = ""
+    pub oldreader_pass: str = ""
+    pub nextcloud_url: str = ""
+    pub nextcloud_user: str = ""
+    pub nextcloud_pass: str = ""
+    pub ttrss_url: str = ""
+    pub ttrss_user: str = ""
+    pub ttrss_pass: str = ""
+    pub local_feeds: Vec<str> = []
+    pub save_mode: SaveMode = .DirectKarakeep
+    pub karakeep_url: str = ""
+    pub karakeep_api_key: str = ""
+    pub readwise_token: str = ""
+    pub raindrop_token: str = ""
+    pub wallabag_url: str = ""
+    pub wallabag_client_id: str = ""
+    pub wallabag_client_secret: str = ""
+    pub wallabag_user: str = ""
+    pub wallabag_pass: str = ""
+    pub readeck_url: str = ""
+    pub readeck_api_key: str = ""
+    pub linkwarden_url: str = ""
+    pub linkwarden_api_key: str = ""
+    pub telemetry_url: str = ""
+    pub telemetry_token: str = ""
+    pub telemetry_enabled: bool = true
+    pub mcp_mode: McpMode = .BleedrCloud
+    pub cloud_mcp_base: str = "https://bleedr.drukhal.dev"
+    pub cloud_mcp_url: str = ""
+    pub cloud_mcp_token: str = ""
+}
+
+@derive(std.Json)
+pub struct IcloudLoadResp {
+    pub ok: bool = false
+    pub available: bool = false
+    pub found: bool = false
+    pub payload: str = ""
+    pub error: str = ""
+}
+
+@derive(std.Json)
+pub struct IcloudWriteResp {
+    pub ok: bool = false
+    pub available: bool = false
+    pub error: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -749,6 +813,18 @@ pub struct State {
     pub manage_feed_input: str = ""
     pub manage_feed_filter: FeedFilter = .All
     pub pending_remove_feed: ManagedFeed = ManagedFeed {}
+    pub icloud_available: bool = true
+    pub icloud_boot_checked: bool = false
+    pub icloud_loading: bool = false
+    pub icloud_saving: bool = false
+    pub icloud_clearing: bool = false
+    pub icloud_manual_sync: bool = false
+    pub icloud_seq: u64 = 0
+    pub icloud_save_seq: u64 = 0
+    pub icloud_clear_seq: u64 = 0
+    pub icloud_status: str = ""
+    pub icloud_error: str = ""
+    pub icloud_last_sync_at: i64 = 0
 }
 
 @derive(Eq)
@@ -925,6 +1001,14 @@ pub enum Msg {
     AskRemoveManagedFeed(u64, str, str, str)
     ConfirmRemoveManagedFeed
     CancelRemoveManagedFeed
+    ToggleIcloudSync(bool)
+    SyncIcloudNow
+    IcloudLoaded(bool, str)
+    IcloudSaved(bool, str)
+    AskClearIcloudCredentials
+    ConfirmClearIcloudCredentials
+    CancelClearIcloudCredentials
+    IcloudCleared(bool, str)
 }
 
 pub fn trim_slash(raw: str) -> str {
@@ -1372,4 +1456,154 @@ pub fn calc_read_pct(read_ms: i64, est_ms: i64) -> u64 {
     let denom: i64 = if est_ms < 1000 { 1000 } else { est_ms }
     let pct = (read_ms * 100) / denom
     if pct <= 0 { 0 } else if pct >= 100 { 100 } else { pct.to_u64() }
+}
+
+pub fn cloud_credentials_from_config(c: Config) -> CloudCredentials {
+    let feeds: Vec<str> = []
+    for u in c.local_feeds {
+        feeds.push(u.clone())
+    }
+    CloudCredentials {
+        updated_at: c.config_updated_at
+        feed_source: c.feed_source
+        miniflux_url: c.miniflux_url.clone()
+        miniflux_api_key: c.miniflux_api_key.clone()
+        freshrss_url: c.freshrss_url.clone()
+        freshrss_user: c.freshrss_user.clone()
+        freshrss_pass: c.freshrss_pass.clone()
+        feedbin_email: c.feedbin_email.clone()
+        feedbin_pass: c.feedbin_pass.clone()
+        feedly_token: c.feedly_token.clone()
+        bazqux_user: c.bazqux_user.clone()
+        bazqux_pass: c.bazqux_pass.clone()
+        oldreader_user: c.oldreader_user.clone()
+        oldreader_pass: c.oldreader_pass.clone()
+        nextcloud_url: c.nextcloud_url.clone()
+        nextcloud_user: c.nextcloud_user.clone()
+        nextcloud_pass: c.nextcloud_pass.clone()
+        ttrss_url: c.ttrss_url.clone()
+        ttrss_user: c.ttrss_user.clone()
+        ttrss_pass: c.ttrss_pass.clone()
+        local_feeds: move feeds
+        save_mode: c.save_mode
+        karakeep_url: c.karakeep_url.clone()
+        karakeep_api_key: c.karakeep_api_key.clone()
+        readwise_token: c.readwise_token.clone()
+        raindrop_token: c.raindrop_token.clone()
+        wallabag_url: c.wallabag_url.clone()
+        wallabag_client_id: c.wallabag_client_id.clone()
+        wallabag_client_secret: c.wallabag_client_secret.clone()
+        wallabag_user: c.wallabag_user.clone()
+        wallabag_pass: c.wallabag_pass.clone()
+        readeck_url: c.readeck_url.clone()
+        readeck_api_key: c.readeck_api_key.clone()
+        linkwarden_url: c.linkwarden_url.clone()
+        linkwarden_api_key: c.linkwarden_api_key.clone()
+        telemetry_url: c.telemetry_url.clone()
+        telemetry_token: c.telemetry_token.clone()
+        telemetry_enabled: c.telemetry_enabled
+        mcp_mode: c.mcp_mode
+        cloud_mcp_base: c.cloud_mcp_base.clone()
+        cloud_mcp_url: c.cloud_mcp_url.clone()
+        cloud_mcp_token: c.cloud_mcp_token.clone()
+    }
+}
+
+pub fn cloud_credentials_has_any(cc: CloudCredentials) -> bool {
+    !cc.miniflux_url.trim().is_empty()
+        || !cc.miniflux_api_key.trim().is_empty()
+        || !cc.freshrss_url.trim().is_empty()
+        || !cc.freshrss_user.trim().is_empty()
+        || !cc.freshrss_pass.trim().is_empty()
+        || !cc.feedbin_email.trim().is_empty()
+        || !cc.feedbin_pass.trim().is_empty()
+        || !cc.feedly_token.trim().is_empty()
+        || !cc.bazqux_user.trim().is_empty()
+        || !cc.bazqux_pass.trim().is_empty()
+        || !cc.oldreader_user.trim().is_empty()
+        || !cc.oldreader_pass.trim().is_empty()
+        || !cc.nextcloud_url.trim().is_empty()
+        || !cc.nextcloud_user.trim().is_empty()
+        || !cc.nextcloud_pass.trim().is_empty()
+        || !cc.ttrss_url.trim().is_empty()
+        || !cc.ttrss_user.trim().is_empty()
+        || !cc.ttrss_pass.trim().is_empty()
+        || !cc.local_feeds.is_empty()
+        || !cc.karakeep_url.trim().is_empty()
+        || !cc.karakeep_api_key.trim().is_empty()
+        || !cc.readwise_token.trim().is_empty()
+        || !cc.raindrop_token.trim().is_empty()
+        || !cc.wallabag_url.trim().is_empty()
+        || !cc.wallabag_client_id.trim().is_empty()
+        || !cc.wallabag_client_secret.trim().is_empty()
+        || !cc.wallabag_user.trim().is_empty()
+        || !cc.wallabag_pass.trim().is_empty()
+        || !cc.readeck_url.trim().is_empty()
+        || !cc.readeck_api_key.trim().is_empty()
+        || !cc.linkwarden_url.trim().is_empty()
+        || !cc.linkwarden_api_key.trim().is_empty()
+        || !cc.telemetry_url.trim().is_empty()
+        || !cc.telemetry_token.trim().is_empty()
+        || !cc.cloud_mcp_url.trim().is_empty()
+        || !cc.cloud_mcp_token.trim().is_empty()
+}
+
+pub fn config_has_credentials(c: Config) -> bool {
+    cloud_credentials_has_any(cloud_credentials_from_config(c))
+}
+
+pub fn apply_cloud_credentials(mut c: Config, cc: CloudCredentials) -> bool {
+    let before = cloud_credentials_from_config(c)
+    let after_cmp = CloudCredentials { updated_at: before.updated_at, ..cc.clone() }
+    let changed = before != after_cmp
+
+    let feeds: Vec<str> = []
+    for u in cc.local_feeds {
+        feeds.push(u.clone())
+    }
+    c.feed_source = cc.feed_source
+    c.miniflux_url = cc.miniflux_url.clone()
+    c.miniflux_api_key = cc.miniflux_api_key.clone()
+    c.freshrss_url = cc.freshrss_url.clone()
+    c.freshrss_user = cc.freshrss_user.clone()
+    c.freshrss_pass = cc.freshrss_pass.clone()
+    c.feedbin_email = cc.feedbin_email.clone()
+    c.feedbin_pass = cc.feedbin_pass.clone()
+    c.feedly_token = cc.feedly_token.clone()
+    c.bazqux_user = cc.bazqux_user.clone()
+    c.bazqux_pass = cc.bazqux_pass.clone()
+    c.oldreader_user = cc.oldreader_user.clone()
+    c.oldreader_pass = cc.oldreader_pass.clone()
+    c.nextcloud_url = cc.nextcloud_url.clone()
+    c.nextcloud_user = cc.nextcloud_user.clone()
+    c.nextcloud_pass = cc.nextcloud_pass.clone()
+    c.ttrss_url = cc.ttrss_url.clone()
+    c.ttrss_user = cc.ttrss_user.clone()
+    c.ttrss_pass = cc.ttrss_pass.clone()
+    c.local_feeds = move feeds
+    c.save_mode = cc.save_mode
+    c.karakeep_url = cc.karakeep_url.clone()
+    c.karakeep_api_key = cc.karakeep_api_key.clone()
+    c.readwise_token = cc.readwise_token.clone()
+    c.raindrop_token = cc.raindrop_token.clone()
+    c.wallabag_url = cc.wallabag_url.clone()
+    c.wallabag_client_id = cc.wallabag_client_id.clone()
+    c.wallabag_client_secret = cc.wallabag_client_secret.clone()
+    c.wallabag_user = cc.wallabag_user.clone()
+    c.wallabag_pass = cc.wallabag_pass.clone()
+    c.readeck_url = cc.readeck_url.clone()
+    c.readeck_api_key = cc.readeck_api_key.clone()
+    c.linkwarden_url = cc.linkwarden_url.clone()
+    c.linkwarden_api_key = cc.linkwarden_api_key.clone()
+    c.telemetry_url = cc.telemetry_url.clone()
+    c.telemetry_token = cc.telemetry_token.clone()
+    c.telemetry_enabled = cc.telemetry_enabled
+    c.mcp_mode = cc.mcp_mode
+    let base = trim_slash(cc.cloud_mcp_base)
+    c.cloud_mcp_base = if base.is_empty() { CLOUD_MCP_BASE_URL } else { base }
+    c.cloud_mcp_url = cc.cloud_mcp_url.clone()
+    c.cloud_mcp_token = cc.cloud_mcp_token.clone()
+    c.config_updated_at = cc.updated_at
+
+    changed
 }

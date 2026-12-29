@@ -22,6 +22,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                             draw_source_section(s, field_style, mut v, look)
                             draw_save_section(s, field_style, mut v, look)
                             draw_connection_actions(s, mut v, look)
+                            draw_icloud_section(s, mut v, look)
                         }
                         v.col("set_right", native.Style { flex: 1.0, gap: 16.0 }) { v =>
                             draw_notifications_section(s, mut v, look)
@@ -38,6 +39,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                     draw_pro_card(s, mut v, look)
                     draw_telemetry_section(s, field_style, mut v, look)
                     draw_connection_actions(s, mut v, look)
+                    draw_icloud_section(s, mut v, look)
                     draw_reader_prefs(s, mut v, look)
                     draw_icon_section(s, mut v, look)
                 }
@@ -457,6 +459,63 @@ priv fn draw_connection_actions(s: State, mut v: native.View<Msg>, look: Look) {
         let testing = s.testing_miniflux || s.testing_karakeep || s.testing_source || s.testing_save || s.testing_telemetry
         v.button("test_conn", if testing { "Testing…" } else { "Test Connections" }, .TestConnection, native.Style { padding_y: 14.0, radius: 14.0, background: look.surface, border_width: 1.0, border_color: look.line, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
         v.button("demo_btn", if s.demo_mode { "Reload Demo Stack" } else { "Open Demo Stack" }, .LoadDemo, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.muted, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+    }
+}
+
+priv fn draw_icloud_section(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_icloud", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+        v.row("icloud_head", native.Style { justify: .Between, align: .Center }) { v =>
+            v.text("icloud_title", "iCloud Keychain", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            let busy = s.icloud_loading || s.icloud_saving || s.icloud_clearing
+            let pill_txt = if !s.icloud_available {
+                "iOS Only"
+            } else if busy {
+                "Syncing…"
+            } else if !s.config.icloud_sync_enabled {
+                "Off"
+            } else if !s.icloud_error.is_empty() {
+                "Error"
+            } else if s.icloud_last_sync_at > 0 {
+                "Synced"
+            } else {
+                "On"
+            }
+            let pill_tint = if !s.icloud_available || !s.config.icloud_sync_enabled {
+                look.muted
+            } else if !s.icloud_error.is_empty() {
+                look.read
+            } else if busy {
+                look.reader
+            } else if s.icloud_last_sync_at > 0 {
+                look.save
+            } else {
+                look.reader
+            }
+            v.col("icloud_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: pill_tint.fade(0.16) }) { v =>
+                v.text("icp_txt", pill_txt, native.Style { font_size: 11.0, weight: .Bold, color: pill_tint })
+            }
+        }
+        v.row("icloud_sw_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
+            v.col("ic_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("ic_lbl", "Sync Credentials", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("ic_sub", "End-to-end encrypted across your iPhone & iPad via Apple iCloud Keychain. Never sent to Bleedr servers.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("icloud_sync_sw", s.config.icloud_sync_enabled, look.save) { on => .ToggleIcloudSync(on) }
+        }
+        if !s.icloud_error.is_empty() {
+            v.col("icloud_err", native.Style { padding: 11.0, radius: 11.0, background: look.read.fade(0.14) }) { v =>
+                v.text("ice_txt", s.icloud_error, native.Style { font_size: 12.0, line_height: 17.0, color: look.read })
+            }
+        } else if !s.icloud_status.is_empty() {
+            v.text("icloud_status", s.icloud_status, native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+        }
+        if s.config.icloud_sync_enabled && s.icloud_available {
+            let sync_busy = s.icloud_loading || s.icloud_saving
+            v.row("icloud_act_row", native.Style { gap: 8.0, padding_top: 4.0 }) { v =>
+                v.button("icloud_sync_now", if sync_busy { "Syncing…" } else { "Sync Now" }, .SyncIcloudNow, native.Style { flex: 1.0, padding_y: 12.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+                v.button("icloud_clear", if s.icloud_clearing { "Clearing…" } else { "Clear iCloud" }, .AskClearIcloudCredentials, native.Style { flex: 1.0, padding_y: 12.0, radius: 12.0, background: look.read.fade(0.12), color: look.read, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+            }
+        }
     }
 }
 

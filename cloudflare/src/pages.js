@@ -2529,7 +2529,7 @@ export function privacyHtml() {
       <p class="doc-lead">Bleedr is designed to keep your reading private. There are no ads, no third-party analytics SDKs, no tracking pixels, and no user accounts.</p>
       <section class="doc-section">
         <h2>1. Feed &amp; Bookmark Credentials</h2>
-        <p>URLs, usernames, passwords, and API tokens for your feed sources (Miniflux, FreshRSS, Feedbin, Feedly, BazQux, The Old Reader, Nextcloud News, TT-RSS) and save-for-later services (Karakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden) are stored locally on your device and sent directly to the service you configure. They are never sent to Bleedr Cloud.</p>
+        <p>URLs, usernames, passwords, and API tokens for your feed sources (Miniflux, FreshRSS, Feedbin, Feedly, BazQux, The Old Reader, Nextcloud News, TT-RSS) and save-for-later services (Karakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden) are stored locally on your device and sent directly to the service you configure. They are never sent to Bleedr Cloud. On iOS, optional iCloud Keychain sync keeps those credentials end-to-end encrypted across your own Apple devices via Apple&rsquo;s Keychain—still never touching Bleedr servers.</p>
       </section>
       <section class="doc-section">
         <h2>2. On-Device Core Features</h2>

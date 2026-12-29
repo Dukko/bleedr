@@ -37,6 +37,16 @@ function getFileSystem() {
   return tryRequire(() => require('expo-file-system'))
 }
 
+function getBleedrStore() {
+  const expo = tryRequire(() => require('expo'))
+  if (!expo?.requireOptionalNativeModule) return null
+  try {
+    return expo.requireOptionalNativeModule('BleedrStore')
+  } catch {
+    return null
+  }
+}
+
 function trimSlash(raw) {
   return String(raw ?? '').trim().replace(/\/+$/, '')
 }
@@ -447,6 +457,72 @@ services.add('notifications', {
           sub?.remove?.()
         } catch {}
       },
+    }
+  },
+})
+
+services.add('icloud', {
+  async loadCredentials() {
+    const store = getBleedrStore()
+    if (!store?.loadCloudCredentials) {
+      return {
+        ok: false,
+        available: false,
+        found: false,
+        payload: '',
+        error: 'iCloud Keychain requires iOS.',
+      }
+    }
+    try {
+      return await store.loadCloudCredentials()
+    } catch (err) {
+      return {
+        ok: false,
+        available: false,
+        found: false,
+        payload: '',
+        error: String(err?.message ?? err ?? 'iCloud Keychain read failed.'),
+      }
+    }
+  },
+
+  async saveCredentials(payload) {
+    const store = getBleedrStore()
+    if (!store?.saveCloudCredentials) {
+      return {
+        ok: false,
+        available: false,
+        error: 'iCloud Keychain requires iOS.',
+      }
+    }
+    try {
+      return await store.saveCloudCredentials(String(payload ?? ''))
+    } catch (err) {
+      return {
+        ok: false,
+        available: false,
+        error: String(err?.message ?? err ?? 'iCloud Keychain save failed.'),
+      }
+    }
+  },
+
+  async clearCredentials() {
+    const store = getBleedrStore()
+    if (!store?.clearCloudCredentials) {
+      return {
+        ok: false,
+        available: false,
+        error: 'iCloud Keychain requires iOS.',
+      }
+    }
+    try {
+      return await store.clearCloudCredentials()
+    } catch (err) {
+      return {
+        ok: false,
+        available: false,
+        error: String(err?.message ?? err ?? 'iCloud Keychain delete failed.'),
+      }
     }
   },
 })

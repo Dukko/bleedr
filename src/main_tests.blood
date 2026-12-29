@@ -1561,3 +1561,180 @@ test "mark read calibration ignores instant clicks, adapts slower pace, and work
     assert t.app.state.config.reader_wpm_samples == 1
 }
 
+test "icloud keychain pulls credentials on fresh device and starts stack load" {
+    let t = native.Test.open<State, Msg>(State {
+        pro_checked: true
+        pro_product_loaded: true
+        notif_status_loaded: true
+        notif_seen_loaded: true
+        discovery_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    t.reply("storage", 200, "")
+    assert t.app.state.config_loaded
+    assert t.app.state.icloud_loading
+    assert !t.called("icloud", "loadCredentials").is_empty()
+
+    let cc = CloudCredentials {
+        updated_at: 5000
+        feed_source: .Miniflux
+        miniflux_url: "https://mf.icloud.test"
+        miniflux_api_key: "mf-icloud-key"
+        save_mode: .DirectKarakeep
+        karakeep_url: "https://kk.icloud.test"
+        karakeep_api_key: "kk-icloud-key"
+    }
+    let resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: true
+        payload: std.json.encode(cc)
+    })
+    t.reply("icloud", 200, resp)
+    assert !t.app.state.icloud_loading
+    assert t.app.state.config.miniflux_url == "https://mf.icloud.test"
+    assert t.app.state.config.miniflux_api_key == "mf-icloud-key"
+    assert t.app.state.config.karakeep_url == "https://kk.icloud.test"
+    assert t.app.state.config.config_updated_at == 5000
+    assert t.app.state.loading_entries
+    assert t.app.state.icloud_last_sync_at > 0
+}
+
+test "icloud keychain seeds empty cloud and refuses stale overwrite" {
+    let local_cfg = Config {
+        config_updated_at: 2000
+        ..sample_config_direct()
+    }
+    let t = native.Test.open<State, Msg>(State {
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        config: local_cfg.clone()
+    }, draw, on)
+    t.reply("storage", 200, std.json.encode(local_cfg))
+    assert t.app.state.icloud_loading
+    let empty_resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: false
+        payload: ""
+    })
+    t.reply("icloud", 200, empty_resp)
+    assert t.app.state.icloud_saving
+    let save_call = t.called("icloud", "saveCredentials")
+    assert save_call.contains("mf-secret")
+    t.reply("icloud", 200, std.json.encode(IcloudWriteResp { ok: true, available: true }))
+    assert !t.app.state.icloud_saving
+    assert t.app.state.icloud_last_sync_at > 0
+
+    // Manual sync receiving stale cloud data keeps newer local config and pushes local back
+    t.open_tab("root/main/tabs/settings")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_act_row/icloud_sync_now")
+    assert t.app.state.icloud_loading
+    let stale_cc = CloudCredentials {
+        updated_at: 1000
+        feed_source: .Miniflux
+        miniflux_url: "https://old.test"
+        miniflux_api_key: "old-key"
+    }
+    let stale_resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: true
+        payload: std.json.encode(stale_cc)
+    })
+    t.reply("icloud", 200, stale_resp)
+    assert t.app.state.config.miniflux_api_key == "mf-secret"
+    assert t.app.state.icloud_saving
+}
+
+test "icloud keychain applies newer remote credentials while preserving device prefs" {
+    let local_cfg = Config {
+        config_updated_at: 1000
+        reader_size: 22.0
+        notifications_enabled: true
+        ..sample_config_direct()
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: local_cfg
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_act_row/icloud_sync_now")
+    let newer_cc = CloudCredentials {
+        updated_at: 3000
+        feed_source: .Miniflux
+        miniflux_url: "https://miniflux.test"
+        miniflux_api_key: "mf-rotated-key"
+        save_mode: .DirectKarakeep
+        karakeep_url: "https://karakeep.test"
+        karakeep_api_key: "kk-secret"
+        telemetry_url: "https://data.test/events"
+        telemetry_token: "tel-secret"
+        telemetry_enabled: true
+        mcp_mode: .SelfHosted
+    }
+    let resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: true
+        payload: std.json.encode(newer_cc)
+    })
+    t.reply("icloud", 200, resp)
+    assert t.app.state.config.miniflux_api_key == "mf-rotated-key"
+    assert t.app.state.config.config_updated_at == 3000
+    assert t.app.state.config.reader_size == 22.0
+    assert t.app.state.config.notifications_enabled
+}
+
+test "icloud keychain toggle off pauses sync and clear asks confirmation" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_act_row/icloud_clear")
+    t.reply("alert", 1, "")
+    assert t.app.state.icloud_clearing
+    assert !t.called("icloud", "clearCredentials").is_empty()
+    t.reply("icloud", 200, std.json.encode(IcloudWriteResp { ok: true, available: true }))
+    assert !t.app.state.icloud_clearing
+    assert t.app.state.icloud_status.contains("Removed")
+
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_sw_row/icloud_sync_sw", false)
+    assert !t.app.state.config.icloud_sync_enabled
+    assert t.app.state.icloud_status.contains("Paused")
+}
+
+test "legacy config json without icloud fields decodes with defaults" {
+    let legacy = "{\"miniflux_url\":\"https://mf.legacy\",\"miniflux_api_key\":\"k123\"}"
+    let cfg = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert cfg.miniflux_url == "https://mf.legacy"
+    assert cfg.icloud_sync_enabled
+    assert cfg.config_updated_at == 0
+}
+
+

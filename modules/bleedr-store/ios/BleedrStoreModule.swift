@@ -1,8 +1,12 @@
 import ExpoModulesCore
+import Security
 import StoreKit
 import UIKit
 
 public final class BleedrStoreModule: Module {
+  private static let keychainService = "com.drukhal.bleedr.icloud.credentials"
+  private static let keychainAccount = "credentials_v1"
+
   private var updatesTask: Task<Void, Never>?
   private var keyObserver: NSObjectProtocol?
 
@@ -134,6 +138,84 @@ public final class BleedrStoreModule: Module {
       }
       return ["ok": true, "icon": current]
     }
+
+    AsyncFunction("loadCloudCredentials") { () -> [String: Any] in
+      let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: Self.keychainService,
+        kSecAttrAccount as String: Self.keychainAccount,
+        kSecAttrSynchronizable as String: kCFBooleanTrue!,
+        kSecReturnData as String: kCFBooleanTrue!,
+        kSecMatchLimit as String: kSecMatchLimitOne
+      ]
+      var item: CFTypeRef?
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
+      if status == errSecSuccess {
+        let data = item as? Data ?? Data()
+        let payload = String(data: data, encoding: .utf8) ?? ""
+        return ["ok": true, "available": true, "found": true, "payload": payload, "error": ""]
+      }
+      if status == errSecItemNotFound {
+        return ["ok": true, "available": true, "found": false, "payload": "", "error": ""]
+      }
+      if status == errSecMissingEntitlement {
+        return ["ok": false, "available": false, "found": false, "payload": "", "error": "Keychain unavailable in this build."]
+      }
+      return ["ok": false, "available": true, "found": false, "payload": "", "error": Self.keychainErrorMessage(status)]
+    }
+
+    AsyncFunction("saveCloudCredentials") { (payload: String) -> [String: Any] in
+      guard let data = payload.data(using: .utf8) else {
+        return ["ok": false, "available": true, "error": "Could not encode credentials."]
+      }
+      let matchQuery: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: Self.keychainService,
+        kSecAttrAccount as String: Self.keychainAccount,
+        kSecAttrSynchronizable as String: kCFBooleanTrue!
+      ]
+      let attrsToUpdate: [String: Any] = [
+        kSecValueData as String: data,
+        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        kSecAttrLabel as String: "Bleedr Credentials"
+      ]
+      var status = SecItemUpdate(matchQuery as CFDictionary, attrsToUpdate as CFDictionary)
+      if status == errSecItemNotFound {
+        var addQuery = matchQuery
+        for (k, v) in attrsToUpdate {
+          addQuery[k] = v
+        }
+        status = SecItemAdd(addQuery as CFDictionary, nil)
+      }
+      if status == errSecSuccess {
+        return ["ok": true, "available": true, "error": ""]
+      }
+      if status == errSecMissingEntitlement {
+        return ["ok": false, "available": false, "error": "Keychain unavailable in this build."]
+      }
+      return ["ok": false, "available": true, "error": Self.keychainErrorMessage(status)]
+    }
+
+    AsyncFunction("clearCloudCredentials") { () -> [String: Any] in
+      let matchQuery: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: Self.keychainService,
+        kSecAttrAccount as String: Self.keychainAccount,
+        kSecAttrSynchronizable as String: kCFBooleanTrue!
+      ]
+      let status = SecItemDelete(matchQuery as CFDictionary)
+      if status == errSecSuccess || status == errSecItemNotFound {
+        return ["ok": true, "available": true, "error": ""]
+      }
+      return ["ok": false, "available": status != errSecMissingEntitlement, "error": Self.keychainErrorMessage(status)]
+    }
+  }
+
+  private static func keychainErrorMessage(_ status: OSStatus) -> String {
+    if let msg = SecCopyErrorMessageString(status, nil) as String?, !msg.isEmpty {
+      return msg
+    }
+    return "Keychain error \(status)"
   }
 
   @MainActor

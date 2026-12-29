@@ -12,6 +12,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 start_fetch_entries(mut s)
                 sync_background_task(s, mut cmds)
             }
+            if s.config.icloud_sync_enabled && !s.icloud_boot_checked {
+                s.icloud_boot_checked = true
+                start_icloud_pull(mut s, false)
+            }
             sync_badge(mut s, mut cmds)
             finish_boot_if_ready(mut s)
         }
@@ -600,7 +604,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if url.starts_with("https://") || url.starts_with("http://") {
                 if !s.config.local_feeds.contains(url) {
                     s.config.local_feeds.push(url)
-                    cmds.save("bleedr_config", std.json.encode(s.config))
+                    save_credentials_config(mut s, mut cmds)
                 }
                 s.new_feed_input = ""
                 show_toast(mut s, "Feed added")
@@ -615,7 +619,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                     if i != idx { next.push(s.config.local_feeds[i].clone()) }
                 }
                 s.config.local_feeds = move next
-                cmds.save("bleedr_config", std.json.encode(s.config))
+                save_credentials_config(mut s, mut cmds)
             }
         }
         .SetOpmlInput(text) => { s.opml_input = move text }
@@ -629,7 +633,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 }
             }
             s.opml_input = ""
-            cmds.save("bleedr_config", std.json.encode(s.config))
+            save_credentials_config(mut s, mut cmds)
             show_toast(mut s, if added > 0 { "Imported $added OPML feeds" } else { "No new xmlUrl entries found" })
         }
         .AddStarterFeeds => {
@@ -637,7 +641,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             for u in starters {
                 if !s.config.local_feeds.contains(u) { s.config.local_feeds.push(u.clone()) }
             }
-            cmds.save("bleedr_config", std.json.encode(s.config))
+            save_credentials_config(mut s, mut cmds)
             show_toast(mut s, "Added starter OPDS & RSS feeds")
         }
         .SetSaveMode(mode) => {
@@ -704,7 +708,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .SetMcpMode(mode) => {
             s.config.mcp_mode = mode
-            cmds.save("bleedr_config", std.json.encode(s.config))
+            save_credentials_config(mut s, mut cmds)
         }
         .SetCloudMcpBase(text) => { s.config.cloud_mcp_base = move text }
         .ProvisionCloudMcp => {
@@ -738,7 +742,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.config.cloud_mcp_url = res.mcp_url
                 s.config.cloud_mcp_token = res.token
                 s.cloud_error = ""
-                cmds.save("bleedr_config", std.json.encode(s.config))
+                save_credentials_config(mut s, mut cmds)
                 cmds.haptic(.Success)
                 show_toast(mut s, if rotated { "Cloud MCP link rotated" } else { "Cloud MCP link ready" })
             } else {
@@ -884,7 +888,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.config.telemetry_url = trim_slash(s.config.telemetry_url)
             s.config.cloud_mcp_base = trim_slash(s.config.cloud_mcp_base)
             if s.config.cloud_mcp_base.is_empty() { s.config.cloud_mcp_base = CLOUD_MCP_BASE_URL }
-            cmds.save("bleedr_config", std.json.encode(s.config))
+            save_credentials_config(mut s, mut cmds)
             sync_badge(mut s, mut cmds)
             sync_background_task(s, mut cmds)
             if s.config.source_ready() {
@@ -1075,6 +1079,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                             s.auto_check_seq += 1
                         }
                     }
+                }
+            }
+            if s.config_loaded && s.config.icloud_sync_enabled && s.icloud_available && !s.icloud_loading && !s.icloud_saving {
+                if !(s.place is .Settings) || !config_has_credentials(s.config) {
+                    start_icloud_pull(mut s, false)
                 }
             }
         }
@@ -1377,7 +1386,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .UnsubscribeLocalFeed(feed_url) => {
             s.config.local_feeds.retain { u => u != feed_url }
             s.discovery.subscribed_urls.retain { u => u != feed_url }
-            cmds.save("bleedr_config", std.json.encode(s.config))
+            save_credentials_config(mut s, mut cmds)
             cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             show_toast(mut s, "Removed local feed")
             cmds.haptic(.Success)
@@ -1485,6 +1494,197 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if target.title.is_empty() && target.feed_url.is_empty() && target.id == 0 { return }
             handle_unsubscribe_feed(mut s, mut cmds, target)
         }
+        .ToggleIcloudSync(on) => {
+            s.config.icloud_sync_enabled = on
+            s.icloud_error = ""
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if on {
+                start_icloud_pull(mut s, true)
+                cmds.haptic(.Light)
+            } else {
+                s.icloud_loading = false
+                s.icloud_saving = false
+                s.icloud_manual_sync = false
+                s.icloud_status = "Paused on this device"
+                show_toast(mut s, "iCloud Keychain sync paused")
+            }
+        }
+        .SyncIcloudNow => {
+            if !s.config.icloud_sync_enabled {
+                s.config.icloud_sync_enabled = true
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+            start_icloud_pull(mut s, true)
+            cmds.haptic(.Light)
+        }
+        .IcloudLoaded(ok, body) => handle_icloud_loaded(mut s, mut cmds, ok, body)
+        .IcloudSaved(ok, body) => handle_icloud_saved(mut s, ok, body, cmds.time())
+        .AskClearIcloudCredentials => {
+            cmds.ask("Remove credentials from iCloud?", "This deletes your synced copy from iCloud Keychain. Credentials stored on this device stay untouched.", [
+                native.Choice<Msg> { label: "Cancel", msg: .CancelClearIcloudCredentials, cancel: true }
+                native.Choice<Msg> { label: "Remove", msg: .ConfirmClearIcloudCredentials, danger: true }
+            ])
+        }
+        .ConfirmClearIcloudCredentials => {
+            s.icloud_clear_seq += 1
+            s.icloud_clearing = true
+            s.icloud_error = ""
+        }
+        .CancelClearIcloudCredentials => ()
+        .IcloudCleared(ok, body) => {
+            s.icloud_clearing = false
+            let resp = if ok && !body.is_empty() {
+                std.json.decode<IcloudWriteResp>(body) catch { _ => IcloudWriteResp {} }
+            } else {
+                IcloudWriteResp {}
+            }
+            if ok && resp.ok {
+                s.icloud_last_sync_at = 0
+                s.icloud_error = ""
+                s.icloud_status = "Removed from iCloud Keychain"
+                show_toast(mut s, "Cleared iCloud Keychain copy")
+                cmds.haptic(.Success)
+            } else {
+                s.icloud_available = if !ok || body.is_empty() { false } else { resp.available }
+                s.icloud_error = if !resp.error.is_empty() { resp.error } else { "Could not clear iCloud Keychain." }
+            }
+        }
+    }
+}
+
+priv fn start_icloud_pull(mut s: State, manual: bool) {
+    if !s.config.icloud_sync_enabled { return }
+    s.icloud_manual_sync = manual
+    s.icloud_error = ""
+    s.icloud_seq += 1
+    s.icloud_loading = true
+}
+
+priv fn start_icloud_push(mut s: State) {
+    if !s.config.icloud_sync_enabled || !s.icloud_available { return }
+    if !config_has_credentials(s.config) { return }
+    s.icloud_error = ""
+    s.icloud_save_seq += 1
+    s.icloud_saving = true
+}
+
+priv fn save_credentials_config(mut s: State, mut cmds: native.Cmds<Msg>) {
+    s.config.config_updated_at = cmds.time()
+    cmds.save("bleedr_config", std.json.encode(s.config))
+    if s.config.icloud_sync_enabled && s.icloud_available && config_has_credentials(s.config) {
+        start_icloud_push(mut s)
+    }
+}
+
+priv fn handle_icloud_loaded(mut s: State, mut cmds: native.Cmds<Msg>, ok: bool, body: str) {
+    let manual = s.icloud_manual_sync
+    s.icloud_loading = false
+    s.icloud_manual_sync = false
+    if !ok || body.is_empty() {
+        s.icloud_available = false
+        if manual {
+            s.icloud_error = "iCloud Keychain is unavailable on this device."
+            show_toast(mut s, "iCloud Keychain unavailable")
+        }
+        return
+    }
+    let resp = std.json.decode<IcloudLoadResp>(body) catch { _ => IcloudLoadResp {} }
+    s.icloud_available = resp.available
+    if !resp.available || !resp.ok {
+        s.icloud_error = if !resp.error.is_empty() { resp.error } else { "iCloud Keychain unavailable." }
+        if manual { show_toast(mut s, "iCloud Keychain unavailable") }
+        return
+    }
+    s.icloud_error = ""
+    let local_has = config_has_credentials(s.config)
+    if !resp.found || resp.payload.is_empty() {
+        if local_has {
+            if s.config.config_updated_at == 0 {
+                s.config.config_updated_at = cmds.time()
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+            start_icloud_push(mut s)
+            if manual { show_toast(mut s, "Backing up credentials to iCloud…") }
+        } else {
+            s.icloud_status = "Ready · syncs automatically once you save a source"
+            if manual { show_toast(mut s, "No credentials in iCloud yet") }
+        }
+        return
+    }
+    let cc = std.json.decode<CloudCredentials>(resp.payload) catch {
+        _ => {
+            s.icloud_error = "Could not decode synced credentials."
+            return
+        }
+    }
+    let cloud_has = cloud_credentials_has_any(cc)
+    if !cloud_has {
+        if local_has {
+            if s.config.config_updated_at == 0 {
+                s.config.config_updated_at = cmds.time()
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+            start_icloud_push(mut s)
+            if manual { show_toast(mut s, "Backing up credentials to iCloud…") }
+        } else {
+            s.icloud_status = "Ready · syncs automatically once you save a source"
+        }
+        return
+    }
+    if !local_has || (cc.updated_at > s.config.config_updated_at && cc.updated_at > 0) {
+        let changed = apply_cloud_credentials(mut s.config, cc)
+        cmds.save("bleedr_config", std.json.encode(s.config))
+        s.icloud_last_sync_at = cmds.time()
+        s.icloud_status = "Synced from iCloud Keychain"
+        if changed {
+            s.freshrss_auth = ""
+            s.freshrss_token = ""
+            s.feedly_user_id = ""
+            s.ttrss_sid = ""
+            s.wallabag_token = ""
+            sync_badge(mut s, mut cmds)
+            sync_background_task(s, mut cmds)
+            if !s.demo_mode && s.config.source_ready() {
+                start_fetch_entries(mut s)
+            }
+            show_toast(mut s, "Credentials synced from iCloud")
+            cmds.haptic(.Success)
+        } else if manual {
+            show_toast(mut s, "Credentials up to date")
+        }
+        return
+    }
+    if local_has && s.config.config_updated_at > cc.updated_at {
+        start_icloud_push(mut s)
+        if manual { show_toast(mut s, "Updating iCloud Keychain…") }
+        return
+    }
+    if manual && s.config.config_updated_at == 0 && cloud_credentials_from_config(s.config) != cc {
+        s.config.config_updated_at = cmds.time()
+        cmds.save("bleedr_config", std.json.encode(s.config))
+        start_icloud_push(mut s)
+        show_toast(mut s, "Updating iCloud Keychain…")
+        return
+    }
+    s.icloud_last_sync_at = cmds.time()
+    s.icloud_status = "Up to date with iCloud Keychain"
+    if manual { show_toast(mut s, "Credentials up to date") }
+}
+
+priv fn handle_icloud_saved(mut s: State, ok: bool, body: str, now: i64) {
+    s.icloud_saving = false
+    if !ok || body.is_empty() {
+        s.icloud_available = false
+        return
+    }
+    let resp = std.json.decode<IcloudWriteResp>(body) catch { _ => IcloudWriteResp {} }
+    s.icloud_available = resp.available
+    if resp.ok {
+        s.icloud_error = ""
+        s.icloud_last_sync_at = if now > 0 { now } else { 1 }
+        s.icloud_status = "Synced to iCloud Keychain"
+    } else {
+        s.icloud_error = if !resp.error.is_empty() { resp.error } else { "Could not save credentials to iCloud." }
     }
 }
 
@@ -1560,7 +1760,7 @@ priv fn handle_subscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, feed_url
         .LocalFeeds => {
             if !s.config.local_feeds.contains(clean) {
                 s.config.local_feeds.push(clean.clone())
-                cmds.save("bleedr_config", std.json.encode(s.config))
+                save_credentials_config(mut s, mut cmds)
             }
             show_toast(mut s, "Subscribed to $title")
         }
@@ -1672,7 +1872,7 @@ priv fn handle_unsubscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, target
     match s.config.feed_source {
         .LocalFeeds => {
             s.config.local_feeds.retain { u => trim_slash(ascii_lower_str(u.clone())) != low_u }
-            cmds.save("bleedr_config", std.json.encode(s.config))
+            save_credentials_config(mut s, mut cmds)
             cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             show_toast(mut s, "Removed ${target.title}")
         }
@@ -2463,6 +2663,16 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
     }
     if !s.notif_seen_loaded {
         v.call("load_notif_seen", "storage", "get", "[\"bleedr_notif_seen\"]") { move r => .LoadedNotifSeen(r.ok, r.body.clone()) }
+    }
+    if s.icloud_loading {
+        v.call("icloud_load_${s.icloud_seq}", "icloud", "loadCredentials", "[]") { move r => .IcloudLoaded(r.ok, r.body.clone()) }
+    }
+    if s.icloud_saving {
+        let payload = std.json.encode(cloud_credentials_from_config(s.config))
+        v.call("icloud_save_${s.icloud_save_seq}", "icloud", "saveCredentials", "[${native.quoted(payload)}]") { move r => .IcloudSaved(r.ok, r.body.clone()) }
+    }
+    if s.icloud_clearing {
+        v.call("icloud_clear_${s.icloud_clear_seq}", "icloud", "clearCredentials", "[]") { move r => .IcloudCleared(r.ok, r.body.clone()) }
     }
     if !s.notif_status_loaded {
         v.call("notif_status", "notifications", "status", "[]") { move r => .NotifStatusLoaded(r.ok, r.body.clone()) }
