@@ -128,6 +128,13 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
             v.text("subtitle", sub, native.Style { font_size: 13.0, color: look.muted })
         }
         v.row("header_actions", native.Style { gap: 8.0, align: .Center }) { v =>
+            if s.config.source_ready() && !s.demo_mode {
+                let is_fy = s.config.sort_order is .ForYou
+                v.col("sort_pill", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: if is_fy { look.reader.fade(0.16) } else { look.surface_alt }, border_width: 1.0, border_color: if is_fy { look.reader.fade(0.4) } else { look.line }, press_opacity: 0.65 }) { v =>
+                    v.on_press(.CycleSortOrder)
+                    v.text("sort_lbl", sort_order_label(s.config.sort_order), native.Style { font_size: 11.0, weight: .Bold, color: if is_fy { look.reader } else { look.muted } })
+                }
+            }
             if failed > 0 {
                 v.col("sync_err", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.read.fade(0.16), press_opacity: 0.6 }) { v =>
                     v.on_press(.RetryFailedJobs)
@@ -420,6 +427,7 @@ priv fn draw_caught_up(s: State, mut v: native.View<Msg>, look: Look) {
                 }
                 v.button("ref_done", if s.demo_mode { "Replay Demo" } else { "Check for New" }, .Refresh, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold })
             }
+            v.button("see_discover", "Explore Recommended Feeds", .OpenDiscover, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.save.fade(0.14), color: look.save, font_size: 14.0, weight: .Semibold })
             v.button("see_insights", "View Reading Insights", .ShowTab(.Insights), native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold })
             if s.demo_mode {
                 v.button("exit_demo", "Exit Demo Mode", .ExitDemo, native.Style { width_pct: 100.0, padding_y: 12.0, radius: 14.0, background: native.CLEAR, color: look.muted, font_size: 14.0, weight: .Medium })

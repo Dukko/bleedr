@@ -322,10 +322,55 @@ pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
             content
             reading_time: estimate_mins(content)
             tags
-            feed: FeedInfo { id: feed_id, title: feed_title.clone(), site_url: source_url.clone() }
+            feed: FeedInfo { id: feed_id, title: feed_title.clone(), site_url: source_url.clone(), feed_url: source_url.clone() }
         })
     }
     entries
+}
+
+pub fn extract_rss_feed_link(html: str, base_url: str) -> str {
+    let fallback = ""
+    let pos: u64 = 0
+    while pos < html.len() {
+        let hit = find_sub(html, "<link", pos)
+        if hit < 0 { break }
+        let start = hit.to_u64()
+        let after = start + 5
+        if after >= html.len() { break }
+        let ch = html.byte(after)
+        if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+            pos = after
+            continue
+        }
+        let gt = xml_tag_end(html, after)
+        let rel = ascii_lower_str(xml_attr(html, after, gt, "rel"))
+        let mime = ascii_lower_str(xml_attr(html, after, gt, "type"))
+        let href = xml_attr(html, after, gt, "href")
+        if rel.contains("alternate") && !href.is_empty() {
+            let resolved = resolve_url(href, base_url)
+            if !resolved.is_empty() {
+                if mime.contains("rss+xml") || mime.contains("atom+xml") || mime.contains("feed+json") || mime.contains("json+feed") {
+                    return resolved
+                }
+                let low_u = ascii_lower_str(resolved)
+                if fallback.is_empty() && (low_u.ends_with(".xml") || low_u.ends_with("/feed") || low_u.ends_with("/rss") || low_u.ends_with("/atom.xml") || low_u.ends_with("/rss.xml") || low_u.ends_with("/index.xml")) {
+                    fallback = resolved
+                }
+            }
+        }
+        pos = if gt < html.len() { gt + 1 } else { html.len() }
+    }
+    fallback
+}
+
+pub fn ascii_lower_str(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        out.push_byte(xml_ascii_lower(raw.byte(i)))
+        i += 1
+    }
+    out.to_str() catch { _ => raw.clone() }
 }
 
 pub fn parse_client_login_auth(body: str) -> str {

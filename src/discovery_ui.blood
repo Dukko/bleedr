@@ -1,0 +1,447 @@
+namespace app
+
+pub fn pending_suggestion_count(s: State) -> u64 {
+    let n: u64 = 0
+    for item in s.agent_suggestions {
+        if item.status == "pending" || item.status.is_empty() { n += 1 }
+    }
+    n
+}
+
+pub fn draw_discover_screen(s: State, mut v: native.View<Msg>, look: Look) {
+    let split = is_tablet_split(v.env)
+    let max_w: f32 = if split { 1040.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
+    v.stack("discover_nav") { v =>
+        v.screen("discover_home", native.Screen {
+            title: "Discover"
+            large_title: true
+            right: "Refresh"
+            tint: look.reader
+            background: look.paper
+        }) { v =>
+            v.on_right(.RefreshDiscover)
+            v.scroll("discover_scroll", native.Style {
+                padding_left: page_left(v.env, max_w, 18.0)
+                padding_right: page_right(v.env, max_w, 18.0)
+                padding_top: 12.0
+                padding_bottom: v.env.bottom + 36.0
+                gap: 14.0
+            }) { v =>
+                draw_discover_body(s, split, mut v, look)
+            }
+        }
+    }
+}
+
+pub fn draw_discover_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    let max_w: f32 = if is_tablet_split(v.env) { 720.0 } else if is_wide_screen(v.env) { 620.0 } else { 600.0 }
+    v.screen("discover_sheet", native.Screen {
+        presentation: .Sheet
+        grabber: true
+        title: "Discover"
+        right: "Refresh"
+        tint: look.reader
+        background: look.paper
+    }) { v =>
+        v.on_back(.CloseDiscoverSheet)
+        v.on_right(.RefreshDiscover)
+        v.scroll("ds_scroll", native.Style {
+            padding_left: page_left(v.env, max_w, 18.0)
+            padding_right: page_right(v.env, max_w, 18.0)
+            padding_top: 14.0
+            padding_bottom: v.env.bottom + 36.0
+            gap: 14.0
+        }) { v =>
+            draw_discover_body(s, false, mut v, look)
+        }
+    }
+}
+
+priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look: Look) {
+    let now = s.last_checked_at
+    let resolved = resolve_usage_events(s.usage_log)
+    let recs = rank_feed_recommendations(s, now, 10)
+    let noisy = compute_noisy_feeds(resolved.clone(), s.discovery.dismissed_hygiene)
+    let cold_start = resolved.len() < 10
+    let cited = visible_cited_sources(s)
+    let pending_agents: Vec<AgentSuggestion> = []
+    for item in s.agent_suggestions {
+        if item.status == "pending" || item.status.is_empty() {
+            pending_agents.push(item.clone())
+        }
+    }
+
+    if cold_start || !s.discovery.starter_topics.is_empty() {
+        draw_topic_seed_card(s, cold_start, resolved.len(), mut v, look)
+    }
+
+    if split {
+        v.row("disc_cols", native.Style { gap: 16.0, align: .Start }) { v =>
+            v.col("disc_left", native.Style { flex: 1.0, gap: 14.0 }) { v =>
+                draw_feeds_for_you_section(s, recs, mut v, look)
+            }
+            v.col("disc_right", native.Style { flex: 1.0, gap: 14.0 }) { v =>
+                draw_agent_picks_section(s, pending_agents, mut v, look)
+                draw_cited_sources_section(cited, mut v, look)
+                if !noisy.is_empty() {
+                    draw_noisy_feeds_card("hygiene_card", s, noisy, mut v, look)
+                }
+            }
+        }
+    } else {
+        draw_agent_picks_section(s, pending_agents, mut v, look)
+        draw_feeds_for_you_section(s, recs, mut v, look)
+        draw_cited_sources_section(cited, mut v, look)
+        if !noisy.is_empty() {
+            draw_noisy_feeds_card("hygiene_card", s, noisy, mut v, look)
+        }
+    }
+}
+
+priv fn visible_cited_sources(s: State) -> Vec<CitedSource> {
+    let out: Vec<CitedSource> = []
+    for c in s.discovery.cited_sources {
+        if is_feed_subscribed(s, c.feed_url, c.domain, c.domain) { continue }
+        if is_feed_dismissed(s, c.feed_url, c.domain) { continue }
+        if is_feed_dismissed(s, c.sample_url, c.domain) { continue }
+        out.push(c.clone())
+        if out.len() >= 8 { break }
+    }
+    out
+}
+
+priv fn draw_topic_seed_card(s: State, cold_start: bool, signal_count: u64, mut v: native.View<Msg>, look: Look) {
+    v.col("seed_card", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        radius: 20.0
+        padding: 18.0
+        gap: 10.0
+    }) { v =>
+        v.row("seed_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.text("sd_title", if cold_start { "Seed Your Interests" } else { "Focus Topics" }, native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
+            v.text("sd_sig", "$signal_count signals", native.Style { font_size: 11.0, weight: .Semibold, color: look.muted, tabular: true })
+        }
+        v.text("sd_desc", if cold_start { "Tap topics you enjoy to seed picks right away. Your swipes and reads refine recommendations automatically." } else { "Boost extra topics alongside your reading taste signals." }, native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
+        let opts = starter_topic_options()
+        v.row("sd_pills", native.Style { gap: 8.0, wrap: true }) { v =>
+            for i in 0..opts.len() {
+                let topic = opts[i].clone()
+                let active = s.discovery.starter_topics.contains(topic)
+                v.col("tp_$i", native.Style {
+                    padding_x: 11.0
+                    padding_y: 7.0
+                    radius: 10.0
+                    background: if active { look.ink } else { look.surface_alt }
+                    border_width: 1.0
+                    border_color: if active { look.ink } else { look.line }
+                    press_opacity: 0.7
+                }) { v =>
+                    v.on_press(.ToggleStarterTopic(topic.clone()))
+                    v.text("lbl", "#$topic", native.Style { font_size: 12.0, weight: .Semibold, color: if active { look.paper } else { look.ink } })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_agent_picks_section(s: State, picks: Vec<AgentSuggestion>, mut v: native.View<Msg>, look: Look) {
+    let mcp_configured = s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready()
+    if picks.is_empty() && !mcp_configured { return }
+    v.col("agent_card", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.reader.fade(0.35)
+        radius: 20.0
+        padding: 18.0
+        gap: 12.0
+    }) { v =>
+        v.row("ag_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.text("ag_title", "Agent Picks", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+            if s.loading_suggestions {
+                v.spinner("ag_spin", look.reader)
+            } else if !picks.is_empty() {
+                v.col("ag_cnt", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.reader.fade(0.14) }) { v =>
+                    v.text("c", "${picks.len()} new", native.Style { font_size: 11.0, weight: .Bold, color: look.reader, tabular: true })
+                }
+            }
+        }
+        if !s.suggestions_error.is_empty() {
+            v.text("ag_err", s.suggestions_error, native.Style { font_size: 12.0, color: look.muted })
+        }
+        if picks.is_empty() {
+            v.text("ag_empty", "Connect Claude, Cursor, or another MCP client to call suggest_feeds or suggest_articles — curated web picks appear here automatically.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        } else {
+            for i in 0..picks.len() {
+                let item = picks[i].clone()
+                let is_article = item.kind == "article"
+                let border_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+                let pad_top: f32 = if i == 0 { 0.0 } else { 12.0 }
+                v.col("ap_${item.id}", native.Style { gap: 8.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
+                    v.row("ap_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                        v.lines("ap_t", if !item.title.is_empty() { item.title.clone() } else { item.url.clone() }, 2, native.Style { flex: 1.0, font: .Serif, font_size: 16.0, line_height: 21.0, weight: .Bold, color: look.ink })
+                        let kind_lbl = if is_article { "ARTICLE" } else { "FEED" }
+                        v.col("ap_badge", native.Style { padding_x: 7.0, padding_y: 3.0, radius: 6.0, background: look.surface_alt }) { v =>
+                            v.text("kb", kind_lbl, native.Style { font_size: 9.0, weight: .Bold, color: look.muted, letter_spacing: 0.5 })
+                        }
+                    }
+                    let src_meta = if !item.source_agent.is_empty() {
+                        "${domain_of(item.url)} · via ${item.source_agent}"
+                    } else {
+                        domain_of(item.url)
+                    }
+                    if !src_meta.is_empty() {
+                        v.text("ap_meta", src_meta, native.Style { font_size: 11.0, color: look.muted })
+                    }
+                    if !item.reason.is_empty() {
+                        v.text("ap_why", item.reason, native.Style { font_size: 13.0, line_height: 18.0, color: look.ink.fade(0.82) })
+                    }
+                    v.row("ap_btns", native.Style { gap: 8.0, align: .Center }) { v =>
+                        if is_article {
+                            v.button("ap_open", "Open", .AcceptArticleSuggestion(item.id), native.Style { flex: 1.0, padding_y: 9.0, radius: 10.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                            v.button("ap_save", "Save", .SaveArticleSuggestion(item.id), native.Style { flex: 1.0, padding_y: 9.0, radius: 10.0, background: look.save, color: native.WHITE, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                        } else {
+                            let ftitle = if !item.feed_title.is_empty() { item.feed_title.clone() } else { item.title.clone() }
+                            v.button("ap_prev", "Preview", .OpenFeedPreview(ftitle.clone(), item.url.clone(), item.site_url.clone(), item.reason.clone(), item.id), native.Style { flex: 1.0, padding_y: 9.0, radius: 10.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                            v.button("ap_sub", "Subscribe", .SubscribeFeed(item.url.clone(), ftitle.clone(), item.id), native.Style { flex: 1.0, padding_y: 9.0, radius: 10.0, background: look.save, color: native.WHITE, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                        }
+                        draw_dismiss_x("ap_dis", item.url.clone(), item.id, mut v, look)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_feeds_for_you_section(s: State, recs: Vec<FeedRec>, mut v: native.View<Msg>, look: Look) {
+    v.col("recs_card", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        radius: 20.0
+        padding: 18.0
+        gap: 14.0
+    }) { v =>
+        v.row("rc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.text("rc_title", "Feeds for You", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+            if s.loading_catalog {
+                v.spinner("cat_spin", look.muted)
+            } else {
+                v.text("rc_cnt", "${recs.len()} picks", native.Style { font_size: 12.0, color: look.muted, tabular: true })
+            }
+        }
+        if recs.is_empty() {
+            v.text("rc_empty", "You've subscribed to or dismissed everything in the current catalog. Check Cited by Articles You Loved below or connect an MCP agent for live web picks.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        } else {
+            for i in 0..recs.len() {
+                let rec = recs[i].clone()
+                let f = rec.feed.clone()
+                let border_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+                let pad_top: f32 = if i == 0 { 0.0 } else { 14.0 }
+                let already_sub = is_feed_subscribed(s, f.url, f.domain, f.title)
+                v.col("rec_$i", native.Style { gap: 7.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
+                    v.row("rec_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                        v.col("rec_titles", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                            v.lines("rec_name", f.title, 1, native.Style { font: .Serif, font_size: 17.0, weight: .Bold, color: look.ink })
+                            v.text("rec_dom", "${f.domain} · ${f.style}", native.Style { font_size: 11.0, color: look.muted })
+                        }
+                        if rec.is_stretch {
+                            v.col("stretch_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.amber.fade(0.16) }) { v =>
+                                v.text("st_txt", "Adjacent", native.Style { font_size: 10.0, weight: .Bold, color: look.amber })
+                            }
+                        }
+                    }
+                    v.text("rec_desc", f.description, native.Style { font_size: 13.0, line_height: 19.0, color: look.ink.fade(0.84) })
+                    v.row("rec_why_row", native.Style { padding_x: 9.0, padding_y: 5.0, radius: 8.0, background: look.surface_alt }) { v =>
+                        v.text("rec_why", rec.reason, native.Style { flex: 1.0, font_size: 11.0, weight: .Medium, color: look.muted })
+                    }
+                    v.row("rec_btns", native.Style { gap: 8.0, align: .Center, padding_top: 2.0 }) { v =>
+                        v.button("rec_prev", "Preview", .OpenFeedPreview(f.title.clone(), f.url.clone(), f.site_url.clone(), rec.reason.clone(), 0), native.Style { flex: 1.0, padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                        if already_sub {
+                            v.col("rec_sub_done", native.Style { flex: 1.0, padding_y: 10.0, radius: 11.0, background: look.save.fade(0.14), align: .Center }) { v =>
+                                v.text("sd_l", "Subscribed", native.Style { font_size: 13.0, weight: .Semibold, color: look.save })
+                            }
+                        } else {
+                            v.button("rec_sub", "Subscribe", .SubscribeFeed(f.url.clone(), f.title.clone(), 0), native.Style { flex: 1.0, padding_y: 10.0, radius: 11.0, background: look.ink, color: look.paper, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                        }
+                        draw_dismiss_x("rec_dis", f.url.clone(), 0, mut v, look)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_cited_sources_section(cited: Vec<CitedSource>, mut v: native.View<Msg>, look: Look) {
+    v.col("cited_card", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        radius: 20.0
+        padding: 18.0
+        gap: 12.0
+    }) { v =>
+        v.text("ct_title", "Cited by Articles You Loved", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        if cited.is_empty() {
+            v.text("ct_empty", "When you read (≥25%) or save articles, Bleedr privately mines linked indie blogs so you can discover who your favorite authors cite.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        } else {
+            for i in 0..cited.len() {
+                let c = cited[i].clone()
+                let border_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+                let pad_top: f32 = if i == 0 { 0.0 } else { 12.0 }
+                v.col("ct_$i", native.Style { gap: 7.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
+                    v.row("ct_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                        v.text("ct_dom", c.domain, native.Style { flex: 1.0, font_size: 15.0, weight: .Bold, color: look.ink })
+                        let noun = if c.count == 1 { "1 cite" } else { "${c.count} cites" }
+                        v.text("ct_cnt", noun, native.Style { font_size: 11.0, weight: .Semibold, color: look.reader, tabular: true })
+                    }
+                    if !c.cited_by_title.is_empty() {
+                        v.lines("ct_by", "Cited in \"${c.cited_by_title}\"", 1, native.Style { font_size: 12.0, color: look.muted })
+                    }
+                    v.row("ct_btns", native.Style { gap: 8.0, align: .Center }) { v =>
+                        v.button("ct_find", "Find RSS & Preview", .ProbeCitedSource(c.domain.clone(), c.sample_url.clone(), c.cited_by_title.clone()), native.Style { flex: 1.0, padding_y: 9.0, radius: 10.0, background: look.reader.fade(0.14), color: look.reader, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+                        draw_dismiss_x("ct_dis", c.domain.clone(), 0, mut v, look)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_noisy_feeds_card(key: str, s: State, noisy: Vec<NoisyFeed>, mut v: native.View<Msg>, look: Look) {
+    v.col(key, native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.read.fade(0.32)
+        radius: 20.0
+        padding: 18.0
+        gap: 12.0
+    }) { v =>
+        v.text("nf_title", "Feed Hygiene", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.text("nf_desc", "These feeds have high skip streaks. Consider unsubscribing to keep your stack focused.", native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
+        for i in 0..noisy.len() {
+            let nf = noisy[i].clone()
+            let border_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+            let pad_top: f32 = if i == 0 { 0.0 } else { 12.0 }
+            let can_remove_local = s.config.feed_source is .LocalFeeds && !nf.feed_url.is_empty() && s.config.local_feeds.contains(nf.feed_url)
+            v.col("nf_$i", native.Style { gap: 6.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
+                v.row("nf_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                    v.lines("nf_name", nf.feed_title, 1, native.Style { flex: 1.0, font_size: 15.0, weight: .Bold, color: look.ink })
+                    v.text("nf_sc", "${nf.score}", native.Style { font_size: 13.0, weight: .Bold, color: look.read, tabular: true })
+                }
+                v.text("nf_why", nf.reason, native.Style { font_size: 12.0, color: look.muted })
+                v.row("nf_btns", native.Style { gap: 8.0, align: .Center }) { v =>
+                    if can_remove_local {
+                        v.button("nf_rm", "Remove Feed", .UnsubscribeLocalFeed(nf.feed_url.clone()), native.Style { flex: 1.0, padding_y: 8.0, radius: 10.0, background: look.read.fade(0.14), color: look.read, font_size: 12.0, weight: .Semibold, press_scale: 0.97 })
+                    }
+                    v.button("nf_keep", "Keep Quietly", .DismissNoisyFeed(nf.feed_title.clone()), native.Style { flex: 1.0, padding_y: 8.0, radius: 10.0, background: look.surface_alt, color: look.muted, font_size: 12.0, weight: .Semibold, press_scale: 0.97 })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_dismiss_x(key: str, target: str, suggestion_id: u64, mut v: native.View<Msg>, look: Look) {
+    v.col(key, native.Style {
+        width: 38.0
+        height: 38.0
+        radius: 10.0
+        background: look.surface_alt
+        border_width: 1.0
+        border_color: look.line
+        align: .Center
+        justify: .Center
+        press_opacity: 0.65
+    }) { v =>
+        v.on_press(.DismissFeedRec(target.clone(), suggestion_id))
+        v.label("Dismiss recommendation")
+        v.svg("ico_dx", native.Svg { width: 15.0, height: 15.0, vb_width: 24.0, vb_height: 24.0, color: look.muted }, native.Style {}) { v =>
+            v.path("x1", "M18 6L6 18M6 6l12 12", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.3, stroke_cap: .Round })
+        }
+    }
+}
+
+pub fn draw_feed_preview_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    let max_w: f32 = if is_tablet_split(v.env) { 640.0 } else { 580.0 }
+    let dom = if !s.preview_url.is_empty() { norm_domain(domain_of(s.preview_url)) } else { s.preview_probing_domain.clone() }
+    let already_sub = !s.preview_url.is_empty() && is_feed_subscribed(s, s.preview_url, dom, s.preview_title)
+    v.screen("feed_preview", native.Screen {
+        presentation: .Sheet
+        grabber: true
+        title: if !s.preview_title.is_empty() { s.preview_title.clone() } else { "Feed Preview" }
+        right: "Done"
+        tint: look.reader
+        background: look.paper
+    }) { v =>
+        v.on_back(.CloseFeedPreview)
+        v.on_right(.CloseFeedPreview)
+        v.scroll("fp_scroll", native.Style {
+            padding_left: page_left(v.env, max_w, 20.0)
+            padding_right: page_right(v.env, max_w, 20.0)
+            padding_top: 14.0
+            padding_bottom: v.env.bottom + 36.0
+            gap: 14.0
+        }) { v =>
+            v.col("fp_head", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
+                v.text("fp_t", if !s.preview_title.is_empty() { s.preview_title.clone() } else { dom.clone() }, native.Style { font: .Serif, font_size: 22.0, line_height: 28.0, weight: .Bold, color: look.ink })
+                if !s.preview_url.is_empty() {
+                    v.lines("fp_u", s.preview_url, 2, native.Style { font_size: 12.0, color: look.muted })
+                }
+                if !s.preview_reason.is_empty() {
+                    v.text("fp_r", s.preview_reason, native.Style { font_size: 13.0, line_height: 18.0, color: look.reader })
+                }
+                if !s.preview_url.is_empty() {
+                    if already_sub {
+                        v.col("fp_sub_ok", native.Style { padding_y: 12.0, radius: 12.0, background: look.save.fade(0.14), align: .Center }) { v =>
+                            v.text("ok_t", "Subscribed", native.Style { font_size: 14.0, weight: .Bold, color: look.save })
+                        }
+                    } else {
+                        v.button("fp_sub", "Subscribe to Feed", .SubscribeFeed(s.preview_url.clone(), s.preview_title.clone(), s.preview_suggestion_id), native.Style { padding_y: 13.0, radius: 12.0, background: look.save, color: native.WHITE, font_size: 15.0, weight: .Bold, press_scale: 0.97 })
+                    }
+                }
+            }
+
+            if s.preview_loading {
+                v.row("fp_load", native.Style { padding: 24.0, justify: .Center, align: .Center, gap: 10.0 }) { v =>
+                    v.spinner("fp_spin", look.reader)
+                    let msg = if !s.preview_probing_domain.is_empty() && s.preview_url.is_empty() {
+                        "Looking for RSS/Atom feed on ${s.preview_probing_domain}…"
+                    } else {
+                        "Loading live articles…"
+                    }
+                    v.text("fp_lt", msg, native.Style { font_size: 14.0, color: look.muted })
+                }
+            } else if !s.preview_error.is_empty() {
+                v.col("fp_err", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.35), radius: 16.0, padding: 18.0, gap: 10.0 }) { v =>
+                    v.text("fe_t", s.preview_error, native.Style { font_size: 14.0, line_height: 20.0, color: look.muted })
+                    if !s.preview_site_url.is_empty() {
+                        v.button("fe_open", "Open Website in Safari", .OpenUrl(s.preview_site_url.clone()), native.Style { padding_y: 11.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+                    }
+                }
+            } else if !s.preview_entries.is_empty() {
+                v.col("fp_list", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+                    v.text("fl_h", "Recent Articles", native.Style { font_size: 15.0, weight: .Bold, color: look.ink })
+                    let lim: u64 = if s.preview_entries.len() < 6 { s.preview_entries.len() } else { 6 }
+                    for i in 0..lim {
+                        let e = s.preview_entries[i].clone()
+                        let border_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+                        let pad_top: f32 = if i == 0 { 0.0 } else { 12.0 }
+                        v.col("pe_$i", native.Style { gap: 4.0, padding_top: pad_top, border_top, border_color: look.line, press_opacity: 0.65 }) { v =>
+                            v.on_press(.OpenPreviewEntry(i))
+                            v.lines("pe_t", e.title, 2, native.Style { font: .Serif, font_size: 16.0, line_height: 21.0, weight: .Bold, color: look.ink })
+                            let ex = strip_html(e.content)
+                            if !ex.is_empty() {
+                                v.lines("pe_ex", ex, 2, native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
+                            }
+                            let mins = calibrated_reading_mins(e, s.config.reader_wpm)
+                            let d = format_date(e.published_at)
+                            let m_txt = if !d.is_empty() && mins > 0 { "$d · ${mins} min · Tap to read" } else if mins > 0 { "${mins} min · Tap to read" } else { "Tap to read" }
+                            v.text("pe_m", m_txt, native.Style { font_size: 11.0, weight: .Medium, color: look.reader })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

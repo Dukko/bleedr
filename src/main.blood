@@ -127,6 +127,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if place is .Stack {
                 if s.card_shown_at == 0 { s.card_shown_at = cmds.time() }
                 resume_inline_reader(mut s, cmds.time())
+            } else if place is .Discover {
+                maybe_refresh_discover(mut s, cmds.time())
             }
         }
         .CardDrag(drag) => {
@@ -315,6 +317,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             if s.local_fetch_pending.is_empty() {
                 s.loading_entries = false
+                if s.config.sort_order is .ForYou && s.entries.len() > 1 {
+                    s.entries = sort_entries_for_you(s.entries, s, cmds.time())
+                }
                 s.card_shown_at = cmds.time()
                 s.last_checked_at = cmds.time()
                 let fresh = find_new_entries(s.entries, s.notif_known_ids)
@@ -766,7 +771,31 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             cmds.haptic(.Success)
             show_toast(mut s, "Copied MCP client JSON")
         }
-        .SetSortOrder(order) => { s.config.sort_order = order }
+        .SetSortOrder(order) => {
+            s.config.sort_order = order
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if order is .ForYou && s.entries.len() > 1 {
+                s.entries = sort_entries_for_you(s.entries, s, cmds.time())
+                Deck.reset(mut s.deck)
+                reset_inline_reader(mut s)
+            }
+        }
+        .CycleSortOrder => {
+            let next: SortOrder = match s.config.sort_order {
+                .Newest => .ForYou
+                .ForYou => .Oldest
+                .Oldest => .Newest
+            }
+            s.config.sort_order = next
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if next is .ForYou && s.entries.len() > 1 {
+                s.entries = sort_entries_for_you(s.entries, s, cmds.time())
+                Deck.reset(mut s.deck)
+                reset_inline_reader(mut s)
+            }
+            show_toast(mut s, "Sort: ${sort_order_label(next)}")
+            cmds.haptic(.Light)
+        }
         .TestConnection => {
             s.test_seq += 1
             s.test_status = ""
@@ -1008,7 +1037,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .ClearUsageLog => {
             s.usage_log.clear()
+            s.discovery.taste = TasteMemory {}
             cmds.save("bleedr_usage", std.json.encode(s.usage_log))
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             show_toast(mut s, "Local history cleared")
         }
         .KeepUsageLog => ()
@@ -1023,6 +1054,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             cmds.save("bleedr_config", std.json.encode(s.config))
             cmds.save("bleedr_usage", std.json.encode(s.usage_log))
             cmds.save("bleedr_seen", std.json.encode(s.local_seen))
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             save_notif_seen(s, mut cmds)
             sync_badge(mut s, mut cmds)
             sync_background_task(s, mut cmds)
@@ -1111,6 +1143,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.undo_stack.clear()
                 s.card_shown_at = cmds.time()
                 s.place = .Stack
+            } else if url.contains("discover") {
+                pause_inline_reader(mut s, cmds.time())
+                s.paywall_open = false
+                s.reader_open = false
+                open_discover(mut s, cmds.time())
             } else if url.contains("insights") {
                 pause_inline_reader(mut s, cmds.time())
                 s.paywall_open = false
@@ -1129,11 +1166,330 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
         }
         .HideToast => { s.toast = "" }
+        .LoadedDiscovery(ok, body) => {
+            s.discovery_loaded = true
+            if ok && !body.is_empty() {
+                let decoded = std.json.decode<DiscoveryStore>(body) catch { _ => DiscoveryStore {} }
+                s.discovery = move decoded
+            }
+        }
+        .ToggleShowDiscoverTab(on) => {
+            s.config.show_discover_tab = on
+            if !on && s.place is .Discover {
+                s.place = .Stack
+            }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.haptic(.Light)
+        }
+        .OpenDiscover => {
+            pause_inline_reader(mut s, cmds.time())
+            open_discover(mut s, cmds.time())
+        }
+        .CloseDiscoverSheet => { s.discover_sheet_open = false }
+        .RefreshDiscover => {
+            start_discover_refresh(mut s, true)
+            cmds.haptic(.Light)
+        }
+        .ToggleStarterTopic(topic) => {
+            let low = ascii_lower_str(topic.trim().clone())
+            if s.discovery.starter_topics.contains(low) {
+                s.discovery.starter_topics.retain { t => t != low }
+            } else {
+                s.discovery.starter_topics.push(low)
+            }
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            cmds.haptic(.Select)
+        }
+        .CatalogLoaded(ok, _, body) => {
+            s.loading_catalog = false
+            if !ok || body.is_empty() { return }
+            let resp = std.json.decode<CatalogResp>(body) catch { _ => CatalogResp {} }
+            if !resp.feeds.is_empty() {
+                s.discovery.cached_catalog = move resp.feeds
+                s.discovery.catalog_fetched_at = cmds.time()
+                cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            }
+        }
+        .SuggestionsLoaded(ok, status, body) => {
+            s.loading_suggestions = false
+            s.suggestions_loaded = true
+            if !ok {
+                s.suggestions_error = if status > 0 { "Couldn't load Agent Picks (HTTP $status)" } else { "Couldn't reach MCP endpoint for Agent Picks" }
+                return
+            }
+            let resp = std.json.decode<SuggestionsResp>(body) catch { _ => SuggestionsResp {} }
+            s.agent_suggestions = move resp.suggestions
+            s.suggestions_error = ""
+        }
+        .OpenFeedPreview(title, feed_url, site_url, reason, suggestion_id) => {
+            s.preview_open = true
+            s.preview_title = move title
+            s.preview_url = move feed_url
+            s.preview_site_url = move site_url
+            s.preview_reason = move reason
+            s.preview_probing_domain = ""
+            s.preview_error = ""
+            s.preview_entries.clear()
+            s.preview_suggestion_id = suggestion_id
+            s.preview_seq += 1
+            s.preview_loading = !s.preview_url.is_empty()
+            cmds.haptic(.Select)
+        }
+        .ProbeCitedSource(domain, sample_url, cited_by_title) => {
+            s.preview_open = true
+            s.preview_title = domain.clone()
+            s.preview_url = ""
+            s.preview_site_url = move sample_url
+            s.preview_reason = if !cited_by_title.is_empty() { "Cited in \"$cited_by_title\"" } else { "Cited by articles you loved" }
+            s.preview_probing_domain = move domain
+            s.preview_error = ""
+            s.preview_entries.clear()
+            s.preview_suggestion_id = 0
+            s.preview_seq += 1
+            s.preview_loading = true
+            cmds.haptic(.Select)
+        }
+        .CitedProbeLoaded(ok, status, body) => {
+            if !s.preview_open || s.preview_probing_domain.is_empty() { return }
+            if !ok || body.is_empty() {
+                s.preview_loading = false
+                s.preview_error = if status > 0 { "Couldn't reach ${s.preview_probing_domain} (HTTP $status)." } else { "Couldn't reach ${s.preview_probing_domain} to look for an RSS feed." }
+                return
+            }
+            let found = extract_rss_feed_link(body, s.preview_site_url)
+            if found.is_empty() {
+                s.preview_loading = false
+                s.preview_error = "No RSS or Atom feed link found on ${s.preview_probing_domain}."
+                return
+            }
+            let dom = s.preview_probing_domain.clone()
+            for i in 0..s.discovery.cited_sources.len() {
+                if norm_domain(s.discovery.cited_sources[i].domain) == norm_domain(dom) {
+                    s.discovery.cited_sources[i].feed_url = found.clone()
+                    break
+                }
+            }
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            s.preview_url = found
+            s.preview_probing_domain = ""
+            s.preview_seq += 1
+            s.preview_loading = true
+        }
+        .FeedPreviewLoaded(ok, status, body) => {
+            s.preview_loading = false
+            if !ok || body.is_empty() {
+                s.preview_error = if status > 0 { "Couldn't load feed preview (HTTP $status)." } else { "Couldn't load feed preview." }
+                return
+            }
+            let items = parse_xml_feed(body, s.preview_url)
+            if items.is_empty() {
+                s.preview_error = "This feed didn't contain any readable RSS or Atom entries."
+                return
+            }
+            if s.preview_title.is_empty() && !items[0].feed.title.is_empty() {
+                s.preview_title = items[0].feed.title.clone()
+            }
+            s.preview_entries = move items
+            s.preview_error = ""
+        }
+        .CloseFeedPreview => {
+            s.preview_open = false
+            s.preview_loading = false
+        }
+        .OpenPreviewEntry(idx) => {
+            if idx >= s.preview_entries.len() { return }
+            let entry = s.preview_entries[idx].clone()
+            let now = cmds.time()
+            s.reader_entry = entry.clone()
+            s.reader_open = true
+            s.reader_accum_ms = 0
+            s.reader_resumed_at = now
+            s.reader_now = now
+            s.reader_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
+            s.full_error = ""
+            cmds.haptic(.Select)
+        }
+        .SubscribeFeed(feed_url, title, suggestion_id) => {
+            handle_subscribe_feed(mut s, mut cmds, feed_url, title, suggestion_id)
+        }
+        .DismissFeedRec(target, suggestion_id) => {
+            let clean = trim_slash(ascii_lower_str(target.clone()))
+            if !clean.is_empty() && !s.discovery.dismissed_feeds.contains(clean) {
+                s.discovery.dismissed_feeds.push(clean)
+            }
+            if suggestion_id > 0 {
+                mark_suggestion_status(mut s, suggestion_id, "dismissed")
+            }
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            show_toast(mut s, "Dismissed")
+            cmds.haptic(.Light)
+        }
+        .AcceptArticleSuggestion(suggestion_id) => {
+            let url = find_suggestion_url(s.agent_suggestions, suggestion_id)
+            if url.is_empty() { return }
+            mark_suggestion_status(mut s, suggestion_id, "accepted")
+            cmds.open_url(url)
+            cmds.haptic(.Select)
+        }
+        .SaveArticleSuggestion(suggestion_id) => {
+            let found_idx: i64 = -1
+            for i in 0..s.agent_suggestions.len() {
+                if s.agent_suggestions[i].id == suggestion_id {
+                    found_idx = i.to_i64()
+                    break
+                }
+            }
+            if found_idx < 0 { return }
+            let item = s.agent_suggestions[found_idx.to_u64()].clone()
+            let fake_entry = Entry {
+                id: suggestion_id
+                title: item.title.clone()
+                url: item.url.clone()
+                tags: item.topics.clone()
+                feed: FeedInfo { title: item.feed_title.clone(), site_url: item.site_url.clone() }
+            }
+            enqueue_save_job(mut s, mut cmds, fake_entry)
+            mark_suggestion_status(mut s, suggestion_id, "saved")
+            cmds.haptic(.Success)
+        }
+        .DismissNoisyFeed(feed_title) => {
+            let low = ascii_lower_str(feed_title.trim().clone())
+            if !low.is_empty() && !s.discovery.dismissed_hygiene.contains(low) {
+                s.discovery.dismissed_hygiene.push(low)
+                cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            }
+            show_toast(mut s, "Hidden from Feed Hygiene")
+        }
+        .UnsubscribeLocalFeed(feed_url) => {
+            s.config.local_feeds.retain { u => u != feed_url }
+            s.discovery.subscribed_urls.retain { u => u != feed_url }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            show_toast(mut s, "Removed local feed")
+            cmds.haptic(.Success)
+        }
     }
 }
 
 priv fn finish_boot_if_ready(mut s: State) {
     if s.config_loaded && s.usage_loaded && s.seen_loaded { s.booting = false }
+}
+
+priv fn open_discover(mut s: State, now: i64) {
+    if s.config.show_discover_tab {
+        s.place = .Discover
+        s.discover_sheet_open = false
+    } else {
+        s.discover_sheet_open = true
+    }
+    maybe_refresh_discover(mut s, now)
+}
+
+priv fn maybe_refresh_discover(mut s: State, now: i64) {
+    let stale_catalog = s.discovery.catalog_fetched_at == 0 || now <= 0 || (now - s.discovery.catalog_fetched_at) > 86400000
+    if stale_catalog && !s.loading_catalog {
+        s.catalog_seq += 1
+        s.loading_catalog = true
+    }
+    if !s.suggestions_loaded && !s.loading_suggestions && s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
+        s.suggestions_seq += 1
+        s.loading_suggestions = true
+    }
+}
+
+priv fn start_discover_refresh(mut s: State, force_catalog: bool) {
+    if force_catalog && !s.loading_catalog {
+        s.catalog_seq += 1
+        s.loading_catalog = true
+    }
+    if !s.loading_suggestions && s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
+        s.suggestions_seq += 1
+        s.loading_suggestions = true
+    }
+}
+
+priv fn find_suggestion_url(items: Vec<AgentSuggestion>, id: u64) -> str {
+    for item in items {
+        if item.id == id { return item.url.clone() }
+    }
+    ""
+}
+
+priv fn mark_suggestion_status(mut s: State, id: u64, status: str) {
+    for i in 0..s.agent_suggestions.len() {
+        if s.agent_suggestions[i].id == id {
+            s.agent_suggestions[i].status = status.clone()
+            break
+        }
+    }
+    if s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
+        enqueue_job(mut s, .ReportSuggestionFeedback, id, 0, "", "", status)
+    }
+}
+
+priv fn handle_subscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, feed_url: str, title: str, suggestion_id: u64) {
+    let clean = feed_url.trim().clone()
+    if clean.is_empty() {
+        show_toast(mut s, "Missing feed URL")
+        return
+    }
+    if !s.discovery.subscribed_urls.contains(clean) {
+        s.discovery.subscribed_urls.push(clean.clone())
+    }
+    if suggestion_id > 0 {
+        mark_suggestion_status(mut s, suggestion_id, "subscribed")
+    }
+    match s.config.feed_source {
+        .LocalFeeds => {
+            if !s.config.local_feeds.contains(clean) {
+                s.config.local_feeds.push(clean.clone())
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+            show_toast(mut s, "Subscribed to $title")
+        }
+        .Miniflux => {
+            if s.config.miniflux_ready() {
+                enqueue_job(mut s, .SubscribeMiniflux, 0, 0, clean, title, "")
+                show_toast(mut s, "Subscribing in Miniflux…")
+            } else {
+                cmds.copy_text(clean)
+                show_toast(mut s, "Feed URL copied")
+            }
+        }
+        .Feedbin => {
+            if s.config.feedbin_ready() {
+                enqueue_job(mut s, .SubscribeFeedbin, 0, 0, clean, title, "")
+                show_toast(mut s, "Subscribing in Feedbin…")
+            } else {
+                cmds.copy_text(clean)
+                show_toast(mut s, "Feed URL copied")
+            }
+        }
+        .FreshRss | .BazQux | .TheOldReader => {
+            if s.config.source_ready() && !s.freshrss_auth.is_empty() && !s.freshrss_token.is_empty() {
+                enqueue_job(mut s, .SubscribeGReader, 0, 0, clean, title, "")
+                show_toast(mut s, "Subscribing in ${source_label(s.config.feed_source)}…")
+            } else {
+                cmds.copy_text(clean)
+                show_toast(mut s, "Feed URL copied — paste in ${source_label(s.config.feed_source)}")
+            }
+        }
+        .NextcloudNews => {
+            if s.config.nextcloud_ready() {
+                enqueue_job(mut s, .SubscribeNextcloud, 0, 0, clean, title, "")
+                show_toast(mut s, "Subscribing in Nextcloud News…")
+            } else {
+                cmds.copy_text(clean)
+                show_toast(mut s, "Feed URL copied")
+            }
+        }
+        _ => {
+            cmds.copy_text(clean)
+            show_toast(mut s, "Feed URL copied — paste in ${source_label(s.config.feed_source)}")
+        }
+    }
+    cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+    cmds.haptic(.Success)
 }
 
 priv fn open_paywall(mut s: State) {
@@ -1378,9 +1734,17 @@ priv fn handle_key_command(mut s: State, mut cmds: native.Cmds<Msg>, ok: bool, b
     }
     if act == "tab_stack" {
         s.paywall_open = false
+        s.discover_sheet_open = false
         if s.reader_open { close_reader(mut s, mut cmds) }
         s.place = .Stack
         resume_inline_reader(mut s, cmds.time())
+        return
+    }
+    if act == "tab_discover" {
+        pause_inline_reader(mut s, cmds.time())
+        s.paywall_open = false
+        if s.reader_open { close_reader(mut s, mut cmds) }
+        open_discover(mut s, cmds.time())
         return
     }
     if act == "tab_insights" {
@@ -1503,7 +1867,11 @@ priv fn apply_loaded_entries(mut s: State, mut cmds: native.Cmds<Msg>, total: u6
     s.total_unread = if total >= items.len() { total } else { items.len() }
     s.notif_known_ids = merge_known_ids(s.notif_known_ids, items)
     s.notif_seeded = true
-    s.entries = move items
+    s.entries = if s.config.sort_order is .ForYou && items.len() > 1 {
+        sort_entries_for_you(items, s, cmds.time())
+    } else {
+        move items
+    }
     Deck.reset(mut s.deck)
     reset_inline_reader(mut s)
     s.undo_stack.clear()
@@ -1744,6 +2112,11 @@ priv fn handle_job_done(mut s: State, mut cmds: native.Cmds<Msg>, job_id: u64, o
             .ReadeckSave => show_toast(mut s, "Saved to Readeck")
             .LinkwardenSave => show_toast(mut s, "Saved to Linkwarden")
             .MinifluxSave => show_toast(mut s, "Saved via Miniflux")
+            .SubscribeMiniflux => show_toast(mut s, "Subscribed in Miniflux")
+            .SubscribeFeedbin => show_toast(mut s, "Subscribed in Feedbin")
+            .SubscribeGReader => show_toast(mut s, "Subscribed in ${source_label(s.config.feed_source)}")
+            .SubscribeNextcloud => show_toast(mut s, "Subscribed in Nextcloud News")
+            .ReportSuggestionFeedback => ()
             .ReportUsage => {
                 mark_usage_reported(mut s, job.event_id)
                 cmds.save("bleedr_usage", std.json.encode(s.usage_log))
@@ -1783,6 +2156,13 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
                 v.tab("stack", native.Tab { title: "Stack", symbol: "rectangle.stack.fill", icon: "stack.png", badge: stack_badge }, s.place is .Stack, .ShowTab(.Stack)) { v =>
                     draw_deck_screen(s, mut v, look)
                 }
+                if s.config.show_discover_tab {
+                    let disc_n = pending_suggestion_count(s)
+                    let disc_badge = if disc_n > 0 { "$disc_n" } else { "" }
+                    v.tab("discover", native.Tab { title: "Discover", symbol: "sparkles", icon: "discover.png", badge: disc_badge }, s.place is .Discover, .ShowTab(.Discover)) { v =>
+                        draw_discover_screen(s, mut v, look)
+                    }
+                }
                 v.tab("insights", native.Tab { title: "Insights", symbol: "chart.bar.xaxis", icon: "insights.png" }, s.place is .Insights, .ShowTab(.Insights)) { v =>
                     draw_insights_screen(s, mut v, look)
                 }
@@ -1790,6 +2170,12 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
                     draw_settings_screen(s, mut v, look)
                 }
             }
+        }
+        if s.discover_sheet_open {
+            draw_discover_sheet(s, mut v, look)
+        }
+        if s.preview_open {
+            draw_feed_preview_sheet(s, mut v, look)
         }
         if s.reader_open {
             draw_reader_screen(s, mut v, look)
@@ -1823,6 +2209,9 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
     }
     if !s.seen_loaded {
         v.call("load_seen", "storage", "get", "[\"bleedr_seen\"]") { move r => .LoadedSeen(r.ok, r.body.clone()) }
+    }
+    if !s.discovery_loaded {
+        v.call("load_discovery", "storage", "get", "[\"bleedr_discovery\"]") { move r => .LoadedDiscovery(r.ok, r.body.clone()) }
     }
     if !s.notif_seen_loaded {
         v.call("load_notif_seen", "storage", "get", "[\"bleedr_notif_seen\"]") { move r => .LoadedNotifSeen(r.ok, r.body.clone()) }
@@ -2106,6 +2495,34 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
         let body = if mcp { mcp_tools_list_json() } else { "" }
         v.fetch("test_tel_${s.test_seq}", native.Request { url, method, headers, body }) { move r => .TelemetryTested(r.ok, r.status, r.body.clone()) }
     }
+    if s.loading_catalog {
+        let base = trim_slash(s.config.cloud_mcp_base)
+        let cat_base = if base.is_empty() { CLOUD_MCP_BASE_URL } else { base }
+        v.fetch("catalog_${s.catalog_seq}", native.Request {
+            url: "$cat_base/catalog.json"
+        }) { move r => .CatalogLoaded(r.ok, r.status, r.body.clone()) }
+    }
+    if s.loading_suggestions && s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
+        let url = telemetry_suggestions_url(s.config.effective_telemetry_url())
+        let token = s.config.effective_telemetry_token()
+        let headers: Vec<(str, str)> = []
+        if !token.is_empty() {
+            headers.push(("Authorization", "Bearer $token"))
+        }
+        v.fetch("suggestions_${s.suggestions_seq}", native.Request {
+            url
+            headers
+        }) { move r => .SuggestionsLoaded(r.ok, r.status, r.body.clone()) }
+    }
+    if s.preview_open && s.preview_loading {
+        if !s.preview_probing_domain.is_empty() && s.preview_url.is_empty() {
+            let url = s.preview_site_url.clone()
+            v.fetch("probe_${s.preview_seq}", native.Request { url }) { move r => .CitedProbeLoaded(r.ok, r.status, r.body.clone()) }
+        } else if !s.preview_url.is_empty() {
+            let url = s.preview_url.clone()
+            v.fetch("preview_${s.preview_seq}", native.Request { url }) { move r => .FeedPreviewLoaded(r.ok, r.status, r.body.clone()) }
+        }
+    }
     for job in s.jobs {
         if job.failed { continue }
         draw_job(s.config, s.freshrss_auth, s.freshrss_token, s.ttrss_sid, s.wallabag_token, s.pro_unlocked, job, mut v)
@@ -2296,6 +2713,61 @@ priv fn draw_job(cfg: Config, fr_auth: str, fr_tok: str, ttrss_sid: str, wb_tok:
                 url: "$base/v1/entries/${job.entry_id}/save"
                 method: "POST"
                 headers: [("X-Auth-Token", cfg.miniflux_api_key.trim().clone())]
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .SubscribeMiniflux => {
+            let base = trim_slash(cfg.miniflux_url)
+            let body = miniflux_subscribe_json(job.url)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/v1/feeds"
+                method: "POST"
+                headers: [("X-Auth-Token", cfg.miniflux_api_key.trim().clone()), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .SubscribeFeedbin => {
+            let basic = base64_encode("${cfg.feedbin_email.trim()}:${cfg.feedbin_pass}")
+            let body = feedbin_subscribe_json(job.url)
+            v.fetch("job_$jid", native.Request {
+                url: "https://api.feedbin.com/v2/subscriptions.json"
+                method: "POST"
+                headers: [("Authorization", "Basic $basic"), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .SubscribeGReader => {
+            let base = greader_base(cfg)
+            let body = "quickadd=${url_encode(job.url)}&T=${url_encode(fr_tok)}"
+            v.fetch("job_$jid", native.Request {
+                url: "$base/reader/api/0/subscription/quickadd"
+                method: "POST"
+                headers: [("Authorization", "GoogleLogin auth=$fr_auth"), ("Content-Type", "application/x-www-form-urlencoded")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .SubscribeNextcloud => {
+            let base = nextcloud_base(cfg.nextcloud_url)
+            let basic = base64_encode("${cfg.nextcloud_user.trim()}:${cfg.nextcloud_pass}")
+            let body = nextcloud_subscribe_json(job.url)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/feeds"
+                method: "POST"
+                headers: [("Authorization", "Basic $basic"), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .ReportSuggestionFeedback => {
+            if !cfg.telemetry_allowed(pro_unlocked) || !cfg.telemetry_ready() { return }
+            let url = telemetry_suggestion_feedback_url(cfg.effective_telemetry_url(), job.entry_id)
+            let token = cfg.effective_telemetry_token()
+            let headers: Vec<(str, str)> = [("Content-Type", "application/json")]
+            if !token.is_empty() { headers.push(("Authorization", "Bearer $token")) }
+            let body = suggestion_feedback_json(job.payload)
+            v.fetch("job_$jid", native.Request {
+                url
+                method: "POST"
+                headers
+                body
             }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
         }
         .ReportUsage => {

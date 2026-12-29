@@ -296,6 +296,71 @@ export const MCP_TOOLS = [
     description: 'Return ranked feed and topic/tag affinity statistics computed from all logged Bleedr events.',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'suggest_feeds',
+    description: 'Submit one or more RSS/Atom/OPDS feed recommendations into the user\'s Bleedr Discover inbox (Agent Picks). Call get_taste_profile first to tailor picks and explain why each feed matches.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        feeds: {
+          type: 'array',
+          description: 'List of recommended feeds.',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              url: { type: 'string', description: 'Direct RSS, Atom, or OPDS feed URL' },
+              site_url: { type: 'string' },
+              reason: { type: 'string', description: 'Short explanation of why this matches the user\'s reading taste' },
+              topics: { type: 'array', items: { type: 'string' } },
+              source_agent: { type: 'string', description: 'Optional agent name (e.g. Claude, Cursor)' },
+            },
+            required: ['url'],
+          },
+        },
+        source_agent: { type: 'string', description: 'Default agent label applied to all feeds in this batch' },
+      },
+      required: ['feeds'],
+    },
+  },
+  {
+    name: 'suggest_articles',
+    description: 'Submit one or more specific article recommendations into the user\'s Bleedr Discover inbox (Agent Picks).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        articles: {
+          type: 'array',
+          description: 'List of recommended articles.',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              url: { type: 'string', description: 'Direct article URL' },
+              feed_title: { type: 'string', description: 'Publication or blog name' },
+              reason: { type: 'string', description: 'Short explanation of why the user will like this article' },
+              topics: { type: 'array', items: { type: 'string' } },
+              source_agent: { type: 'string' },
+            },
+            required: ['url'],
+          },
+        },
+        source_agent: { type: 'string' },
+      },
+      required: ['articles'],
+    },
+  },
+  {
+    name: 'get_discovery_feedback',
+    description: 'Return previous Agent Picks along with the user\'s feedback status (pending, subscribed, saved, accepted, dismissed) so future suggestions improve.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', description: 'Optional status filter: pending, subscribed, saved, accepted, dismissed' },
+        limit: { type: 'number', description: 'Max number of items to return (default 50, max 200)' },
+      },
+    },
+  },
 ]
 
 export const MCP_RESOURCES = [

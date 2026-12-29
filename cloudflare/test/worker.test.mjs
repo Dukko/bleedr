@@ -168,11 +168,14 @@ function signJws(payload, chain, { headerOverride = {}, signKey = chain.leafPriv
 function createMockD1() {
   const users = new Map()
   const events = []
+  const suggestions = []
   let nextEventId = 1
+  let nextSugId = 1
 
   return {
     users,
     events,
+    suggestions,
     prepare(sql) {
       return {
         _params: [],
@@ -208,6 +211,22 @@ function createMockD1() {
               .slice(0, limit)
               .sort((a, b) => a.id - b.id)
               .map((e) => ({ payload_json: e.payload_json }))
+            return { results: matched }
+          }
+          if (sql.includes('FROM suggestions WHERE user_id = ? AND status = ?')) {
+            const [uid, status, limit] = this._params
+            const matched = suggestions
+              .filter((s) => s.user_id === uid && s.status === status)
+              .sort((a, b) => b.id - a.id)
+              .slice(0, limit)
+            return { results: matched }
+          }
+          if (sql.includes('FROM suggestions WHERE user_id = ? ORDER BY id DESC')) {
+            const [uid, limit] = this._params
+            const matched = suggestions
+              .filter((s) => s.user_id === uid)
+              .sort((a, b) => b.id - a.id)
+              .slice(0, limit)
             return { results: matched }
           }
           throw new Error(`Unhandled all() SQL: ${sql}`)
@@ -273,6 +292,55 @@ function createMockD1() {
               }
             }
             return { meta: { changes: removed } }
+          }
+          if (sql.startsWith('INSERT OR IGNORE INTO suggestions')) {
+            const [user_id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at] =
+              this._params
+            if (suggestions.some((s) => s.user_id === user_id && s.url === url)) {
+              return { meta: { changes: 0 } }
+            }
+            suggestions.push({
+              id: nextSugId++,
+              user_id,
+              kind,
+              title,
+              url,
+              site_url,
+              feed_title,
+              reason,
+              topics_json,
+              source_agent,
+              status,
+              created_at,
+              updated_at,
+            })
+            return { meta: { changes: 1 } }
+          }
+          if (sql.startsWith('DELETE FROM suggestions WHERE user_id = ?')) {
+            const [user_id, _uid2, maxItems] = this._params
+            const keep = new Set(
+              suggestions
+                .filter((s) => s.user_id === user_id)
+                .sort((a, b) => b.id - a.id)
+                .slice(0, maxItems)
+                .map((s) => s.id)
+            )
+            let removed = 0
+            for (let i = suggestions.length - 1; i >= 0; i--) {
+              if (suggestions[i].user_id === user_id && !keep.has(suggestions[i].id)) {
+                suggestions.splice(i, 1)
+                removed++
+              }
+            }
+            return { meta: { changes: removed } }
+          }
+          if (sql.startsWith('UPDATE suggestions SET status = ?')) {
+            const [status, updated_at, user_id, id] = this._params
+            const row = suggestions.find((s) => s.user_id === user_id && s.id === id)
+            if (!row) return { meta: { changes: 0 } }
+            row.status = status
+            row.updated_at = updated_at
+            return { meta: { changes: 1 } }
           }
           throw new Error(`Unhandled run() SQL: ${sql}`)
         },
@@ -465,7 +533,7 @@ test('full MCP lifecycle and strict multi-tenant user isolation', async () => {
 
   // tools/list
   const list = await req(env, `/u/${tokA}/mcp`, { method: 'POST', body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } })
-  assert.equal(list.json.result.tools.length, 4)
+  assert.equal(list.json.result.tools.length, 7)
 
   // record_reading_event for User A
   await req(env, `/u/${tokA}/mcp`, {
@@ -682,4 +750,94 @@ test('taste stats resolve duplicate article events cleanly', async () => {
   const md = await req(env, '/profile.md', { headers: { Authorization: 'Bearer dedup-tok' } })
   assert.match(md.text, /Total signals: 4/)
   assert.match(md.text, /Skimmed \(<25%\): 0/)
+})
+
+test('catalog.json serves curated feeds publicly with cache headers', async () => {
+  const env = makeEnv(chain)
+  const res = await req(env, '/catalog.json')
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('cache-control'), /max-age=86400/)
+  assert.equal(res.json.ok, true)
+  assert.ok(res.json.feeds.length >= 30)
+  assert.ok(res.json.feeds.some((f) => f.domain === 'jvns.ca'))
+})
+
+test('two-way MCP discovery tools (suggest_feeds, suggest_articles, get_discovery_feedback) and tenant isolation', async () => {
+  const env = makeEnv(chain)
+  const jwsA = signJws(
+    { originalTransactionId: 'disc-a', productId: 'bleedr.pro.mcp', bundleId: 'com.example.bleedr', environment: 'Production' },
+    chain
+  )
+  const jwsB = signJws(
+    { originalTransactionId: 'disc-b', productId: 'bleedr.pro.mcp', bundleId: 'com.example.bleedr', environment: 'Production' },
+    chain
+  )
+  const tokA = (await req(env, '/v1/provision', { method: 'POST', body: { jws: jwsA } })).json.token
+  const tokB = (await req(env, '/v1/provision', { method: 'POST', body: { jws: jwsB } })).json.token
+
+  const sf = await req(env, `/u/${tokA}/mcp`, {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'suggest_feeds',
+        arguments: {
+          source_agent: 'Claude',
+          feeds: [{ title: 'Cool Sys Blog', url: 'https://coolsys.test/rss.xml', reason: 'Matches #systems', topics: ['systems'] }],
+        },
+      },
+    },
+  })
+  assert.equal(JSON.parse(sf.json.result.content[0].text).added, 1)
+
+  const sa = await req(env, `/u/${tokA}/mcp`, {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'suggest_articles',
+        arguments: {
+          source_agent: 'Cursor',
+          articles: [{ title: 'Great Post', url: 'https://coolsys.test/post-1', feed_title: 'Cool Sys Blog', reason: 'Deep dive' }],
+        },
+      },
+    },
+  })
+  assert.equal(JSON.parse(sa.json.result.content[0].text).added, 1)
+
+  // Client fetches pending suggestions
+  const pendingA = await req(env, `/u/${tokA}/suggestions`)
+  assert.equal(pendingA.status, 200)
+  assert.equal(pendingA.json.suggestions.length, 2)
+  const feedId = pendingA.json.suggestions.find((s) => s.kind === 'feed').id
+
+  // Tenant B sees zero suggestions
+  const pendingB = await req(env, `/u/${tokB}/suggestions`)
+  assert.equal(pendingB.json.suggestions.length, 0)
+
+  // Client submits feedback
+  const fb = await req(env, `/u/${tokA}/suggestions/${feedId}/feedback`, {
+    method: 'POST',
+    body: { status: 'subscribed' },
+  })
+  assert.equal(fb.status, 200)
+  assert.equal(fb.json.status, 'subscribed')
+
+  // Agent queries feedback
+  const gf = await req(env, `/u/${tokA}/mcp`, {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'get_discovery_feedback', arguments: { status: 'subscribed' } },
+    },
+  })
+  const parsed = JSON.parse(gf.json.result.content[0].text)
+  assert.equal(parsed.total, 1)
+  assert.equal(parsed.suggestions[0].url, 'https://coolsys.test/rss.xml')
 })

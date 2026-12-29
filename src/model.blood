@@ -13,13 +13,13 @@ pub enum FeedSource { Miniflux, FreshRss, Feedbin, Feedly, BazQux, TheOldReader,
 pub enum SaveMode { DirectKarakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden, MinifluxIntegration, LocalShare }
 
 @derive(Copy, Eq, std.Json)
-pub enum SortOrder { Newest, Oldest }
+pub enum SortOrder { Newest, Oldest, ForYou }
 
 @derive(Copy, Eq, std.Json)
 pub enum ReaderFont { Serif, Sans }
 
 @derive(Copy, Eq, std.Json)
-pub enum TabPlace { Stack, Insights, Settings }
+pub enum TabPlace { Stack, Discover, Insights, Settings }
 
 @derive(Copy, Eq, std.Json)
 pub enum JobKind {
@@ -42,6 +42,11 @@ pub enum JobKind {
     ReadeckSave
     LinkwardenSave
     MinifluxSave
+    SubscribeMiniflux
+    SubscribeFeedbin
+    SubscribeGReader
+    SubscribeNextcloud
+    ReportSuggestionFeedback
     ReportUsage
 }
 
@@ -121,6 +126,7 @@ pub struct Config {
     pub reader_size: f32 = 18.0
     pub reader_wpm: u64 = 250
     pub reader_wpm_samples: u64 = 0
+    pub show_discover_tab: bool = true
     pub notifications_enabled: bool = false
     pub badge_enabled: bool = true
     pub notify_interval_min: u64 = 30
@@ -131,6 +137,7 @@ pub struct FeedInfo {
     pub id: u64 = 0
     pub title: str = ""
     pub site_url: str = ""
+    pub feed_url: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -357,12 +364,112 @@ pub struct UsageEvent {
     pub domain: str = ""
     pub feed_id: u64 = 0
     pub feed_title: str = ""
+    pub feed_url: str = ""
     pub author: str = ""
     pub tags: Vec<str> = []
     pub reading_time: u64 = 0
     pub dwell_ms: i64 = 0
     pub read_pct: u64 = 0
     pub reported: bool = false
+}
+
+@derive(Eq, std.Json)
+pub struct CatalogFeed {
+    pub title: str = ""
+    pub url: str = ""
+    pub site_url: str = ""
+    pub domain: str = ""
+    pub description: str = ""
+    pub topics: Vec<str> = []
+    pub keywords: Vec<str> = []
+    pub style: str = "medium"
+    pub related_domains: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct CatalogResp {
+    pub ok: bool = false
+    pub feeds: Vec<CatalogFeed> = []
+}
+
+@derive(Eq, std.Json)
+pub struct TasteEntry {
+    pub key: str = ""
+    pub score: i64 = 0
+    pub updated_ms: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct TasteMemory {
+    pub last_event_id: u64 = 0
+    pub topics: Vec<TasteEntry> = []
+    pub domains: Vec<TasteEntry> = []
+    pub authors: Vec<TasteEntry> = []
+    pub pos_read_mins_sum: u64 = 0
+    pub pos_read_count: u64 = 0
+    pub neg_read_mins_sum: u64 = 0
+    pub neg_read_count: u64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct CitedSource {
+    pub domain: str = ""
+    pub sample_url: str = ""
+    pub feed_url: str = ""
+    pub cited_by_title: str = ""
+    pub count: u64 = 0
+    pub last_ms: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct DiscoveryStore {
+    pub taste: TasteMemory = TasteMemory {}
+    pub dismissed_feeds: Vec<str> = []
+    pub dismissed_hygiene: Vec<str> = []
+    pub starter_topics: Vec<str> = []
+    pub cited_sources: Vec<CitedSource> = []
+    pub subscribed_urls: Vec<str> = []
+    pub cached_catalog: Vec<CatalogFeed> = []
+    pub catalog_fetched_at: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct AgentSuggestion {
+    pub id: u64 = 0
+    pub kind: str = "feed"
+    pub title: str = ""
+    pub url: str = ""
+    pub site_url: str = ""
+    pub feed_title: str = ""
+    pub reason: str = ""
+    pub topics: Vec<str> = []
+    pub source_agent: str = ""
+    pub status: str = "pending"
+}
+
+@derive(std.Json)
+pub struct SuggestionsResp {
+    pub ok: bool = false
+    pub suggestions: Vec<AgentSuggestion> = []
+}
+
+@derive(Eq)
+pub struct FeedRec {
+    pub feed: CatalogFeed
+    pub score: i64 = 0
+    pub reason: str = ""
+    pub is_stretch: bool = false
+}
+
+@derive(Eq)
+pub struct NoisyFeed {
+    pub feed_title: str = ""
+    pub feed_url: str = ""
+    pub skipped: u64 = 0
+    pub read: u64 = 0
+    pub liked: u64 = 0
+    pub score: i64 = 0
+    pub reason: str = ""
 }
 
 @derive(Eq)
@@ -513,6 +620,27 @@ pub struct State {
     pub last_checked_at: i64 = 0
     pub auto_checking: bool = false
     pub auto_check_seq: u64 = 0
+    pub discovery_loaded: bool = false
+    pub discovery: DiscoveryStore = DiscoveryStore {}
+    pub discover_sheet_open: bool = false
+    pub loading_catalog: bool = false
+    pub catalog_seq: u64 = 0
+    pub agent_suggestions: Vec<AgentSuggestion> = []
+    pub loading_suggestions: bool = false
+    pub suggestions_seq: u64 = 0
+    pub suggestions_loaded: bool = false
+    pub suggestions_error: str = ""
+    pub preview_open: bool = false
+    pub preview_title: str = ""
+    pub preview_url: str = ""
+    pub preview_site_url: str = ""
+    pub preview_reason: str = ""
+    pub preview_loading: bool = false
+    pub preview_probing_domain: str = ""
+    pub preview_error: str = ""
+    pub preview_entries: Vec<Entry> = []
+    pub preview_seq: u64 = 0
+    pub preview_suggestion_id: u64 = 0
 }
 
 @derive(Eq)
@@ -658,6 +786,27 @@ pub enum Msg {
     InlineConfirmRead
     InlineSave
     KeyCommand(bool, str)
+    LoadedDiscovery(bool, str)
+    ToggleShowDiscoverTab(bool)
+    OpenDiscover
+    CloseDiscoverSheet
+    RefreshDiscover
+    ToggleStarterTopic(str)
+    CatalogLoaded(bool, u32, str)
+    SuggestionsLoaded(bool, u32, str)
+    OpenFeedPreview(str, str, str, str, u64)
+    ProbeCitedSource(str, str, str)
+    CitedProbeLoaded(bool, u32, str)
+    FeedPreviewLoaded(bool, u32, str)
+    CloseFeedPreview
+    OpenPreviewEntry(u64)
+    SubscribeFeed(str, str, u64)
+    DismissFeedRec(str, u64)
+    AcceptArticleSuggestion(u64)
+    SaveArticleSuggestion(u64)
+    DismissNoisyFeed(str)
+    UnsubscribeLocalFeed(str)
+    CycleSortOrder
 }
 
 pub fn trim_slash(raw: str) -> str {
@@ -978,6 +1127,51 @@ pub fn telemetry_health_url(raw: str) -> str {
         return "${prefix}/health"
     }
     base
+}
+
+pub fn telemetry_suggestions_url(raw: str) -> str {
+    let base = trim_slash(raw)
+    if base.ends_with("/mcp") {
+        let prefix: view str = base[0..(base.len() - 4)]
+        return "${prefix}/suggestions"
+    }
+    if base.ends_with("/events") {
+        let prefix: view str = base[0..(base.len() - 7)]
+        return "${prefix}/suggestions"
+    }
+    "$base/suggestions"
+}
+
+pub fn telemetry_suggestion_feedback_url(raw: str, suggestion_id: u64) -> str {
+    "${telemetry_suggestions_url(raw)}/$suggestion_id/feedback"
+}
+
+pub fn sort_order_label(order: SortOrder) -> str {
+    match order {
+        .Newest => "Newest"
+        .Oldest => "Oldest"
+        .ForYou => "For You"
+    }
+}
+
+pub fn miniflux_subscribe_json(feed_url: str) -> str {
+    let u = native.quoted(feed_url)
+    "{\"feed_url\":$u}"
+}
+
+pub fn feedbin_subscribe_json(feed_url: str) -> str {
+    let u = native.quoted(feed_url)
+    "{\"feed_url\":$u}"
+}
+
+pub fn nextcloud_subscribe_json(feed_url: str) -> str {
+    let u = native.quoted(feed_url)
+    "{\"url\":$u,\"folderId\":0}"
+}
+
+pub fn suggestion_feedback_json(status: str) -> str {
+    let s = native.quoted(status)
+    "{\"status\":$s}"
 }
 
 pub fn is_mcp_endpoint(raw: str) -> bool {

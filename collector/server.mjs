@@ -9,8 +9,56 @@ const TOKEN = (process.env.BLEEDR_COLLECTOR_TOKEN ?? '').trim()
 
 const EVENTS_FILE = join(DATA_DIR, 'usage.jsonl')
 const PROFILE_FILE = join(DATA_DIR, 'taste_profile.md')
+const SUGGESTIONS_FILE = join(DATA_DIR, 'suggestions.json')
+const VALID_SUGGESTION_STATUSES = new Set(['pending', 'subscribed', 'saved', 'accepted', 'dismissed'])
 
 mkdirSync(DATA_DIR, { recursive: true })
+
+function readSuggestions() {
+  if (!existsSync(SUGGESTIONS_FILE)) return []
+  try {
+    const parsed = JSON.parse(readFileSync(SUGGESTIONS_FILE, 'utf8'))
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeSuggestions(list) {
+  writeFileSync(SUGGESTIONS_FILE, JSON.stringify(list.slice(-100), null, 2), 'utf8')
+}
+
+function upsertLocalSuggestions(items, kind, defaultAgent = '') {
+  const existing = readSuggestions()
+  const nowIso = new Date().toISOString()
+  let nextId = existing.reduce((m, it) => Math.max(m, Number(it.id ?? 0)), 0) + 1
+  let added = 0
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const url = String(raw.url ?? '').trim()
+    if (!url || (!url.startsWith('https://') && !url.startsWith('http://'))) continue
+    if (existing.some((it) => it.url === url)) continue
+    const itemKind = raw.kind === 'article' ? 'article' : raw.kind === 'feed' ? 'feed' : kind
+    const title = String(raw.title ?? raw.feed_title ?? url).trim()
+    existing.push({
+      id: nextId++,
+      kind: itemKind,
+      title,
+      url,
+      site_url: String(raw.site_url ?? '').trim(),
+      feed_title: String(raw.feed_title ?? (itemKind === 'feed' ? title : '')).trim(),
+      reason: String(raw.reason ?? '').trim(),
+      topics: Array.isArray(raw.topics) ? raw.topics.map((t) => String(t).trim()).filter(Boolean).slice(0, 8) : [],
+      source_agent: String(raw.source_agent ?? defaultAgent ?? '').trim(),
+      status: 'pending',
+      created_at: nowIso,
+      updated_at: nowIso,
+    })
+    added++
+  }
+  writeSuggestions(existing)
+  return { added }
+}
 
 function readEvents() {
   if (!existsSync(EVENTS_FILE)) return []
@@ -335,6 +383,41 @@ const MCP_TOOLS = [
     description: 'Return ranked feed and topic/tag affinity statistics computed from all logged Bleedr events.',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'suggest_feeds',
+    description: 'Submit RSS/Atom/OPDS feed recommendations into Bleedr Discover (Agent Picks).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        feeds: { type: 'array', items: { type: 'object' } },
+        source_agent: { type: 'string' },
+      },
+      required: ['feeds'],
+    },
+  },
+  {
+    name: 'suggest_articles',
+    description: 'Submit article recommendations into Bleedr Discover (Agent Picks).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        articles: { type: 'array', items: { type: 'object' } },
+        source_agent: { type: 'string' },
+      },
+      required: ['articles'],
+    },
+  },
+  {
+    name: 'get_discovery_feedback',
+    description: 'Return previous Agent Picks with user feedback status.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string' },
+        limit: { type: 'number' },
+      },
+    },
+  },
 ]
 
 const MCP_RESOURCES = [
@@ -391,6 +474,25 @@ function callMcpTool(name, args = {}) {
   }
   if (name === 'get_feed_stats') {
     return mcpToolResult(computeStats(readEvents()))
+  }
+  if (name === 'suggest_feeds') {
+    const feeds = Array.isArray(args.feeds) ? args.feeds : []
+    if (feeds.length === 0) return mcpToolResult('Provide a non-empty feeds array', true)
+    return mcpToolResult({ ok: true, ...upsertLocalSuggestions(feeds, 'feed', args.source_agent ?? '') })
+  }
+  if (name === 'suggest_articles') {
+    const articles = Array.isArray(args.articles) ? args.articles : []
+    if (articles.length === 0) return mcpToolResult('Provide a non-empty articles array', true)
+    return mcpToolResult({ ok: true, ...upsertLocalSuggestions(articles, 'article', args.source_agent ?? '') })
+  }
+  if (name === 'get_discovery_feedback') {
+    let list = readSuggestions()
+    if (args.status && VALID_SUGGESTION_STATUSES.has(args.status)) {
+      list = list.filter((it) => it.status === args.status)
+    }
+    const limit = Math.min(Math.max(Number(args.limit ?? 50), 1), 200)
+    const slice = list.slice(-limit).reverse()
+    return mcpToolResult({ total: slice.length, suggestions: slice })
   }
   return null
 }
@@ -566,6 +668,65 @@ const server = createServer(async (req, res) => {
         return
       }
       sendJson(res, 201, { ok: true, accepted, total })
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' })
+    }
+    return
+  }
+
+  if (req.method === 'GET' && parsed.pathname === '/suggestions') {
+    const statusFilter = parsed.searchParams.get('status') ?? 'pending'
+    const limit = Math.min(Math.max(Number(parsed.searchParams.get('limit') ?? 50), 1), 200)
+    let list = readSuggestions()
+    if (statusFilter !== 'all' && VALID_SUGGESTION_STATUSES.has(statusFilter)) {
+      list = list.filter((it) => it.status === statusFilter)
+    }
+    sendJson(res, 200, { ok: true, suggestions: list.slice(-limit).reverse() })
+    return
+  }
+
+  if (req.method === 'POST' && parsed.pathname === '/suggestions') {
+    try {
+      const raw = await readBody(req)
+      const parsedBody = JSON.parse(raw)
+      const list = Array.isArray(parsedBody?.suggestions)
+        ? parsedBody.suggestions
+        : Array.isArray(parsedBody?.feeds)
+          ? parsedBody.feeds.map((f) => ({ ...f, kind: 'feed' }))
+          : Array.isArray(parsedBody?.articles)
+            ? parsedBody.articles.map((a) => ({ ...a, kind: 'article' }))
+            : Array.isArray(parsedBody)
+              ? parsedBody
+              : [parsedBody]
+      const resBody = upsertLocalSuggestions(list, 'feed', parsedBody?.source_agent ?? '')
+      sendJson(res, 201, { ok: true, ...resBody })
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' })
+    }
+    return
+  }
+
+  const fbMatch = parsed.pathname.match(/^\/suggestions\/(\d+)\/feedback$/)
+  if (req.method === 'POST' && fbMatch) {
+    try {
+      const raw = await readBody(req)
+      const parsedBody = JSON.parse(raw)
+      const nextStatus = String(parsedBody?.status ?? '').trim()
+      if (!VALID_SUGGESTION_STATUSES.has(nextStatus)) {
+        sendJson(res, 400, { ok: false, error: 'Invalid status' })
+        return
+      }
+      const list = readSuggestions()
+      const idNum = Number(fbMatch[1])
+      const target = list.find((it) => Number(it.id) === idNum)
+      if (!target) {
+        sendJson(res, 404, { ok: false, error: 'Suggestion not found' })
+        return
+      }
+      target.status = nextStatus
+      target.updated_at = new Date().toISOString()
+      writeSuggestions(list)
+      sendJson(res, 200, { ok: true, id: idNum, status: nextStatus })
     } catch (err) {
       sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' })
     }

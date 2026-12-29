@@ -245,12 +245,25 @@ test "url helpers trim trailing slashes and extract domains" {
     assert karakeep_bookmark_json("https://a.com", "Hello \"World\"") == "{\"type\":\"link\",\"url\":\"https://a.com\",\"title\":\"Hello \\\"World\\\"\"}"
 }
 
-test "only three tabs exist without saved tab" {
+test "discover tab shows alongside stack, insights, settings and can be toggled to sheet mode" {
     let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
     assert t.has("root/main/tabs/stack")
+    assert t.has("root/main/tabs/discover")
     assert t.has("root/main/tabs/insights")
     assert t.has("root/main/tabs/settings")
     assert !t.has("root/main/tabs/saved")
+
+    t.open_tab("root/main/tabs/settings")
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/disc_tab_row/show_discover_sw", false)
+    assert !t.app.state.config.show_discover_tab
+    assert !t.has("root/main/tabs/discover")
+
+    t.open_tab("root/main/tabs/insights")
+    t.tap("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/disc_cta/open_disc_btn")
+    assert t.app.state.discover_sheet_open
+    assert t.has("root/discover_sheet")
+    t.back()
+    assert !t.app.state.discover_sheet_open
 }
 
 test "swipe left records skip not read and marks read in miniflux" {
@@ -1024,6 +1037,250 @@ test "legacy config json without notification fields decodes with defaults" {
     assert decoded.notify_interval_min == 30
     assert decoded.reader_wpm == 250
     assert decoded.reader_wpm_samples == 0
+    assert decoded.show_discover_tab
+}
+
+test "discovery engine tokenizes tagless headlines, decays taste, preserves memory, and recommends with reasons" {
+    let kws = tokenize_keywords("Building a Rust Async Kernel Debugger in 2027")
+    assert kws.contains("rust")
+    assert kws.contains("async")
+    assert kws.contains("kernel")
+    assert !kws.contains("the")
+
+    assert decay_weight_pct(2 * 86400000) == 100
+    assert decay_weight_pct(14 * 86400000) == 75
+    assert decay_weight_pct(35 * 86400000) == 50
+    assert decay_weight_pct(120 * 86400000) == 15
+
+    let mem = TasteMemory {}
+    let tagless_ev = UsageEvent {
+        id: 10
+        timestamp_ms: 100000
+        action: "read_and_save"
+        signal: 4
+        entry_id: 901
+        title: "Rust Async Linux Debugging Deep Dive"
+        url: "https://danluu.com/debug"
+        domain: "danluu.com"
+        feed_title: "Systems Blog"
+        reading_time: 10
+    }
+    absorb_usage_into_memory(mut mem, tagless_ev, 100000)
+    assert mem.pos_read_count == 1
+    assert !mem.topics.is_empty()
+    assert !mem.domains.is_empty()
+
+    let st = State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        discovery: DiscoveryStore { taste: mem }
+    }
+    let recs = rank_feed_recommendations(st, 100000, 10)
+    assert recs.len() >= 5
+    assert !recs[0].reason.is_empty()
+    let saw_stretch = false
+    for r in recs {
+        if r.is_stretch { saw_stretch = true }
+    }
+    assert saw_stretch
+
+    // Dismissal removes feed from recommendations
+    let first_url = recs[0].feed.url.clone()
+    let st2 = State {
+        discovery: DiscoveryStore { dismissed_feeds: [first_url.clone()], ..st.discovery.clone() }
+        ..st
+    }
+    let recs2 = rank_feed_recommendations(st2, 100000, 10)
+    for r in recs2 {
+        assert r.feed.url != first_url
+    }
+}
+
+test "citation mining extracts outbound indie links, skips social sites, probes RSS, and previews in Reader" {
+    let entry = Entry {
+        id: 5001
+        title: "Great Essay"
+        url: "https://source.example.net/post"
+        content: "<p>Check <a href=\"https://jvns.ca/blog/strace\">Julia</a> and <a href=\"https://x.com/foo\">X</a> and <a href=\"https://source.example.net/self\">self</a>.</p>"
+    }
+    let cited: Vec<CitedSource> = []
+    mine_cited_links(mut cited, entry, 50000)
+    assert cited.len() == 1
+    assert cited[0].domain == "jvns.ca"
+
+    let html = "<html><head><link rel=\"alternate\" type=\"application/atom+xml\" href=\"/atom.xml\"></head></html>"
+    assert extract_rss_feed_link(html, "https://jvns.ca") == "https://jvns.ca/atom.xml"
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .LocalFeeds }
+        discovery: DiscoveryStore { cited_sources: cited, catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/cited_card/ct_0/ct_btns/ct_find")
+    assert t.app.state.preview_open
+    assert t.called("http", "fetch").contains("https://jvns.ca")
+    t.reply("http", 200, html)
+    assert t.app.state.preview_url == "https://jvns.ca/atom.xml"
+    t.reply("http", 200, "<feed><title>Julia Evans</title><entry><id>1</id><title>Strace Tips</title><link rel=\"alternate\" href=\"https://jvns.ca/strace\"/><summary>How strace works.</summary></entry></feed>")
+    assert t.app.state.preview_entries.len() == 1
+    assert t.has("root/feed_preview/fp_scroll/fp_list/pe_0")
+    t.tap("root/feed_preview/fp_scroll/fp_list/pe_0")
+    assert t.app.state.reader_open
+    assert t.app.state.reader_entry.title == "Strace Tips"
+}
+
+test "multi-source subscribe handles local feeds, miniflux, feedbin, nextcloud, and fallback copy" {
+    let t_loc = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .LocalFeeds }
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_loc.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    assert !t_loc.app.state.config.local_feeds.is_empty()
+
+    let t_mf = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: sample_config_direct()
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_mf.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    let saw_sub = false
+    for j in t_mf.app.state.jobs {
+        if j.kind is .SubscribeMiniflux { saw_sub = true }
+    }
+    assert saw_sub
+    assert t_mf.called("http", "fetch").contains("/v1/feeds")
+
+    let t_fb = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .Feedbin, feedbin_email: "u", feedbin_pass: "p" }
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_fb.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    assert t_fb.called("http", "fetch").contains("subscriptions.json")
+
+    let t_fl = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .Feedly, feedly_token: "tok" }
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_fl.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    assert t_fl.called("clipboard", "copy").contains("http")
+}
+
+test "for you sort ranks preferred feed ahead and noisy feed hygiene explains skip streak" {
+    let e_noise = Entry { id: 1, title: "Clickbait", url: "https://noise.test/1", feed: FeedInfo { id: 1, title: "Noise Feed" } }
+    let e_love = Entry { id: 2, title: "Rust Kernel Essay", url: "https://sys.test/2", tags: ["systems"], feed: FeedInfo { id: 2, title: "Systems Feed" } }
+    let log: Vec<UsageEvent> = [
+        UsageEvent { id: 1, action: "skip", signal: -1, entry_id: 11, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 2, action: "skip", signal: -1, entry_id: 12, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 3, action: "skip", signal: -1, entry_id: 13, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 4, action: "skip", signal: -1, entry_id: 14, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 5, action: "skip", signal: -1, entry_id: 15, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 6, action: "read_and_save", signal: 4, entry_id: 16, feed_title: "Systems Feed", tags: ["systems"] }
+    ]
+    let noisy = compute_noisy_feeds(log.clone(), [])
+    assert noisy.len() == 1
+    assert noisy[0].feed_title == "Noise Feed"
+    assert noisy[0].reason.contains("5 skipped, 0 read or saved")
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: sample_config_direct()
+        entries: [e_noise, e_love]
+        total_unread: 2
+        usage_log: log
+    }, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/header/header_actions/sort_pill")
+    assert t.app.state.config.sort_order is .ForYou
+    assert t.app.state.entries[0].id == 2
+
+    t.open_tab("root/main/tabs/insights")
+    assert t.has("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_hygiene")
+    t.tap("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_hygiene/nf_0/nf_btns/nf_keep")
+    assert t.app.state.discovery.dismissed_hygiene.contains("noise feed")
+}
+
+test "agent picks load from suggestions endpoint and report subscribe/dismiss feedback" {
+    assert telemetry_suggestions_url("https://mcp.test/u/abc/mcp") == "https://mcp.test/u/abc/suggestions"
+    assert telemetry_suggestions_url("https://mcp.test/events/") == "https://mcp.test/suggestions"
+    assert telemetry_suggestion_feedback_url("https://mcp.test/u/abc/mcp", 7) == "https://mcp.test/u/abc/suggestions/7/feedback"
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        place: .Stack
+        config: sample_config_direct()
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t.open_tab("root/main/tabs/discover")
+    assert t.app.state.loading_suggestions
+    let sug_req = t.called("http", "fetch")
+    assert sug_req.contains("https://data.test/suggestions")
+    t.reply("http", 200, r#"{"ok":true,"suggestions":[{"id":42,"kind":"feed","title":"Agent Found Blog","url":"https://agent.blog/feed.xml","reason":"Matches your Rust reads","source_agent":"Claude","status":"pending"}]}"#)
+    assert t.app.state.agent_suggestions.len() == 1
+    assert t.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ap_42")
+    t.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ap_42/ap_btns/ap_dis")
+    assert t.app.state.agent_suggestions[0].status == "dismissed"
+    let saw_fb = false
+    for j in t.app.state.jobs {
+        if j.kind is .ReportSuggestionFeedback && j.entry_id == 42 && j.payload == "dismissed" {
+            saw_fb = true
+        }
+    }
+    assert saw_fb
 }
 
 test "reader mark as read before 25% counts positive, teaches reading speed, and adapts next estimate" {

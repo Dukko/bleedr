@@ -13,6 +13,7 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let unsent = unreported_count(s.usage_log)
     let feeds = compute_feed_stats(resolved.clone())
     let tags = compute_tag_stats(resolved.clone())
+    let noisy = compute_noisy_feeds(resolved.clone(), s.discovery.dismissed_hygiene)
 
     let split = is_tablet_split(v.env)
     let max_w: f32 = if split { 1040.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
@@ -24,6 +25,10 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
                     v.row("ins_cols", native.Style { gap: 16.0, align: .Start }) { v =>
                         v.col("ins_left", native.Style { flex: 1.0, gap: 14.0 }) { v =>
                             draw_export_card(s, unsent, mut v, look)
+                            draw_discover_cta_card(mut v, look)
+                            if !noisy.is_empty() {
+                                draw_noisy_feeds_card("ins_hygiene", s, noisy.clone(), mut v, look)
+                            }
                             if !tags.is_empty() {
                                 draw_tag_signals(tags, mut v, look)
                             }
@@ -37,6 +42,10 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
                     }
                 } else {
                     draw_export_card(s, unsent, mut v, look)
+                    draw_discover_cta_card(mut v, look)
+                    if !noisy.is_empty() {
+                        draw_noisy_feeds_card("ins_hygiene", s, noisy.clone(), mut v, look)
+                    }
                     if !feeds.is_empty() {
                         draw_feed_affinity(feeds, mut v, look)
                     }
@@ -47,6 +56,14 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
                 }
             }
         }
+    }
+}
+
+priv fn draw_discover_cta_card(mut v: native.View<Msg>, look: Look) {
+    v.col("disc_cta", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
+        v.text("dc_t", "Discover From Your Taste", native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
+        v.text("dc_d", "Explore recommended blogs, indie feeds cited in articles you read, and picks from your AI agents.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+        v.button("open_disc_btn", "Explore Recommended Feeds", .OpenDiscover, native.Style { padding_y: 12.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
     }
 }
 

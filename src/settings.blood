@@ -137,12 +137,6 @@ priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.V
                 v.field("mf_url", s.config.miniflux_url, native.Field { placeholder: "https://miniflux.example.com", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxUrl(move t) }
                 v.text("mf_k_lbl", "API Key (Settings → API Keys)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                 v.field("mf_key", s.config.miniflux_api_key, native.Field { placeholder: "Your Miniflux X-Auth-Token", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetMinifluxKey(move t) }
-                v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-                v.row("sort_row", native.Style { gap: 8.0 }) { v =>
-                    let newest = s.config.sort_order is .Newest
-                    v.button("sort_new", "Newest First", .SetSortOrder(.Newest), seg_style(newest, look))
-                    v.button("sort_old", "Oldest First", .SetSortOrder(.Oldest), seg_style(!newest, look))
-                }
             }
             .FreshRss => {
                 v.text("fr_note", "Compatible with FreshRSS, Inoreader, and any Google Reader API server (/api/greader.php).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
@@ -213,6 +207,17 @@ priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.V
                 v.text("opml_lbl", "Paste OPML XML (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                 v.field("opml_in", s.opml_input, native.Field { placeholder: "<outline xmlUrl=\"https://...\"/>", multiline: true, capitalize: .None, autocorrect: false, tint: look.reader }, native.Style { height: 74.0, padding: 10.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 12.0, border_width: 1.0, border_color: look.line }) { move t => .SetOpmlInput(move t) }
                 v.button("import_opml", "Import OPML URLs", .ImportOpml, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+            }
+        }
+        v.col("sort_sec", native.Style { gap: 8.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
+            v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+            v.row("sort_row", native.Style { gap: 6.0 }) { v =>
+                v.button("sort_new", "Newest", .SetSortOrder(.Newest), seg_style(s.config.sort_order is .Newest, look))
+                v.button("sort_old", "Oldest", .SetSortOrder(.Oldest), seg_style(s.config.sort_order is .Oldest, look))
+                v.button("sort_fy", "For You", .SetSortOrder(.ForYou), seg_style(s.config.sort_order is .ForYou, look))
+            }
+            if s.config.sort_order is .ForYou {
+                v.text("sort_fy_hint", "Ranks unread cards by feed affinity, topic keywords, reading length, and freshness.", native.Style { font_size: 11.0, line_height: 16.0, color: look.muted })
             }
         }
     }
@@ -464,6 +469,13 @@ priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
             if s.config.reader_wpm_samples > 0 {
                 v.button("pace_reset", "Reset", .ResetReaderPace, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface_alt, color: look.muted, font_size: 12.0, weight: .Semibold, press_opacity: 0.65 })
             }
+        }
+        v.row("disc_tab_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
+            v.col("dt_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("dt_lbl", "Discover Tab", native.Style { font_size: 14.0, weight: .Semibold, color: look.ink })
+                v.text("dt_sub", "Show Discover in the tab bar (still reachable from Stack & Insights when off).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("show_discover_sw", s.config.show_discover_tab, look.reader) { on => .ToggleShowDiscoverTab(on) }
         }
     }
 }

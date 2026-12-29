@@ -15,6 +15,7 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
     let clamped_pct: u64 = if read_pct > 100 { 100 } else { read_pct }
     let tags: Vec<str> = []
     for t in entry.tags { tags.push(t.clone()) }
+    let f_url = if !entry.feed.feed_url.is_empty() { entry.feed.feed_url.clone() } else { entry.feed.site_url.clone() }
     let ev = UsageEvent {
         id
         timestamp_ms: now
@@ -26,6 +27,7 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
         domain: domain_of(entry.url)
         feed_id: entry.feed_id
         feed_title: feed_label(entry)
+        feed_url: f_url
         author: entry.author.clone()
         tags
         reading_time: entry.reading_time
@@ -34,6 +36,7 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
         reported: false
     }
     let payload = std.json.encode(ev)
+    let ev_copy = ev.clone()
     s.usage_log.push(move ev)
     if s.usage_log.len() > MAX_USAGE_EVENTS {
         let drop_count = s.usage_log.len() - MAX_USAGE_EVENTS
@@ -41,7 +44,12 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
         for i in drop_count..s.usage_log.len() { trimmed.push(s.usage_log[i].clone()) }
         s.usage_log = move trimmed
     }
+    absorb_usage_into_memory(mut s.discovery.taste, ev_copy, now)
+    if signal >= 2 {
+        mine_cited_links(mut s.discovery.cited_sources, entry, now)
+    }
     cmds.save("bleedr_usage", std.json.encode(s.usage_log))
+    cmds.save("bleedr_discovery", std.json.encode(s.discovery))
     if s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
         enqueue_job(mut s, .ReportUsage, entry.id, id, entry.url, entry.title, payload)
     }

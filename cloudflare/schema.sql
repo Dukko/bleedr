@@ -24,3 +24,23 @@ CREATE INDEX IF NOT EXISTS idx_events_user_id_id ON events(user_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_events_user_client
   ON events(user_id, client_event_id)
   WHERE client_event_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS suggestions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'feed',
+  title TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL,
+  site_url TEXT NOT NULL DEFAULT '',
+  feed_title TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  topics_json TEXT NOT NULL DEFAULT '[]',
+  source_agent TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_suggestions_user_url
+  ON suggestions(user_id, url);
+CREATE INDEX IF NOT EXISTS idx_suggestions_user_status
+  ON suggestions(user_id, status, id DESC);
