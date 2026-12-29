@@ -2062,7 +2062,7 @@ test "whats new splash auto-opens on version upgrade and skips fresh installs" {
     assert !ret.app.state.whats_new_open
 }
 
-test "hemo mode toggles crimson palette and transforms app copy across screens" {
+test "hemo mode toggles crimson palette while keeping clear labels" {
     let classic = Look.of_mode(false, false)
     let hemo_light = Look.of_mode(false, true)
     let hemo_dark = Look.of_mode(true, true)
@@ -2093,17 +2093,104 @@ test "hemo mode toggles crimson palette and transforms app copy across screens" 
     }, draw, on)
     t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_hemo/hemo_sw_row/hemo_mode_sw", true)
     assert t.app.state.config.hemo_mode
-    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/ver_cl") == "Lab Notes ›"
+    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/ver_cl") == "Changelog ›"
 
     t.open_tab("root/main/tabs/stack")
     assert t.has("root/main/tabs/stack/stack_page/header/header_top/title_row/hemo_pill")
-    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_left") == "← Clot"
-    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_right") == "Transfuse →"
-    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_up") == "↑ Draw Sample"
-    assert feed_tier_display(.MustKeep, true) == "Vital Artery"
-    assert feed_tier_display(.ReadyToGo, true) == "Ready to Bleed Out"
-    assert action_display("save", true) == "TRANSFUSED"
-    assert action_display("skip", true) == "CLOT"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_left") == "← Skip"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_right") == "Save →"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_up") == "↑ Tap for Reader"
+    assert feed_tier_display(.MustKeep, true) == "Must Keep"
+    assert feed_tier_display(.ReadyToGo, true) == "Probably Ready to Go"
+    assert action_display("save", true) == "SAVED"
+    assert action_display("skip", true) == "SKIP"
 }
+
+test "parse_blocks_with_base preserves absolute, protocol-relative, and relative links" {
+    let html = "<p>Read <a href=\"https://example.com/a\">the paper</a>, <a href=\"//cdn.example.org/b\">mirror</a>, <a href=\"/docs/guide\">guide</a>, and <a href=\"next.html\">next</a>. Skip <a href=\"javascript:void(0)\">bad</a> and <a href=\"#top\">anchor</a>.</p><blockquote>See <a href=\"https://ref.org/quote\">source</a></blockquote><ul><li>Check <a href=\"/item\">item</a></li></ul>"
+    let blocks = parse_blocks_with_base(html, "https://blog.test/posts/intro.html")
+    assert blocks.len() == 3
+    let p = blocks[0].clone()
+    assert p.text == "Read the paper, mirror, guide, and next. Skip bad and anchor."
+    let found_urls: Vec<str> = []
+    for r in p.runs {
+        if !r.url.is_empty() {
+            assert !r.text.starts_with(" ")
+            assert !r.text.ends_with(" ")
+            found_urls.push(r.url.clone())
+        }
+    }
+    assert found_urls.len() == 4
+    assert found_urls[0] == "https://example.com/a"
+    assert found_urls[1] == "https://cdn.example.org/b"
+    assert found_urls[2] == "https://blog.test/docs/guide"
+    assert found_urls[3] == "https://blog.test/posts/next.html"
+    assert blocks[1].kind is .Quote
+    assert blocks[1].runs[1].url == "https://ref.org/quote"
+    assert blocks[2].kind is .Bullet
+    assert blocks[2].runs[1].url == "https://blog.test/item"
+}
+
+test "reader renders tappable link chips for blocks containing links" {
+    let s = loaded_state(sample_config_direct())
+    s.entries[0].url = "https://blog.test/posts/one"
+    s.entries[0].content = "<p>Hello <a href=\"/spec\">the spec</a> world.</p>"
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.has("root/reader/reader_scroll/blk_0/p")
+    assert t.has("root/reader/reader_scroll/blk_0/links/lnk_0")
+    assert t.text("root/reader/reader_scroll/blk_0/links/lnk_0/lbl") == "the spec"
+    t.tap("root/reader/reader_scroll/blk_0/links/lnk_0")
+    assert t.app.state.reader_open
+}
+
+test "extract_article_html strips chrome and keeps article body and links" {
+    let page = "<html><head><style>.x{color:red}</style></head><body><nav><a href=\"/home\">Home Menu</a></nav><script>alert(1)</script><aside>Sidebar ad</aside><article><h1>Real Title</h1><p>This is a full article body extracted directly from the webpage HTML with plenty of real words so the extractor knows it is the primary <a href=\"https://example.com/source\">article content</a> worth reading in Bleedr.</p></article><footer>Copyright 2026</footer></body></html>"
+    let extracted = extract_article_html(page)
+    assert extracted.contains("Real Title")
+    assert extracted.contains("article content")
+    assert extracted.contains("https://example.com/source")
+    assert !extracted.contains("Home Menu")
+    assert !extracted.contains("alert(1)")
+    assert !extracted.contains("Sidebar ad")
+    assert !extracted.contains("Copyright 2026")
+}
+
+test "auto_fetch_full defaults false, toggles in settings, and auto-fetches once without spamming errors" {
+    let decoded = std.json.decode<Config>("{\"miniflux_url\":\"https://mf.test\",\"miniflux_api_key\":\"k\"}") catch { _ => Config {} }
+    assert !decoded.auto_fetch_full
+
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.open_tab("root/main/tabs/settings")
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/full_feed_row/auto_fetch_full_sw", true)
+    assert t.app.state.config.auto_fetch_full
+
+    t.open_tab("root/main/tabs/stack")
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 2001
+    assert t.app.state.fetching_full_auto
+    t.reply("http", 500, "")
+    assert t.app.state.fetching_full_id == 0
+    assert t.app.state.full_error.is_empty()
+    assert t.app.state.full_fetched_ids.contains(2001)
+    t.back()
+
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 0
+
+    let lf_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://example.com/feed.xml"], auto_fetch_full: true }
+    let lf_state = loaded_state(lf_cfg)
+    lf_state.entries[0].url = "https://example.com/post-1"
+    lf_state.entries[0].content = "<p>Short summary.</p>"
+    let t2 = native.Test.open<State, Msg>(lf_state, draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t2.app.state.fetching_full_id == 2001
+    assert t2.app.state.fetching_full_auto
+    t2.reply("http", 200, "<html><body><nav>Nav links</nav><article><p>Much longer full article body fetched straight from the origin website with enough words to replace the short summary and preserve a <a href=\"/ref\">reference link</a> inside.</p></article></body></html>")
+    assert t2.app.state.reader_entry.content.contains("Much longer full article body")
+    assert !t2.app.state.reader_entry.content.contains("Nav links")
+    assert t2.has("root/reader/reader_scroll/blk_0/links/lnk_0")
+}
+
 
 

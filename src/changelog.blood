@@ -19,6 +19,34 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.5"
+            build: "15"
+            date: "Dec 29, 2026"
+            headline: "Preserved links, auto full-article & UI polish"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Preserved Article Links"
+                    detail: "Keeps inline links underlined in paragraphs, quotes, and lists with tappable link chips beneath each block to open in Safari."
+                }
+                ReleaseHighlight {
+                    icon: "spark"
+                    title: "Pull Full Articles by Default"
+                    detail: "New toggle in Settings → Reader Typography automatically fetches full webpage content across all feed sources instead of just summaries."
+                }
+                ReleaseHighlight {
+                    icon: "drop"
+                    title: "Toned-Down Hemo Mode"
+                    detail: "Keeps the crimson-tinted palette, droplet icon, and HEMO badge while restoring clear, familiar labels across tabs, cards, and settings."
+                }
+                ReleaseHighlight {
+                    icon: "list"
+                    title: "Card Header & Scroll Fixes"
+                    detail: "Prevents buttons like My Feeds from overflowing card edges and adds extra bottom scroll clearance above the floating tab bar."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.4"
             build: "14"
             date: "Dec 29, 2026"
@@ -156,7 +184,7 @@ pub fn draw_whats_new_sheet(s: State, mut v: native.View<Msg>, look: Look) {
                 v.col("wn_badge", native.Style { width: 58.0, height: 58.0, radius: 18.0, background: look.reader.fade(0.14), border_width: 1.0, border_color: look.reader.fade(0.32), align: .Center, justify: .Center }) { v =>
                     draw_highlight_svg("wn_top_ico", if look.hemo || s.config.hemo_mode { "drop" } else { "sparkles" }, look.reader, 26.0, mut v)
                 }
-                v.text("wn_title", tx(look.hemo, "What's New in Bleedr", "Fresh Blood in Bleedr"), native.Style { font: .Serif, font_size: 28.0, line_height: 34.0, weight: .Bold, color: look.ink, text_align: .Center })
+                v.text("wn_title", "What's New in Bleedr", native.Style { font: .Serif, font_size: 28.0, line_height: 34.0, weight: .Bold, color: look.ink, text_align: .Center })
                 v.text("wn_ver", "Version ${rel.version} · Build ${rel.build}", native.Style { font_size: 13.0, weight: .Semibold, color: look.muted, tabular: true })
             }
             v.col("wn_list", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 22.0, padding: 18.0, gap: 16.0 }) { v =>
@@ -176,8 +204,8 @@ pub fn draw_whats_new_sheet(s: State, mut v: native.View<Msg>, look: Look) {
                 }
             }
             v.col("wn_actions", native.Style { gap: 10.0 }) { v =>
-                v.button("wn_continue", tx(look.hemo, "Continue", "Enter Vein"), .DismissWhatsNew, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
-                v.button("wn_changelog", tx(look.hemo, "View Full Changelog", "View Full Lab Notes"), .OpenChangelogFromSplash, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+                v.button("wn_continue", "Continue", .DismissWhatsNew, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+                v.button("wn_changelog", "View Full Changelog", .OpenChangelogFromSplash, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
             }
         }
     }
@@ -189,7 +217,7 @@ pub fn draw_changelog_sheet(_: State, mut v: native.View<Msg>, look: Look) {
     v.screen("changelog", native.Screen {
         presentation: .Sheet
         grabber: true
-        title: tx(look.hemo, "Changelog", "Lab Notes")
+        title: "Changelog"
         right: "Done"
         tint: look.reader
         background: look.paper
@@ -214,7 +242,7 @@ pub fn draw_changelog_sheet(_: State, mut v: native.View<Msg>, look: Look) {
                     gap: 12.0
                 }) { v =>
                     v.row("cl_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-                        v.row("cl_vt", native.Style { align: .Center, gap: 8.0 }) { v =>
+                        v.row("cl_vt", native.Style { flex: 1.0, shrink: 1.0, align: .Center, gap: 8.0 }) { v =>
                             v.text("ver", "v${rel.version}", native.Style { font_size: 19.0, weight: .Bold, color: look.ink, tabular: true })
                             if i == 0 {
                                 v.col("latest_pill", native.Style { padding_x: 7.0, padding_y: 2.0, radius: 6.0, background: look.reader.fade(0.14) }) { v =>
@@ -222,7 +250,7 @@ pub fn draw_changelog_sheet(_: State, mut v: native.View<Msg>, look: Look) {
                                 }
                             }
                         }
-                        v.text("meta", "Build ${rel.build} · ${rel.date}", native.Style { font_size: 11.0, color: look.muted, tabular: true })
+                        v.text("meta", "Build ${rel.build} · ${rel.date}", native.Style { shrink: 0.0, font_size: 11.0, color: look.muted, tabular: true })
                     }
                     v.text("hl", rel.headline, native.Style { font: .Serif, font_size: 16.0, weight: .Bold, color: look.ink })
                     for j in 0..rel.highlights.len() {
@@ -239,7 +267,7 @@ pub fn draw_changelog_sheet(_: State, mut v: native.View<Msg>, look: Look) {
                     }
                 }
             }
-            v.button("cl_preview_splash", tx(look.hemo, "Show What's New Splash", "Preview Fresh Blood Splash"), .OpenWhatsNew, native.Style {
+            v.button("cl_preview_splash", "Show What's New Splash", .OpenWhatsNew, native.Style {
                 padding_y: 13.0
                 radius: 14.0
                 background: look.surface_alt

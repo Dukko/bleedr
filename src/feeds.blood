@@ -197,16 +197,40 @@ priv fn extract_categories(block: str) -> Vec<str> {
     tags
 }
 
-priv fn resolve_url(href: str, base_url: str) -> str {
+pub fn resolve_url(href: str, base_url: str) -> str {
     let h = href.trim()
     if h.is_empty() { return "" }
     if h.starts_with("https://") || h.starts_with("http://") { return h.clone() }
+    if h.starts_with("#") || h.starts_with("javascript:") || h.starts_with("mailto:") || h.starts_with("data:") {
+        return ""
+    }
+    let scheme = if base_url.starts_with("http://") { "http://" } else { "https://" }
+    if h.starts_with("//") {
+        let prefix = if base_url.starts_with("http://") { "http:" } else { "https:" }
+        return "$prefix$h"
+    }
     if h.starts_with("/") {
         let dom = domain_of(base_url)
         if !dom.is_empty() {
-            let scheme = if base_url.starts_with("http://") { "http://" } else { "https://" }
             return "$scheme$dom$h"
         }
+        return ""
+    }
+    if base_url.starts_with("http://") || base_url.starts_with("https://") {
+        let scheme_end: u64 = if base_url.starts_with("http://") { 7 } else { 8 }
+        let last_slash: i64 = -1
+        let i = scheme_end
+        while i < base_url.len() {
+            let b = base_url.byte(i)
+            if b == '?' || b == '#' { break }
+            if b == '/' { last_slash = i.to_i64() }
+            i += 1
+        }
+        if last_slash >= 0 {
+            let dir: view str = base_url[0..(last_slash.to_u64() + 1)]
+            return "$dir$h"
+        }
+        return "$base_url/$h"
     }
     ""
 }

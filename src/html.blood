@@ -4,9 +4,16 @@ namespace app
 pub enum BlockKind { Heading, Paragraph, Quote, Code, Bullet, Image, Rule }
 
 @derive(Eq)
+pub struct TextRun {
+    pub text: str
+    pub url: str = ""
+}
+
+@derive(Eq)
 pub struct Block {
     pub kind: BlockKind
     pub text: str
+    pub runs: Vec<TextRun> = []
 }
 
 priv fn ascii_lower(b: u8) -> u8 {
@@ -236,11 +243,85 @@ pub fn strip_html(html: str) -> str {
     decode_entities(raw).trim().clone()
 }
 
-priv fn flush_block(mut blocks: Vec<Block>, mut buf: std.bytes.Bytes, kind: BlockKind) {
+priv fn append_text_run(mut runs: Vec<TextRun>, text: str, url: str) {
+    if text.is_empty() { return }
+    let n = runs.len()
+    if n > 0 && runs[n - 1].url == url {
+        let prev = runs[n - 1].text.clone()
+        runs[n - 1].text = "$prev$text"
+    } else {
+        runs.push(TextRun { text: text.clone(), url: url.clone() })
+    }
+}
+
+priv fn push_run_buf(mut runs: Vec<TextRun>, mut buf: std.bytes.Bytes, url: str) {
     let raw = buf.to_str() catch { _ => "" }
     buf.clear()
-    let clean = decode_entities(raw).trim().clone()
-    if !clean.is_empty() { blocks.push(Block { kind, text: clean }) }
+    let decoded = decode_entities(raw)
+    if decoded.is_empty() { return }
+    if url.is_empty() {
+        append_text_run(mut runs, decoded, "")
+        return
+    }
+    let start: u64 = 0
+    let end: u64 = decoded.len()
+    while start < end && is_ws(decoded.byte(start)) { start += 1 }
+    while end > start && is_ws(decoded.byte(end - 1)) { end -= 1 }
+    if start == end {
+        append_text_run(mut runs, decoded, "")
+        return
+    }
+    if start > 0 {
+        let lead: view str = decoded[0..start]
+        append_text_run(mut runs, lead.to_owned(), "")
+    }
+    let mid: view str = decoded[start..end]
+    append_text_run(mut runs, mid.to_owned(), url)
+    if end < decoded.len() {
+        let tail: view str = decoded[end..decoded.len()]
+        append_text_run(mut runs, tail.to_owned(), "")
+    }
+}
+
+priv fn flush_block_runs(mut blocks: Vec<Block>, mut runs: Vec<TextRun>, mut buf: std.bytes.Bytes, cur_link: str, kind: BlockKind, mut last_was_ws: bool) {
+    push_run_buf(mut runs, mut buf, cur_link)
+    last_was_ws = false
+    if runs.is_empty() { return }
+    let first: u64 = 0
+    let last: u64 = runs.len()
+    while first < last && runs[first].text.trim().is_empty() { first += 1 }
+    while last > first && runs[last - 1].text.trim().is_empty() { last -= 1 }
+    if first >= last {
+        runs.clear()
+        return
+    }
+    let final_runs: Vec<TextRun> = []
+    let out = std.bytes.Bytes.new()
+    for idx in first..last {
+        let t = runs[idx].text.clone()
+        let u = runs[idx].url.clone()
+        if idx == first {
+            let s: u64 = 0
+            while s < t.len() && is_ws(t.byte(s)) { s += 1 }
+            let trimmed: view str = t[s..t.len()]
+            t = trimmed.to_owned()
+        }
+        if idx == last - 1 {
+            let e: u64 = t.len()
+            while e > 0 && is_ws(t.byte(e - 1)) { e -= 1 }
+            let trimmed: view str = t[0..e]
+            t = trimmed.to_owned()
+        }
+        if !t.is_empty() {
+            out.push_str(t)
+            final_runs.push(TextRun { text: t, url: u })
+        }
+    }
+    runs.clear()
+    let clean = out.to_str() catch { _ => "" }
+    if !clean.is_empty() {
+        blocks.push(Block { kind, text: clean, runs: final_runs })
+    }
 }
 
 priv fn is_heading_tag(name: str) -> bool {
@@ -248,9 +329,16 @@ priv fn is_heading_tag(name: str) -> bool {
 }
 
 pub fn parse_blocks(html: str) -> Vec<Block> {
+    parse_blocks_with_base(html, "")
+}
+
+pub fn parse_blocks_with_base(html: str, base_url: str) -> Vec<Block> {
     let blocks: Vec<Block> = []
+    let cur_runs: Vec<TextRun> = []
     let buf = std.bytes.Bytes.new()
     let cur: BlockKind = .Paragraph
+    let cur_link: str = ""
+    let last_was_ws = false
     let in_code = false
     let skip_tag: str = ""
     let i: u64 = 0
@@ -265,57 +353,87 @@ pub fn parse_blocks(html: str) -> Vec<Block> {
                 if closing && name == skip_tag { skip_tag = "" }
             } else if !closing && (name == "script" || name == "style" || name == "noscript") {
                 skip_tag = name
+            } else if name == "a" && !in_code {
+                push_run_buf(mut cur_runs, mut buf, cur_link)
+                if closing {
+                    cur_link = ""
+                } else {
+                    let href = extract_attr(html, i + 1, end, "href")
+                    cur_link = resolve_url(href, base_url)
+                }
             } else if name == "hr" {
-                flush_block(mut blocks, mut buf, cur)
+                flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                cur_link = ""
                 blocks.push(Block { kind: .Rule, text: "" })
                 cur = .Paragraph
             } else if name == "img" && !closing {
-                let src = extract_attr(html, i + 1, end, "src")
+                let raw_src = extract_attr(html, i + 1, end, "src")
+                let src = resolve_url(raw_src, base_url)
                 let ok_url = src.starts_with("https://") || src.starts_with("http://")
-                if ok_url && !src.contains("pixel") && !src.contains("1x1") {
-                    flush_block(mut blocks, mut buf, cur)
-                    blocks.push(Block { kind: .Image, text: src })
+                if ok_url && !src.contains("pixel") && !src.contains("1x1") && !src.contains("tracker") {
+                    let img_link = cur_link.clone()
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                    let img_runs: Vec<TextRun> = if img_link.is_empty() {
+                        []
+                    } else {
+                        [TextRun { text: "", url: img_link }]
+                    }
+                    blocks.push(Block { kind: .Image, text: src, runs: img_runs })
                     cur = .Paragraph
                 }
             } else if name == "br" {
-                if in_code { buf.push_byte('\n') } else { push_collapsed_ws(mut buf) }
+                if in_code {
+                    buf.push_byte('\n')
+                } else if !last_was_ws && (!buf.is_empty() || !cur_runs.is_empty()) {
+                    buf.push_byte(' ')
+                    last_was_ws = true
+                }
             } else if name == "pre" {
                 if closing {
-                    flush_block(mut blocks, mut buf, .Code)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, .Code, mut last_was_ws)
+                    cur_link = ""
                     in_code = false
                     cur = .Paragraph
                 } else {
-                    flush_block(mut blocks, mut buf, cur)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                    cur_link = ""
                     in_code = true
                     cur = .Code
                 }
             } else if is_heading_tag(name) {
                 if closing {
-                    flush_block(mut blocks, mut buf, .Heading)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, .Heading, mut last_was_ws)
+                    cur_link = ""
                     cur = .Paragraph
                 } else {
-                    flush_block(mut blocks, mut buf, cur)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                    cur_link = ""
                     cur = .Heading
                 }
             } else if name == "blockquote" {
                 if closing {
-                    flush_block(mut blocks, mut buf, .Quote)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, .Quote, mut last_was_ws)
+                    cur_link = ""
                     cur = .Paragraph
                 } else {
-                    flush_block(mut blocks, mut buf, cur)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                    cur_link = ""
                     cur = .Quote
                 }
             } else if name == "li" {
                 if closing {
-                    flush_block(mut blocks, mut buf, .Bullet)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, .Bullet, mut last_was_ws)
+                    cur_link = ""
                     cur = .Paragraph
                 } else {
-                    flush_block(mut blocks, mut buf, cur)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                    cur_link = ""
                     cur = .Bullet
                 }
             } else if name == "p" || name == "div" || name == "section" || name == "article" || name == "ul" || name == "ol" || name == "figure" {
                 if !in_code {
-                    flush_block(mut blocks, mut buf, cur)
+                    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                    cur_link = ""
                     cur = .Paragraph
                 }
             }
@@ -326,15 +444,155 @@ pub fn parse_blocks(html: str) -> Vec<Block> {
             buf.push_byte(b)
             i += 1
         } else if is_ws(b) {
-            push_collapsed_ws(mut buf)
+            if !last_was_ws && (!buf.is_empty() || !cur_runs.is_empty()) {
+                buf.push_byte(' ')
+                last_was_ws = true
+            }
             i += 1
         } else {
             buf.push_byte(b)
+            last_was_ws = false
             i += 1
         }
     }
-    flush_block(mut blocks, mut buf, cur)
+    flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
     blocks
+}
+
+priv fn is_noise_container(name: str) -> bool {
+    name == "script" || name == "style" || name == "noscript" || name == "svg" || name == "iframe" || name == "form" || name == "nav" || name == "aside" || name == "footer" || name == "button" || name == "select" || name == "template"
+}
+
+priv fn is_void_tag(name: str) -> bool {
+    name == "br" || name == "hr" || name == "img" || name == "input" || name == "meta" || name == "link" || name == "source" || name == "area" || name == "base" || name == "col" || name == "embed" || name == "param" || name == "track" || name == "wbr"
+}
+
+priv fn is_self_closing_tag(html: str, start: u64, end: u64) -> bool {
+    let i = end
+    while i > start && is_ws(html.byte(i - 1)) { i -= 1 }
+    i > start && html.byte(i - 1) == '/'
+}
+
+priv fn strip_tag_blocks(html: str, target: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = html.len()
+    let skip_depth: u64 = 0
+    while i < n {
+        if html.byte(i) == '<' {
+            let end = find_tag_end(html, i + 1)
+            let closing = is_closing_tag(html, i + 1, end)
+            let name = extract_tag_name(html, i + 1, end)
+            let next_i = if end < n { end + 1 } else { n }
+            if skip_depth > 0 {
+                if name == target {
+                    if closing {
+                        skip_depth -= 1
+                    } else if !is_self_closing_tag(html, i + 1, end) {
+                        skip_depth += 1
+                    }
+                }
+            } else if name == target && !closing && !is_self_closing_tag(html, i + 1, end) {
+                skip_depth = 1
+            } else {
+                let slice: view str = html[i..next_i]
+                out.push_str(slice)
+            }
+            i = next_i
+        } else {
+            if skip_depth == 0 { out.push_byte(html.byte(i)) }
+            i += 1
+        }
+    }
+    out.to_str() catch { _ => html.clone() }
+}
+
+priv fn strip_noise_elements(html: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n = html.len()
+    let skip_tag: str = ""
+    let skip_depth: u64 = 0
+    while i < n {
+        if html.byte(i) == '<' {
+            let end = find_tag_end(html, i + 1)
+            let closing = is_closing_tag(html, i + 1, end)
+            let name = extract_tag_name(html, i + 1, end)
+            let next_i = if end < n { end + 1 } else { n }
+            if !skip_tag.is_empty() {
+                if name == skip_tag {
+                    if closing {
+                        skip_depth -= 1
+                        if skip_depth == 0 { skip_tag = "" }
+                    } else if !is_void_tag(name) && !is_self_closing_tag(html, i + 1, end) {
+                        skip_depth += 1
+                    }
+                }
+            } else if !closing && is_noise_container(name) && !is_void_tag(name) && !is_self_closing_tag(html, i + 1, end) {
+                skip_tag = name
+                skip_depth = 1
+            } else {
+                let slice: view str = html[i..next_i]
+                out.push_str(slice)
+            }
+            i = next_i
+        } else {
+            if skip_tag.is_empty() { out.push_byte(html.byte(i)) }
+            i += 1
+        }
+    }
+    out.to_str() catch { _ => html.clone() }
+}
+
+priv fn extract_best_container(cleaned: str, tag: str) -> str {
+    let best: str = ""
+    let best_len: u64 = 0
+    let i: u64 = 0
+    let n = cleaned.len()
+    let depth: u64 = 0
+    let inner_start: u64 = 0
+    while i < n {
+        if cleaned.byte(i) == '<' {
+            let end = find_tag_end(cleaned, i + 1)
+            let closing = is_closing_tag(cleaned, i + 1, end)
+            let name = extract_tag_name(cleaned, i + 1, end)
+            let next_i = if end < n { end + 1 } else { n }
+            if name == tag {
+                if !closing && !is_self_closing_tag(cleaned, i + 1, end) {
+                    if depth == 0 { inner_start = next_i }
+                    depth += 1
+                } else if closing && depth > 0 {
+                    depth -= 1
+                    if depth == 0 && i >= inner_start {
+                        let inner_v: view str = cleaned[inner_start..i]
+                        let inner = inner_v.to_owned()
+                        let score = strip_html(inner).len()
+                        if score > best_len {
+                            best_len = score
+                            best = inner
+                        }
+                    }
+                }
+            }
+            i = next_i
+        } else {
+            i += 1
+        }
+    }
+    best
+}
+
+pub fn extract_article_html(html: str) -> str {
+    let cleaned = strip_noise_elements(html)
+    let art = extract_best_container(cleaned, "article")
+    if strip_html(art).len() >= 120 { return art }
+    let main_el = extract_best_container(cleaned, "main")
+    if strip_html(main_el).len() >= 120 { return main_el }
+    let body_el = extract_best_container(cleaned, "body")
+    if !body_el.is_empty() {
+        return strip_tag_blocks(body_el, "header")
+    }
+    cleaned
 }
 
 pub fn format_date(raw: str) -> str {

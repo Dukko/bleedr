@@ -4,69 +4,40 @@ pub fn tx(hemo: bool, normal: str, blood: str) -> str {
     if hemo { blood.clone() } else { normal.clone() }
 }
 
-pub fn sort_order_display(order: SortOrder, hemo: bool) -> str {
-    if !hemo { return sort_order_label(order) }
-    match order {
-        .Newest => "Fresh Blood"
-        .Oldest => "Stale"
-        .ForYou => "Type Match"
-    }
+pub fn sort_order_display(order: SortOrder, _: bool) -> str {
+    sort_order_label(order)
 }
 
-pub fn feed_tier_display(tier: FeedTier, hemo: bool) -> str {
-    if !hemo { return feed_tier_label(tier) }
+pub fn feed_tier_display(tier: FeedTier, _: bool) -> str {
+    feed_tier_label(tier)
+}
+
+pub fn feed_tier_short_display(tier: FeedTier, _: bool) -> str {
     match tier {
-        .ReadyToGo => "Ready to Bleed Out"
-        .MustKeep => "Vital Artery"
-        .OnTheFence => "Weak Pulse"
-        .WorthKeeping => "Steady Pulse"
-        .NewOrQuiet => "Untyped"
+        .ReadyToGo => "Ready to Go"
+        .MustKeep => "Must Keep"
+        .OnTheFence => "On the Fence"
+        .WorthKeeping => "Worth Keeping"
+        .NewOrQuiet => "New"
     }
 }
 
-pub fn feed_tier_short_display(tier: FeedTier, hemo: bool) -> str {
-    if !hemo {
-        return match tier {
-            .ReadyToGo => "Ready to Go"
-            .MustKeep => "Must Keep"
-            .OnTheFence => "On the Fence"
-            .WorthKeeping => "Worth Keeping"
-            .NewOrQuiet => "New"
-        }
-    }
-    match tier {
-        .ReadyToGo => "Bleed Out"
-        .MustKeep => "Vital"
-        .OnTheFence => "Weak Pulse"
-        .WorthKeeping => "Steady"
-        .NewOrQuiet => "Untyped"
-    }
-}
-
-pub fn action_display(a: str, hemo: bool) -> str {
-    if a == "save" || a == "swipe_right" { return tx(hemo, "SAVED", "TRANSFUSED") }
-    if a == "read_and_save" || a == "reader_save" { return tx(hemo, "READ+SAVE", "DRAW+TX") }
-    if a == "skip" || a == "swipe_left" { return tx(hemo, "SKIP", "CLOT") }
-    if a == "skim" { return tx(hemo, "SKIM", "PRICK") }
-    if a == "read" { return tx(hemo, "READ", "DRAWN") }
-    if a == "open_browser" { return tx(hemo, "SAFARI", "EXTERNAL") }
-    if a == "share" { return tx(hemo, "SHARED", "DONATED") }
-    if a == "undo" { return tx(hemo, "UNDO", "UNCLOT") }
+pub fn action_display(a: str, _: bool) -> str {
+    if a == "save" || a == "swipe_right" { return "SAVED" }
+    if a == "read_and_save" || a == "reader_save" { return "READ+SAVE" }
+    if a == "skip" || a == "swipe_left" { return "SKIP" }
+    if a == "skim" { return "SKIM" }
+    if a == "read" { return "READ" }
+    if a == "open_browser" { return "SAFARI" }
+    if a == "share" { return "SHARED" }
+    if a == "undo" { return "UNDO" }
     a.clone()
 }
 
-pub fn save_action_display(mode: SaveMode, hemo: bool) -> str {
-    if !hemo { return save_action_label(mode) }
-    match mode {
-        .LocalShare => "Donate Link"
-        _ => "Transfuse"
-    }
+pub fn save_action_display(mode: SaveMode, _: bool) -> str {
+    save_action_label(mode)
 }
 
-pub fn save_stamp_display(mode: SaveMode, hemo: bool) -> str {
-    if !hemo { return save_stamp_label(mode) }
-    match mode {
-        .LocalShare => "DONATE"
-        _ => "TRANSFUSE"
-    }
+pub fn save_stamp_display(mode: SaveMode, _: bool) -> str {
+    save_stamp_label(mode)
 }

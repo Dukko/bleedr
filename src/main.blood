@@ -507,53 +507,104 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .ClearFailedJobs => s.jobs.retain { j => !j.failed }
         .FetchFullArticle => {
-            if s.demo_mode || !(s.config.feed_source is .Miniflux) || !s.config.miniflux_ready() { return }
             if s.reader_open {
-                if s.reader_entry.id == 0 { return }
-                s.fetching_full_id = s.reader_entry.id
+                let entry = s.reader_entry.clone()
+                if !can_fetch_full_entry(s, entry) { return }
+                s.fetching_full_id = entry.id
+                s.fetching_full_url = entry.url.clone()
+                s.fetching_full_auto = false
                 s.full_error = ""
             } else if s.place is .Stack && s.deck.top < s.entries.len() {
-                let top_id = s.entries[s.deck.top].id
-                if top_id == 0 { return }
-                s.fetching_full_id = top_id
+                let entry = s.entries[s.deck.top].clone()
+                if !can_fetch_full_entry(s, entry) { return }
+                s.fetching_full_id = entry.id
+                s.fetching_full_url = entry.url.clone()
+                s.fetching_full_auto = false
                 s.full_error = ""
                 engage_inline_for_top(mut s, cmds.time())
             }
         }
         .FullArticleLoaded(ok, status, body) => {
             let id = s.fetching_full_id
+            let is_auto = s.fetching_full_auto
             s.fetching_full_id = 0
+            s.fetching_full_url = ""
+            s.fetching_full_auto = false
+            if id == 0 { return }
+            if !s.full_fetched_ids.contains(id) {
+                if s.full_fetched_ids.len() >= 300 {
+                    let _ = s.full_fetched_ids.remove(0) catch { _ => 0 }
+                }
+                s.full_fetched_ids.push(id)
+            }
             if !ok {
-                s.full_error = if status > 0 { "Could not fetch full content (HTTP $status)" } else { "Could not fetch full content" }
+                if !is_auto {
+                    s.full_error = if status > 0 { "Could not fetch full content (HTTP $status)" } else { "Could not fetch full content" }
+                }
                 return
             }
-            let res = std.json.decode<FetchContentResponse>(body) catch {
-                _ => {
-                    s.full_error = "Invalid content response"
+            let use_miniflux = s.config.feed_source is .Miniflux && s.config.miniflux_ready()
+            let new_content: str = ""
+            let new_reading_time: u64 = 0
+            if use_miniflux {
+                let res = std.json.decode<FetchContentResponse>(body) catch {
+                    _ => {
+                        if !is_auto { s.full_error = "Invalid content response" }
+                        return
+                    }
+                }
+                if res.content.trim().is_empty() {
+                    if !is_auto { s.full_error = "Miniflux returned empty content" }
+                    return
+                }
+                new_content = res.content.clone()
+                new_reading_time = res.reading_time
+            } else {
+                let extracted = extract_article_html(body)
+                let extracted_words = word_count(strip_html(extracted))
+                if extracted.trim().is_empty() || extracted_words == 0 {
+                    if !is_auto { s.full_error = "Could not extract article text — open in Safari" }
+                    return
+                }
+                new_content = extracted
+            }
+            if is_auto && !use_miniflux {
+                let cur_content: str = ""
+                if s.reader_open && s.reader_entry.id == id {
+                    cur_content = s.reader_entry.content.clone()
+                } else {
+                    for i in 0..s.entries.len() {
+                        if s.entries[i].id == id {
+                            cur_content = s.entries[i].content.clone()
+                            break
+                        }
+                    }
+                }
+                let cur_words = word_count(strip_html(cur_content))
+                let new_words = word_count(strip_html(new_content))
+                if cur_words >= 40 && new_words <= cur_words {
                     return
                 }
             }
-            if res.content.trim().is_empty() {
-                s.full_error = "Miniflux returned empty content"
-                return
-            }
             if s.reader_open && s.reader_entry.id == id {
-                s.reader_entry.content = res.content.clone()
-                if res.reading_time > 0 { s.reader_entry.reading_time = res.reading_time }
+                s.reader_entry.content = new_content.clone()
+                if new_reading_time > 0 { s.reader_entry.reading_time = new_reading_time }
                 s.reader_est_ms = estimate_read_ms_with_wpm(s.reader_entry, s.config.reader_wpm)
             }
             for i in 0..s.entries.len() {
                 if s.entries[i].id == id {
-                    s.entries[i].content = res.content.clone()
-                    if res.reading_time > 0 { s.entries[i].reading_time = res.reading_time }
+                    s.entries[i].content = new_content.clone()
+                    if new_reading_time > 0 { s.entries[i].reading_time = new_reading_time }
                     if s.inline_engaged && s.inline_entry_id == id {
                         s.inline_read_est_ms = estimate_read_ms_with_wpm(s.entries[i].clone(), s.config.reader_wpm)
                     }
                     break
                 }
             }
-            show_toast(mut s, "Full article loaded")
-            cmds.haptic(.Success)
+            if !is_auto {
+                show_toast(mut s, "Full article loaded")
+                cmds.haptic(.Success)
+            }
         }
         .FontSmaller => {
             if s.config.reader_size > 14.0 {
@@ -1640,10 +1691,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             show_toast(mut s, "Showing all unread ages")
             cmds.haptic(.Light)
         }
+        .ToggleAutoFetchFull(on) => {
+            s.config.auto_fetch_full = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.haptic(.Select)
+        }
         .ToggleHemoMode(on) => {
             s.config.hemo_mode = on
             cmds.save("bleedr_config", std.json.encode(s.config))
-            show_toast(mut s, if on { "Hemo Mode active — check your pulse" } else { "Classic Paper mode restored" })
+            show_toast(mut s, if on { "Hemo Mode enabled" } else { "Classic Paper restored" })
             cmds.haptic(.Success)
         }
         .OpenChangelog => {
@@ -2117,11 +2173,27 @@ priv fn start_cloud_provision(mut s: State, rotate: bool) {
     s.cloud_provisioning = true
 }
 
+priv fn can_fetch_full_entry(s: State, entry: Entry) -> bool {
+    if s.demo_mode || entry.id == 0 { return false }
+    (s.config.feed_source is .Miniflux && s.config.miniflux_ready()) || entry.url.starts_with("https://") || entry.url.starts_with("http://")
+}
+
+priv fn maybe_auto_fetch_full(mut s: State, entry: Entry) {
+    if !s.config.auto_fetch_full || !can_fetch_full_entry(s, entry) { return }
+    if s.fetching_full_id == entry.id || s.full_fetched_ids.contains(entry.id) { return }
+    s.fetching_full_id = entry.id
+    s.fetching_full_url = entry.url.clone()
+    s.fetching_full_auto = true
+    s.full_error = ""
+}
+
 priv fn reset_reader(mut s: State) {
     s.reader_open = false
     s.reader_accum_ms = 0
     s.reader_resumed_at = 0
     s.fetching_full_id = 0
+    s.fetching_full_url = ""
+    s.fetching_full_auto = false
     s.full_error = ""
 }
 
@@ -2159,6 +2231,7 @@ priv fn engage_inline_for_top(mut s: State, now: i64) {
     s.inline_read_resumed_at = now
     s.inline_read_now = now
     s.inline_read_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
+    maybe_auto_fetch_full(mut s, entry)
 }
 
 priv fn apply_reader_pace_calibration(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, read_ms: i64) -> bool {
@@ -2459,6 +2532,7 @@ priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.reader_now = now
     s.reader_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
     s.full_error = ""
+    maybe_auto_fetch_full(mut s, entry)
     cmds.haptic(.Select)
 }
 
@@ -2790,7 +2864,7 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
                 let rem = remaining_count(s)
                 let stack_badge = if rem > 0 { "$rem" } else { "" }
                 v.tab("stack", native.Tab {
-                    title: tx(look.hemo, "Stack", "Vein")
+                    title: "Stack"
                     symbol: if look.hemo { "drop.fill" } else { "rectangle.stack.fill" }
                     icon: "stack.png"
                     badge: stack_badge
@@ -2801,8 +2875,8 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
                     let disc_n = pending_suggestion_count(s)
                     let disc_badge = if disc_n > 0 { "$disc_n" } else { "" }
                     v.tab("discover", native.Tab {
-                        title: tx(look.hemo, "Discover", "Donors")
-                        symbol: if look.hemo { "heart.text.square.fill" } else { "sparkles" }
+                        title: "Discover"
+                        symbol: "sparkles"
                         icon: "discover.png"
                         badge: disc_badge
                     }, s.place is .Discover, .ShowTab(.Discover)) { v =>
@@ -2810,14 +2884,14 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
                     }
                 }
                 v.tab("insights", native.Tab {
-                    title: tx(look.hemo, "Insights", "Bloodwork")
-                    symbol: if look.hemo { "waveform.path.ecg" } else { "chart.bar.xaxis" }
+                    title: "Insights"
+                    symbol: "chart.bar.xaxis"
                     icon: "insights.png"
                 }, s.place is .Insights, .ShowTab(.Insights)) { v =>
                     draw_insights_screen(s, mut v, look)
                 }
                 v.tab("settings", native.Tab {
-                    title: tx(look.hemo, "Settings", "Vitals")
+                    title: "Settings"
                     symbol: "slider.horizontal.3"
                     icon: "settings.png"
                 }, s.place is .Settings, .ShowTab(.Settings)) { v =>
@@ -3055,13 +3129,19 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
         }
     }
 
-    if s.fetching_full_id > 0 && s.config.feed_source is .Miniflux && s.config.miniflux_ready() {
-        let base = trim_slash(s.config.miniflux_url)
+    if s.fetching_full_id > 0 {
         let id = s.fetching_full_id
-        v.fetch("full_$id", native.Request {
-            url: "$base/v1/entries/$id/fetch-content"
-            headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
-        }) { move r => .FullArticleLoaded(r.ok, r.status, r.body.clone()) }
+        if s.config.feed_source is .Miniflux && s.config.miniflux_ready() {
+            let base = trim_slash(s.config.miniflux_url)
+            v.fetch("full_$id", native.Request {
+                url: "$base/v1/entries/$id/fetch-content"
+                headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+            }) { move r => .FullArticleLoaded(r.ok, r.status, r.body.clone()) }
+        } else if s.fetching_full_url.starts_with("https://") || s.fetching_full_url.starts_with("http://") {
+            v.fetch("full_$id", native.Request {
+                url: s.fetching_full_url.clone()
+            }) { move r => .FullArticleLoaded(r.ok, r.status, r.body.clone()) }
+        }
     }
     if s.wallabag_logging_in && s.config.wallabag_ready() {
         let base = trim_slash(s.config.wallabag_url)

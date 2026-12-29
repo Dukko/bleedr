@@ -8,7 +8,7 @@ pub fn draw_reader_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let max_w: f32 = if is_tablet_split(v.env) { 680.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.screen("reader", native.Screen {
         title: feed_label(entry)
-        back: tx(look.hemo, "Stack", "Vein")
+        back: "Stack"
         right: "Safari"
         tint: look.reader
         background: look.paper
@@ -54,11 +54,7 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
             v.row("ih_left", native.Style { flex: 1.0, align: .Center, gap: 8.0 }) { v =>
                 v.lines("ih_feed", feed_label(entry), 1, native.Style { shrink: 1.0, font_size: 13.0, weight: .Bold, color: look.ink })
                 let pill_tint = if counted_read { look.save } else { look.reader }
-                let pill_txt = if engaged {
-                    if look.hemo { "Drawing · $pct%" } else { "Reading · $pct%" }
-                } else {
-                    tx(look.hemo, "Tap to Read", "Tap to Draw")
-                }
+                let pill_txt = if engaged { "Reading · $pct%" } else { "Tap to Read" }
                 let pill_press: f32 = if engaged { native.UNSET } else { 0.65 }
                 v.col("ih_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: pill_tint.fade(0.14), press_opacity: pill_press }) { v =>
                     if !engaged {
@@ -128,7 +124,7 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
 }
 
 priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>, look: Look) {
-    let blocks = parse_blocks(entry.content)
+    let blocks = parse_blocks_with_base(entry.content, entry.url)
     let body_font: native.Font = if s.config.reader_font is .Serif { .Serif } else { .System }
     let body_size = s.config.reader_size
     v.text("r_title", entry.title, native.Style {
@@ -177,7 +173,8 @@ priv fn draw_reader_toolbar(s: State, entry: Entry, is_inline: bool, mut v: nati
         v.button("font_up", "Aa+", .FontLarger, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: if is_inline { look.surface_alt } else { look.surface }, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
         let font_lbl = if s.config.reader_font is .Serif { "Serif" } else { "Sans" }
         v.button("font_kind", font_lbl, .ToggleFont, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: if is_inline { look.surface_alt } else { look.surface }, border_width: 1.0, border_color: look.line, font_size: 13.0, weight: .Semibold, color: look.ink, press_opacity: 0.6 })
-        if !s.demo_mode && s.config.miniflux_ready() {
+        let can_fetch = !s.demo_mode && ((s.config.feed_source is .Miniflux && s.config.miniflux_ready()) || entry.url.starts_with("https://") || entry.url.starts_with("http://"))
+        if can_fetch {
             v.button("fetch_full", if fetching { "Fetching…" } else { "Fetch Full" }, .FetchFullArticle, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.reader.fade(0.14), font_size: 13.0, weight: .Semibold, color: look.reader, press_opacity: 0.6 })
         }
         if is_inline {
@@ -187,17 +184,139 @@ priv fn draw_reader_toolbar(s: State, entry: Entry, is_inline: bool, mut v: nati
     }
 }
 
+priv fn block_has_links(b: Block) -> bool {
+    for r in b.runs {
+        if !r.url.is_empty() { return true }
+    }
+    false
+}
+
+priv fn block_links(b: Block) -> Vec<TextRun> {
+    let out: Vec<TextRun> = []
+    let seen: Vec<str> = []
+    for r in b.runs {
+        if !r.url.is_empty() && !seen.contains(r.url) {
+            seen.push(r.url.clone())
+            out.push(r.clone())
+        }
+    }
+    out
+}
+
+priv fn lower_ascii_text(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' { out.push_byte(b + 32) } else { out.push_byte(b) }
+    }
+    out.to_str() catch { _ => s.clone() }
+}
+
+priv fn is_generic_link_label(s: str) -> bool {
+    let l = lower_ascii_text(s.trim().clone())
+    l.is_empty() || l == "here" || l == "link" || l == "this" || l == "source" || l == "more" || l == "read more" || l == "click here" || l == "article" || l == "post" || l == "website"
+}
+
+priv fn link_chip_label(raw_text: str, url: str) -> str {
+    let t = raw_text.trim().clone()
+    let dom = domain_of(url)
+    if t.is_empty() || t.starts_with("http://") || t.starts_with("https://") {
+        if !dom.is_empty() { return dom }
+        if !t.is_empty() { return t }
+        return url.clone()
+    }
+    if is_generic_link_label(t) && !dom.is_empty() {
+        return "$t · $dom"
+    }
+    t
+}
+
+priv fn draw_rich_text(key: str, b: Block, base_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    if !block_has_links(b) {
+        v.text(key, b.text, base_style)
+    } else {
+        v.rich(key, base_style) { v =>
+            for ri in 0..b.runs.len() {
+                let r = b.runs[ri].clone()
+                if r.url.is_empty() {
+                    v.raw("r_$ri", r.text)
+                } else {
+                    v.span("r_$ri", r.text, native.Style { color: look.reader, line: .Under })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_block_links(key: str, links: Vec<TextRun>, mut v: native.View<Msg>, look: Look) {
+    v.row(key, native.Style { wrap: true, gap: 6.0, margin_top: 4.0 }) { v =>
+        for li in 0..links.len() {
+            let lnk = links[li].clone()
+            let label = link_chip_label(lnk.text, lnk.url)
+            v.row("lnk_$li", native.Style {
+                align: .Center
+                gap: 5.0
+                padding_x: 9.0
+                padding_y: 5.0
+                radius: 9.0
+                max_width: 260.0
+                background: look.reader.fade(0.11)
+                border_width: 1.0
+                border_color: look.reader.fade(0.28)
+                press_opacity: 0.65
+            }) { v =>
+                v.on_press(.OpenUrl(lnk.url.clone()))
+                v.role(.Link)
+                v.label("Open link: $label")
+                v.svg("ext", native.Svg { width: 11.0, height: 11.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style { shrink: 0.0 }) { v =>
+                    v.path("p1", "M15 3h6v6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+                    v.path("p2", "M10 14L21 3", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round })
+                    v.path("p3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+                }
+                v.lines("lbl", label, 1, native.Style { shrink: 1.0, font_size: 12.0, weight: .Medium, color: look.reader })
+            }
+        }
+    }
+}
+
 priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native.View<Msg>, look: Look) {
     match b.kind {
         .Heading => {
-            v.text("blk_$i", b.text, native.Style { font, font_size: size + 4.0, line_height: (size + 4.0) * 1.32, weight: .Bold, color: look.ink, margin_top: 10.0 })
+            let st = native.Style { font, font_size: size + 4.0, line_height: (size + 4.0) * 1.32, weight: .Bold, color: look.ink }
+            let links = block_links(b)
+            if links.is_empty() {
+                v.text("blk_$i", b.text, native.Style { margin_top: 10.0, ..st })
+            } else {
+                v.col("blk_$i", native.Style { gap: 4.0, margin_top: 10.0 }) { v =>
+                    draw_rich_text("hd", b, st, mut v, look)
+                    draw_block_links("links", links, mut v, look)
+                }
+            }
         }
         .Paragraph => {
-            v.text("blk_$i", b.text, native.Style { font, font_size: size, line_height: size * 1.56, color: look.ink.fade(0.92) })
+            let st = native.Style { font, font_size: size, line_height: size * 1.56, color: look.ink.fade(0.92) }
+            let links = block_links(b)
+            if links.is_empty() {
+                v.text("blk_$i", b.text, st)
+            } else {
+                v.col("blk_$i", native.Style { gap: 4.0 }) { v =>
+                    draw_rich_text("p", b, st, mut v, look)
+                    draw_block_links("links", links, mut v, look)
+                }
+            }
         }
         .Quote => {
+            let st = native.Style { font, font_size: size - 0.5, line_height: (size - 0.5) * 1.5, italic: true, color: look.muted }
+            let links = block_links(b)
             v.row("blk_$i", native.Style { padding_left: 14.0, border_left: 3.0, border_color: look.reader, margin_y: 4.0 }) { v =>
-                v.text("qt", b.text, native.Style { flex: 1.0, font, font_size: size - 0.5, line_height: (size - 0.5) * 1.5, italic: true, color: look.muted })
+                if links.is_empty() {
+                    v.text("qt", b.text, native.Style { flex: 1.0, ..st })
+                } else {
+                    v.col("q_col", native.Style { flex: 1.0, gap: 4.0 }) { v =>
+                        draw_rich_text("qt", b, st, mut v, look)
+                        draw_block_links("links", links, mut v, look)
+                    }
+                }
             }
         }
         .Code => {
@@ -206,14 +325,32 @@ priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native
             }
         }
         .Bullet => {
+            let st = native.Style { font, font_size: size, line_height: size * 1.52, color: look.ink.fade(0.92) }
+            let links = block_links(b)
             v.row("blk_$i", native.Style { gap: 10.0, align: .Start, padding_left: 4.0 }) { v =>
                 v.text("dot", "•", native.Style { font_size: size, line_height: size * 1.5, color: look.reader, weight: .Bold })
-                v.text("li", b.text, native.Style { flex: 1.0, font, font_size: size, line_height: size * 1.52, color: look.ink.fade(0.92) })
+                if links.is_empty() {
+                    v.text("li", b.text, native.Style { flex: 1.0, ..st })
+                } else {
+                    v.col("li_col", native.Style { flex: 1.0, gap: 4.0 }) { v =>
+                        draw_rich_text("li", b, st, mut v, look)
+                        draw_block_links("links", links, mut v, look)
+                    }
+                }
             }
         }
         .Image => {
             let img_h: f32 = if is_tablet_split(v.env) { 340.0 } else if is_wide_screen(v.env) { 280.0 } else { 220.0 }
-            v.image("blk_$i", b.text, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt })
+            if !b.runs.is_empty() && !b.runs[0].url.is_empty() {
+                let target_url = b.runs[0].url.clone()
+                v.col("blk_$i", native.Style { press_opacity: 0.85 }) { v =>
+                    v.on_press(.OpenUrl(target_url.clone()))
+                    v.role(.Link)
+                    v.image("img", b.text, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt })
+                }
+            } else {
+                v.image("blk_$i", b.text, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt })
+            }
         }
         .Rule => {
             v.space("blk_$i", native.Style { height: 1.0, width_pct: 100.0, background: look.line, margin_y: 6.0 })
@@ -264,7 +401,7 @@ priv fn draw_footer_mark_read(key: str, is_inline: bool, confirm: bool, flex_val
         v.svg("ico_ck", native.Svg { width: 17.0, height: 17.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
             v.path("ck", "M20 6L9 17l-5-5", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.5, stroke_cap: .Round, stroke_join: .Round })
         }
-        v.lines("lbl", tx(look.hemo, "Mark Read", "Sampled"), 1, native.Style { font_size: 14.0, weight: .Semibold, color: look.reader })
+        v.lines("lbl", "Mark Read", 1, native.Style { font_size: 14.0, weight: .Semibold, color: look.reader })
     }
 }
 

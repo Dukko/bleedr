@@ -14,8 +14,8 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let split = is_tablet_split(v.env)
     let max_w: f32 = if split { 960.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.stack("settings_nav") { v =>
-        v.screen("settings_home", native.Screen { title: tx(look.hemo, "Settings", "Vitals"), large_title: true, background: look.paper }) { v =>
-            v.scroll("settings_scroll", native.Style { padding_left: page_left(v.env, max_w, 18.0), padding_right: page_right(v.env, max_w, 18.0), padding_top: 12.0, padding_bottom: v.env.bottom + 36.0, gap: 16.0 }) { v =>
+        v.screen("settings_home", native.Screen { title: "Settings", large_title: true, background: look.paper }) { v =>
+            v.scroll("settings_scroll", native.Style { padding_left: page_left(v.env, max_w, 18.0), padding_right: page_right(v.env, max_w, 18.0), padding_top: 12.0, padding_bottom: v.env.bottom + 88.0, gap: 16.0 }) { v =>
                 if split {
                     v.row("set_cols", native.Style { gap: 16.0, align: .Start }) { v =>
                         v.col("set_left", native.Style { flex: 1.0, gap: 16.0 }) { v =>
@@ -63,7 +63,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                         v.label("Open changelog")
                         v.text("app_ver", app_version_label(), native.Style { font_size: 12.0, color: look.muted, tabular: true })
                         v.text("ver_sep", "·", native.Style { font_size: 12.0, color: look.muted })
-                        v.text("ver_cl", tx(look.hemo, "Changelog ›", "Lab Notes ›"), native.Style { font_size: 12.0, weight: .Semibold, color: look.reader })
+                        v.text("ver_cl", "Changelog ›", native.Style { font_size: 12.0, weight: .Semibold, color: look.reader })
                     }
                 }
             }
@@ -73,8 +73,8 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_notifications_section(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_notif", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.row("notif_head", native.Style { justify: .Between, align: .Center }) { v =>
-            v.text("notif_title", "Notifications", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("notif_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.lines("notif_title", "Notifications", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
             let pill_txt = match s.notif_permission {
                 .Granted => "Allowed"
                 .Denied => "Denied"
@@ -404,8 +404,8 @@ priv fn draw_save_opt(key: str, mode: SaveMode, active: SaveMode, mut v: native.
 
 priv fn draw_pro_card(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_pro", native.Style { background: look.surface, border_width: 1.0, border_color: if s.pro_unlocked { look.save.fade(0.45) } else { look.read.fade(0.4) }, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
-        v.row("pro_top", native.Style { justify: .Between, align: .Center }) { v =>
-            v.text("pro_title", "Bleedr AI", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("pro_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.lines("pro_title", "Bleedr AI", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
             let badge_txt = if s.pro_unlocked { "UNLOCKED" } else { s.pro_price }
             let badge_tint = if s.pro_unlocked { look.save } else { look.read }
             v.col("pro_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 9.0, background: badge_tint.fade(0.16) }) { v =>
@@ -422,8 +422,8 @@ priv fn draw_pro_card(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
     v.col("sec_tel", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.row("tel_head", native.Style { justify: .Between, align: .Center }) { v =>
-            v.text("tel_title", "Usage Data Stack", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("tel_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.lines("tel_title", "Usage Data Stack", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
             v.switch("tel_on", s.config.telemetry_enabled, look.save) { on => .ToggleTelemetry(on) }
         }
         v.row("mcp_mode_row", native.Style { gap: 6.0 }) { v =>
@@ -487,8 +487,8 @@ priv fn draw_connection_actions(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_icloud_section(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_icloud", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.row("icloud_head", native.Style { justify: .Between, align: .Center }) { v =>
-            v.text("icloud_title", "iCloud Keychain", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("icloud_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.lines("icloud_title", "iCloud Keychain", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
             let busy = s.icloud_loading || s.icloud_saving || s.icloud_clearing
             let pill_txt = if !s.icloud_available {
                 "iOS Only"
@@ -569,6 +569,13 @@ priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
                 v.button("pace_reset", "Reset", .ResetReaderPace, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface_alt, color: look.muted, font_size: 12.0, weight: .Semibold, press_opacity: 0.65 })
             }
         }
+        v.row("full_feed_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
+            v.col("ff_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("ff_lbl", "Pull Full Articles by Default", native.Style { font_size: 14.0, weight: .Semibold, color: look.ink })
+                v.text("ff_sub", "Automatically fetch the full webpage when opening an article instead of showing only the feed summary.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("auto_fetch_full_sw", s.config.auto_fetch_full, look.reader) { on => .ToggleAutoFetchFull(on) }
+        }
         v.row("disc_tab_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
             v.col("dt_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
                 v.text("dt_lbl", "Discover Tab", native.Style { font_size: 14.0, weight: .Semibold, color: look.ink })
@@ -582,8 +589,8 @@ priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
 priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
     let any_on = s.config.swipe_limit_enabled || s.config.max_age_enabled || s.config.prediction_glow_enabled
     v.col("sec_mindful", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.row("mf_head", native.Style { justify: .Between, align: .Center }) { v =>
-            v.text("mf_title", "Mindful Reading", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("mf_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.lines("mf_title", "Mindful Reading", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
             let tint = if any_on { look.save } else { look.muted }
             v.col("mf_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
                 v.text("mfp_txt", if any_on { "Active" } else { "Off" }, native.Style { font_size: 11.0, weight: .Bold, color: tint })
@@ -652,21 +659,21 @@ priv fn draw_hemo_section(s: State, mut v: native.View<Msg>, look: Look) {
         gap: 10.0
     }) { v =>
         v.row("hemo_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.row("hemo_tl", native.Style { align: .Center, gap: 8.0 }) { v =>
+            v.row("hemo_tl", native.Style { flex: 1.0, shrink: 1.0, align: .Center, gap: 8.0 }) { v =>
                 v.svg("hemo_ico", native.Svg { width: 18.0, height: 18.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
                     v.path("d1", "M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
                 }
-                v.text("hemo_title", "Hemo Mode", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+                v.lines("hemo_title", "Hemo Mode", 1, native.Style { shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
             }
             let tint = if s.config.hemo_mode { look.reader } else { look.muted }
-            v.col("hemo_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
+            v.col("hemo_pill", native.Style { shrink: 0.0, padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
                 v.text("hp_txt", if s.config.hemo_mode { "ACTIVE" } else { "Off" }, native.Style { font_size: 11.0, weight: .Bold, color: tint })
             }
         }
         v.row("hemo_sw_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
             v.col("hm_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("hm_lbl", "Full Blood Theme", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
-                v.text("hm_sub", "Crimson palette, arterial tabs, and hematology copy across Bleedr (Vein, Donors, Clot, Transfuse).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+                v.text("hm_lbl", "Crimson Tint & Accents", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("hm_sub", "Subtle blood-red palette, warm rose paper, and droplet accents — keeps all labels clear and readable.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("hemo_mode_sw", s.config.hemo_mode, look.reader) { on => .ToggleHemoMode(on) }
         }

@@ -347,7 +347,7 @@ async function handleJsonRpc(msg, db, userId, maxEvents) {
       result: {
         protocolVersion: params?.protocolVersion ?? '2025-03-26',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'bleedr-mcp', version: '1.0.4' },
+        serverInfo: { name: 'bleedr-mcp', version: '1.0.5' },
       },
     }
   }

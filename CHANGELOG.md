@@ -4,6 +4,19 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.5] - 2026-12-29 (Build 15)
+
+### Added
+- **Preserved Article Links:** Reader keeps inline `<a href>` links styled and underlined inside paragraphs, quotes, headings, and lists — resolving relative URLs — with compact tappable link chips beneath each block to open destinations in Safari.
+- **Pull Full Articles by Default:** Added a **Pull Full Articles by Default** toggle in **Settings → Reader Typography** and extended manual/auto **Fetch Full** to work across all 9 feed sources (using Miniflux's scraper or direct HTML article extraction for non-Miniflux feeds).
+
+### Changed
+- **Subtler Hemo Mode:** Kept the crimson-tinted palette, warm rose paper, droplet icon accents, and `HEMO` badge while restoring clear, standard labels across all tabs, swipe hints, buttons, feed tiers, and sections so everything stays instantly readable.
+
+### Fixed
+- **Card Header Overflows:** Applied `flex: 1.0, shrink: 1.0` single-line truncation to card titles and `shrink: 0.0` to right-hand action clusters across Discover (`My Feeds` button), Insights, Feed Manager, Settings, Changelog, and Stack cards so buttons never spill past card borders.
+- **Tab-Bar Scroll Clearance:** Increased bottom scroll padding (`v.env.bottom + 88.0`) on Discover, Insights, and Settings so bottom cards clear the floating tab bar cleanly.
+
 ## [1.0.4] - 2026-12-29 (Build 14)
 
 ### Fixed

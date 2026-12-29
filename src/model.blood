@@ -154,6 +154,7 @@ pub struct Config {
     pub prediction_glow_enabled: bool = true
     pub hemo_mode: bool = false
     pub last_seen_version: str = ""
+    pub auto_fetch_full: bool = false
 }
 
 @derive(Eq, std.Json)
@@ -759,6 +760,9 @@ pub struct State {
     pub fetch_seq: u64 = 0
     pub load_error: str = ""
     pub fetching_full_id: u64 = 0
+    pub fetching_full_url: str = ""
+    pub fetching_full_auto: bool = false
+    pub full_fetched_ids: Vec<u64> = []
     pub full_error: str = ""
     pub testing_miniflux: bool = false
     pub testing_karakeep: bool = false
@@ -1002,6 +1006,7 @@ pub enum Msg {
     KeyCommand(bool, str)
     LoadedDiscovery(bool, str)
     ToggleShowDiscoverTab(bool)
+    ToggleAutoFetchFull(bool)
     OpenDiscover
     CloseDiscoverSheet
     RefreshDiscover

@@ -13,7 +13,7 @@ pub fn draw_discover_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let max_w: f32 = if split { 1040.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.stack("discover_nav") { v =>
         v.screen("discover_home", native.Screen {
-            title: tx(look.hemo, "Discover", "Donors")
+            title: "Discover"
             large_title: true
             right: "Refresh"
             tint: look.reader
@@ -24,7 +24,7 @@ pub fn draw_discover_screen(s: State, mut v: native.View<Msg>, look: Look) {
                 padding_left: page_left(v.env, max_w, 18.0)
                 padding_right: page_right(v.env, max_w, 18.0)
                 padding_top: 12.0
-                padding_bottom: v.env.bottom + 36.0
+                padding_bottom: v.env.bottom + 88.0
                 gap: 14.0
             }) { v =>
                 draw_discover_body(s, split, mut v, look)
@@ -38,7 +38,7 @@ pub fn draw_discover_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     v.screen("discover_sheet", native.Screen {
         presentation: .Sheet
         grabber: true
-        title: tx(look.hemo, "Discover", "Donors")
+        title: "Discover"
         right: "Refresh"
         tint: look.reader
         background: look.paper
@@ -120,8 +120,8 @@ priv fn draw_topic_seed_card(s: State, cold_start: bool, signal_count: u64, mut 
         gap: 10.0
     }) { v =>
         v.row("seed_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("sd_title", if cold_start { "Seed Your Interests" } else { "Focus Topics" }, native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
-            v.text("sd_sig", "$signal_count signals", native.Style { font_size: 11.0, weight: .Semibold, color: look.muted, tabular: true })
+            v.lines("sd_title", if cold_start { "Seed Your Interests" } else { "Focus Topics" }, 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 16.0, weight: .Bold, color: look.ink })
+            v.text("sd_sig", "$signal_count signals", native.Style { shrink: 0.0, font_size: 11.0, weight: .Semibold, color: look.muted, tabular: true })
         }
         v.text("sd_desc", if cold_start { "Tap topics you enjoy to seed picks right away. Your swipes and reads refine recommendations automatically." } else { "Boost extra topics alongside your reading taste signals." }, native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
         let opts = starter_topic_options()
@@ -158,11 +158,11 @@ priv fn draw_agent_picks_section(s: State, picks: Vec<AgentSuggestion>, signal_c
         gap: 12.0
     }) { v =>
         v.row("ag_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("ag_title", tx(look.hemo, "Agent Picks", "Lab Referrals"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+            v.lines("ag_title", "Agent Picks", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 17.0, weight: .Bold, color: look.ink })
             if s.loading_suggestions {
                 v.spinner("ag_spin", look.reader)
             } else if !picks.is_empty() {
-                v.col("ag_cnt", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.reader.fade(0.14) }) { v =>
+                v.col("ag_cnt", native.Style { shrink: 0.0, padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.reader.fade(0.14) }) { v =>
                     v.text("c", "${picks.len()} new", native.Style { font_size: 11.0, weight: .Bold, color: look.reader, tabular: true })
                 }
             }
@@ -230,8 +230,8 @@ priv fn draw_feeds_for_you_section(s: State, recs: Vec<FeedRec>, mut v: native.V
         gap: 14.0
     }) { v =>
         v.row("rc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("rc_title", tx(look.hemo, "Feeds for You", "Compatible Donors"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
-            v.row("rc_right", native.Style { gap: 8.0, align: .Center }) { v =>
+            v.lines("rc_title", "Feeds for You", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 17.0, weight: .Bold, color: look.ink })
+            v.row("rc_right", native.Style { gap: 6.0, align: .Center, shrink: 0.0 }) { v =>
                 if s.loading_catalog {
                     v.spinner("cat_spin", look.muted)
                 } else {
@@ -291,7 +291,7 @@ priv fn draw_cited_sources_section(cited: Vec<CitedSource>, mut v: native.View<M
         padding: 18.0
         gap: 12.0
     }) { v =>
-        v.text("ct_title", tx(look.hemo, "Cited by Articles You Loved", "Cross-Matched Sources"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.text("ct_title", "Cited by Articles You Loved", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
         if cited.is_empty() {
             v.text("ct_empty", "When you read (≥25%) or save articles, Bleedr privately mines linked indie blogs so you can discover who your favorite authors cite.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
         } else {
@@ -301,9 +301,9 @@ priv fn draw_cited_sources_section(cited: Vec<CitedSource>, mut v: native.View<M
                 let pad_top: f32 = if i == 0 { 0.0 } else { 12.0 }
                 v.col("ct_$i", native.Style { gap: 7.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
                     v.row("ct_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-                        v.text("ct_dom", c.domain, native.Style { flex: 1.0, font_size: 15.0, weight: .Bold, color: look.ink })
+                        v.lines("ct_dom", c.domain, 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 15.0, weight: .Bold, color: look.ink })
                         let noun = if c.count == 1 { "1 cite" } else { "${c.count} cites" }
-                        v.text("ct_cnt", noun, native.Style { font_size: 11.0, weight: .Semibold, color: look.reader, tabular: true })
+                        v.text("ct_cnt", noun, native.Style { shrink: 0.0, font_size: 11.0, weight: .Semibold, color: look.reader, tabular: true })
                     }
                     if !c.cited_by_title.is_empty() {
                         v.lines("ct_by", "Cited in \"${c.cited_by_title}\"", 1, native.Style { font_size: 12.0, color: look.muted })
@@ -327,7 +327,7 @@ pub fn draw_noisy_feeds_card(key: str, s: State, noisy: Vec<NoisyFeed>, mut v: n
         padding: 18.0
         gap: 12.0
     }) { v =>
-        v.text("nf_title", tx(look.hemo, "Feed Hygiene", "Anemic Feeds"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.text("nf_title", "Feed Hygiene", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
         v.text("nf_desc", "These feeds have high skip streaks. Consider unsubscribing to keep your stack focused.", native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
         for i in 0..noisy.len() {
             let nf = noisy[i].clone()
@@ -336,8 +336,8 @@ pub fn draw_noisy_feeds_card(key: str, s: State, noisy: Vec<NoisyFeed>, mut v: n
             let can_remove_local = s.config.feed_source is .LocalFeeds && !nf.feed_url.is_empty() && s.config.local_feeds.contains(nf.feed_url)
             v.col("nf_$i", native.Style { gap: 6.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
                 v.row("nf_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-                    v.lines("nf_name", nf.feed_title, 1, native.Style { flex: 1.0, font_size: 15.0, weight: .Bold, color: look.ink })
-                    v.text("nf_sc", "${nf.score}", native.Style { font_size: 13.0, weight: .Bold, color: look.read, tabular: true })
+                    v.lines("nf_name", nf.feed_title, 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 15.0, weight: .Bold, color: look.ink })
+                    v.text("nf_sc", "${nf.score}", native.Style { shrink: 0.0, font_size: 13.0, weight: .Bold, color: look.read, tabular: true })
                 }
                 v.text("nf_why", nf.reason, native.Style { font_size: 12.0, color: look.muted })
                 v.row("nf_btns", native.Style { gap: 8.0, align: .Center }) { v =>

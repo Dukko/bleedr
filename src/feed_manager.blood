@@ -273,7 +273,7 @@ pub fn draw_manage_feeds_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     v.screen("manage_feeds", native.Screen {
         presentation: .Sheet
         grabber: true
-        title: tx(look.hemo, "Manage Feeds", "Vascular Map")
+        title: "Manage Feeds"
         right: "Done"
         tint: look.reader
         background: look.paper
@@ -331,9 +331,9 @@ priv fn draw_mf_add_card(s: State, count: u64, is_remote: bool, mut v: native.Vi
     }) { v =>
         v.row("mf_add_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
             let src = source_label(s.config.feed_source)
-            v.text("mah_t", "$count feeds · $src", native.Style { font_size: 13.0, weight: .Semibold, color: look.muted, tabular: true })
+            v.lines("mah_t", "$count feeds · $src", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 13.0, weight: .Semibold, color: look.muted, tabular: true })
             if is_remote {
-                v.row("mah_ref", native.Style { padding_x: 10.0, padding_y: 5.0, radius: 9.0, background: look.surface_alt, align: .Center, gap: 6.0, press_opacity: 0.65 }) { v =>
+                v.row("mah_ref", native.Style { shrink: 0.0, padding_x: 10.0, padding_y: 5.0, radius: 9.0, background: look.surface_alt, align: .Center, gap: 6.0, press_opacity: 0.65 }) { v =>
                     v.on_press(.RefreshManagedFeeds)
                     if s.loading_managed_feeds {
                         v.spinner("mr_sp", look.muted)
@@ -430,8 +430,8 @@ priv fn draw_mf_tier_group(key: str, tier: FeedTier, filter: FeedFilter, ranked:
         gap: 12.0
     }) { v =>
         v.row("tg_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("tg_t", feed_tier_display(tier, look.hemo), native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
-            v.col("tg_cnt", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: tint.fade(0.14) }) { v =>
+            v.lines("tg_t", feed_tier_display(tier, look.hemo), 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 16.0, weight: .Bold, color: look.ink })
+            v.col("tg_cnt", native.Style { shrink: 0.0, padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: tint.fade(0.14) }) { v =>
                 v.text("c", "${items.len()}", native.Style { font_size: 11.0, weight: .Bold, color: tint, tabular: true })
             }
         }
@@ -447,16 +447,17 @@ priv fn draw_mf_tier_group(key: str, tier: FeedTier, filter: FeedFilter, ranked:
             let dom = if !f.feed_url.is_empty() { norm_domain(domain_of(f.feed_url)) } else { norm_domain(domain_of(f.site_url)) }
             v.col("row_$i", native.Style { gap: 6.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
                 v.row("rt", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-                    v.col("info", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                    v.col("info", native.Style { flex: 1.0, shrink: 1.0, gap: 2.0 }) { v =>
                         v.lines("name", f.title, 1, native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
                         if !dom.is_empty() {
                             v.lines("dom", dom, 1, native.Style { font_size: 11.0, color: look.muted })
                         }
                     }
-                    v.col("sc_pill", native.Style { padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: sc_tint.fade(0.14) }) { v =>
+                    v.col("sc_pill", native.Style { shrink: 0.0, padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: sc_tint.fade(0.14) }) { v =>
                         v.text("sc", sc_txt, native.Style { font_size: 12.0, weight: .Bold, color: sc_tint, tabular: true })
                     }
                     v.button("rm", "Remove", .AskRemoveManagedFeed(f.id, f.remote_id.clone(), f.feed_url.clone(), f.title.clone()), native.Style {
+                        shrink: 0.0
                         padding_x: 10.0
                         padding_y: 6.0
                         radius: 9.0
