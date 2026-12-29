@@ -126,17 +126,43 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
 priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>, look: Look) {
     let blocks = parse_blocks_with_base(entry.content, entry.url)
     let body_font: native.Font = if s.config.reader_font is .Serif { .Serif } else { .System }
+    let body_font_name: str = if s.config.reader_font is .Serif { "serif" } else { "sans" }
     let body_size = s.config.reader_size
-    v.text("r_title", entry.title, native.Style {
-        font: .Serif
-        font_size: 26.0
-        line_height: 33.0
-        weight: .Bold
-        color: look.ink
-    })
+    let use_native_sel = v.env.platform is .Ios
+    if use_native_sel {
+        let title_props = encode_selectable_props(
+            "serif",
+            26.0,
+            look.ink,
+            look.muted,
+            look.reader,
+            [SelectableBlockDto { kind: "title", runs: [SelectableRunDto { text: entry.title.clone(), url: "" }] }]
+        )
+        draw_selectable_native("r_title", title_props, native.Style { width_pct: 100.0 }, mut v)
+    } else {
+        draw_selectable_plain("r_title", entry.title, native.Style {
+            font: .Serif
+            font_size: 26.0
+            line_height: 33.0
+            weight: .Bold
+            color: look.ink
+        }, mut v)
+    }
     let meta = reader_meta(entry, s.config.reader_wpm)
     if !meta.is_empty() {
-        v.text("r_meta", meta, native.Style { font_size: 13.0, color: look.muted })
+        if use_native_sel {
+            let meta_props = encode_selectable_props(
+                "sans",
+                13.0,
+                look.ink,
+                look.muted,
+                look.reader,
+                [SelectableBlockDto { kind: "meta", runs: [SelectableRunDto { text: meta.clone(), url: "" }] }]
+            )
+            draw_selectable_native("r_meta", meta_props, native.Style { width_pct: 100.0 }, mut v)
+        } else {
+            draw_selectable_plain("r_meta", meta, native.Style { font_size: 13.0, color: look.muted }, mut v)
+        }
     }
     if !s.full_error.is_empty() {
         v.col("full_err", native.Style { padding: 12.0, radius: 12.0, background: look.read.fade(0.12) }) { v =>
@@ -146,6 +172,52 @@ priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>
     v.space("div_top", native.Style { height: 1.0, width_pct: 100.0, background: look.line, margin_y: 4.0 })
     if blocks.is_empty() {
         v.text("empty_body", "This feed didn't include article body text. Tap Fetch Full above or open in Safari.", native.Style { font_size: 16.0, line_height: 24.0, color: look.muted, italic: true })
+    } else if use_native_sel {
+        let grouped: Vec<SelectableBlockDto> = []
+        let group_start: u64 = 0
+        for bi in 0..blocks.len() {
+            let b = blocks[bi].clone()
+            match b.kind {
+                .Heading | .Paragraph | .Bullet => {
+                    if grouped.is_empty() { group_start = bi }
+                    grouped.push(block_to_dto(b))
+                }
+                .Quote => {
+                    if !grouped.is_empty() {
+                        let props = encode_selectable_props(body_font_name, body_size, look.ink, look.muted, look.reader, grouped)
+                        draw_selectable_native("blk_$group_start", props, native.Style { width_pct: 100.0 }, mut v)
+                        grouped = []
+                    }
+                    let q_props = encode_selectable_props(body_font_name, body_size, look.ink, look.muted, look.reader, [block_to_dto(b)])
+                    v.row("blk_$bi", native.Style { padding_left: 14.0, border_left: 3.0, border_color: look.reader, margin_y: 4.0 }) { v =>
+                        draw_selectable_native("qt", q_props, native.Style { flex: 1.0 }, mut v)
+                    }
+                }
+                .Code => {
+                    if !grouped.is_empty() {
+                        let props = encode_selectable_props(body_font_name, body_size, look.ink, look.muted, look.reader, grouped)
+                        draw_selectable_native("blk_$group_start", props, native.Style { width_pct: 100.0 }, mut v)
+                        grouped = []
+                    }
+                    let c_props = encode_selectable_props("mono", 13.0, look.ink, look.muted, look.reader, [block_to_dto(b)])
+                    v.col("blk_$bi", native.Style { padding: 14.0, radius: 12.0, background: look.surface_alt, border_width: 1.0, border_color: look.line }) { v =>
+                        draw_selectable_native("cd", c_props, native.Style { width_pct: 100.0 }, mut v)
+                    }
+                }
+                .Image | .Rule => {
+                    if !grouped.is_empty() {
+                        let props = encode_selectable_props(body_font_name, body_size, look.ink, look.muted, look.reader, grouped)
+                        draw_selectable_native("blk_$group_start", props, native.Style { width_pct: 100.0 }, mut v)
+                        grouped = []
+                    }
+                    draw_block(b, bi, body_font, body_size, mut v, look)
+                }
+            }
+        }
+        if !grouped.is_empty() {
+            let props = encode_selectable_props(body_font_name, body_size, look.ink, look.muted, look.reader, grouped)
+            draw_selectable_native("blk_$group_start", props, native.Style { width_pct: 100.0 }, mut v)
+        }
     } else {
         for bi in 0..blocks.len() {
             draw_block(blocks[bi], bi, body_font, body_size, mut v, look)
@@ -191,11 +263,60 @@ priv fn block_has_links(b: Block) -> bool {
     false
 }
 
+pub fn encode_selectable_props(font: str, size: f32, ink: native.Color, muted: native.Color, link: native.Color, blocks: Vec<SelectableBlockDto>) -> str {
+    let payload = std.json.encode(SelectableSectionDto {
+        font: font.clone()
+        size
+        ink: ink.argb
+        muted: muted.argb
+        link: link.argb
+        blocks: blocks.clone()
+    })
+    std.json.encode(SelectablePropsDto { payload })
+}
+
+priv fn block_to_dto(b: Block) -> SelectableBlockDto {
+    let kind: str = match b.kind {
+        .Heading => "heading"
+        .Paragraph => "paragraph"
+        .Quote => "quote"
+        .Code => "code"
+        .Bullet => "bullet"
+        .Image => "paragraph"
+        .Rule => "paragraph"
+    }
+    let runs: Vec<SelectableRunDto> = []
+    if b.runs.is_empty() {
+        if !b.text.is_empty() {
+            runs.push(SelectableRunDto { text: b.text.clone(), url: "" })
+        }
+    } else {
+        for r in b.runs {
+            runs.push(SelectableRunDto { text: r.text.clone(), url: r.url.clone() })
+        }
+    }
+    SelectableBlockDto { kind, runs }
+}
+
+priv fn draw_selectable_native(key: str, props: str, style: native.Style, mut v: native.View<Msg>) {
+    v.native(key, "BleedrStore.SelectableText", props, style) { v =>
+        v.on_event("onLinkPress") { move e => .SelectableLinkPress(move e.body) }
+    }
+}
+
+priv fn draw_selectable_plain(key: str, text: str, base_style: native.Style, mut v: native.View<Msg>) {
+    v.rich(key, base_style) { v =>
+        v.set_bool(v.parent(), native.K_SELECTABLE, true)
+        v.raw("text", text)
+    }
+}
+
 priv fn draw_rich_text(key: str, b: Block, base_style: native.Style, mut v: native.View<Msg>, look: Look) {
     if !block_has_links(b) {
-        v.text(key, b.text, base_style)
+        draw_selectable_plain(key, b.text, base_style, mut v)
     } else {
         v.rich(key, base_style) { v =>
+            v.set_bool(v.parent(), native.K_SELECTABLE, true)
             for ri in 0..b.runs.len() {
                 let r = b.runs[ri].clone()
                 if r.url.is_empty() {

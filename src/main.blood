@@ -230,6 +230,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 cmds.haptic(.Select)
             }
         }
+        .SelectableLinkPress(body) => {
+            let p = std.json.decode<LinkPressPayload>(body) catch { _ => return }
+            if !p.url.is_empty() {
+                cmds.open_url(p.url)
+                cmds.haptic(.Select)
+            }
+        }
         .ShareUrl(url) => {
             if !url.is_empty() {
                 if s.reader_open {

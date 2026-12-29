@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.7] - 2026-12-29 (Build 17)
+
+### Fixed
+- **Native Text Selection in Reader:** Replaced static paragraph views on iOS with a native `UITextView`-backed `BleedrStore.SelectableText` component supporting full drag-handle selection, Copy, Look Up, Translate, Share, cross-paragraph selection across headings/paragraphs/bullets, and native inline link tapping (without 1s reading-timer ticks clearing active selections). Added `selectable` support on Android/Web.
+
 ## [1.0.6] - 2026-12-29 (Build 16)
 
 ### Changed

@@ -105,6 +105,38 @@ pub struct TouchPayload {
     pub pageY: f32 = 0.0
 }
 
+@derive(std.Json)
+pub struct LinkPressPayload {
+    pub url: str = ""
+}
+
+@derive(std.Json)
+pub struct SelectableRunDto {
+    pub text: str
+    pub url: str = ""
+}
+
+@derive(std.Json)
+pub struct SelectableBlockDto {
+    pub kind: str
+    pub runs: Vec<SelectableRunDto> = []
+}
+
+@derive(std.Json)
+pub struct SelectableSectionDto {
+    pub font: str
+    pub size: f32
+    pub ink: u32
+    pub muted: u32
+    pub link: u32
+    pub blocks: Vec<SelectableBlockDto> = []
+}
+
+@derive(std.Json)
+pub struct SelectablePropsDto {
+    pub payload: str
+}
+
 @derive(Eq, std.Json)
 pub struct Config {
     pub feed_source: FeedSource = .Miniflux
@@ -893,6 +925,7 @@ pub enum Msg {
     OpenUrl(str)
     LinkTouchStart(str)
     LinkTouchEnd(str, str)
+    SelectableLinkPress(str)
     ShareUrl(str)
     CardDrag(native.Drag)
     SwipeLeft

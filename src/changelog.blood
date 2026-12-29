@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.7"
+            build: "17"
+            date: "Dec 29, 2026"
+            headline: "Native text selection in Reader"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Full Text Selection"
+                    detail: "Select and copy any word or passage across article titles, paragraphs, lists, quotes, and code blocks with native iOS selection handles while keeping inline links tappable."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.6"
             build: "16"
             date: "Dec 29, 2026"
