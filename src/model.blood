@@ -92,6 +92,19 @@ pub struct NotifTestResp {
     pub status: str = ""
 }
 
+@derive(std.Json)
+pub struct TouchPoint {
+    pub pageX: f32 = 0.0
+    pub pageY: f32 = 0.0
+}
+
+@derive(std.Json)
+pub struct TouchPayload {
+    pub changedTouches: Vec<TouchPoint> = []
+    pub pageX: f32 = 0.0
+    pub pageY: f32 = 0.0
+}
+
 @derive(Eq, std.Json)
 pub struct Config {
     pub feed_source: FeedSource = .Miniflux
@@ -764,6 +777,9 @@ pub struct State {
     pub fetching_full_auto: bool = false
     pub full_fetched_ids: Vec<u64> = []
     pub full_error: str = ""
+    pub link_touch_active: bool = false
+    pub link_touch_x: f32 = 0.0
+    pub link_touch_y: f32 = 0.0
     pub testing_miniflux: bool = false
     pub testing_karakeep: bool = false
     pub testing_source: bool = false
@@ -875,6 +891,8 @@ pub enum Msg {
     CloseReader
     ReaderTick
     OpenUrl(str)
+    LinkTouchStart(str)
+    LinkTouchEnd(str, str)
     ShareUrl(str)
     CardDrag(native.Drag)
     SwipeLeft

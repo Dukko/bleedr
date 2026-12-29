@@ -191,46 +191,6 @@ priv fn block_has_links(b: Block) -> bool {
     false
 }
 
-priv fn block_links(b: Block) -> Vec<TextRun> {
-    let out: Vec<TextRun> = []
-    let seen: Vec<str> = []
-    for r in b.runs {
-        if !r.url.is_empty() && !seen.contains(r.url) {
-            seen.push(r.url.clone())
-            out.push(r.clone())
-        }
-    }
-    out
-}
-
-priv fn lower_ascii_text(s: str) -> str {
-    let out = std.bytes.Bytes.new()
-    for i in 0..s.len() {
-        let b = s.byte(i)
-        if b >= 'A' && b <= 'Z' { out.push_byte(b + 32) } else { out.push_byte(b) }
-    }
-    out.to_str() catch { _ => s.clone() }
-}
-
-priv fn is_generic_link_label(s: str) -> bool {
-    let l = lower_ascii_text(s.trim().clone())
-    l.is_empty() || l == "here" || l == "link" || l == "this" || l == "source" || l == "more" || l == "read more" || l == "click here" || l == "article" || l == "post" || l == "website"
-}
-
-priv fn link_chip_label(raw_text: str, url: str) -> str {
-    let t = raw_text.trim().clone()
-    let dom = domain_of(url)
-    if t.is_empty() || t.starts_with("http://") || t.starts_with("https://") {
-        if !dom.is_empty() { return dom }
-        if !t.is_empty() { return t }
-        return url.clone()
-    }
-    if is_generic_link_label(t) && !dom.is_empty() {
-        return "$t · $dom"
-    }
-    t
-}
-
 priv fn draw_rich_text(key: str, b: Block, base_style: native.Style, mut v: native.View<Msg>, look: Look) {
     if !block_has_links(b) {
         v.text(key, b.text, base_style)
@@ -241,39 +201,13 @@ priv fn draw_rich_text(key: str, b: Block, base_style: native.Style, mut v: nati
                 if r.url.is_empty() {
                     v.raw("r_$ri", r.text)
                 } else {
-                    v.span("r_$ri", r.text, native.Style { color: look.reader, line: .Under })
+                    let href = r.url.clone()
+                    v.native("r_$ri", "VirtualText", "{\"isPressable\":true}", native.Style { color: look.reader, line: .Under }) { v =>
+                        v.on_event("onTouchStart") { move e => .LinkTouchStart(move e.body) }
+                        v.on_event("onTouchEnd") { move e => .LinkTouchEnd(href.clone(), move e.body) }
+                        v.raw("t", r.text)
+                    }
                 }
-            }
-        }
-    }
-}
-
-priv fn draw_block_links(key: str, links: Vec<TextRun>, mut v: native.View<Msg>, look: Look) {
-    v.row(key, native.Style { wrap: true, gap: 6.0, margin_top: 4.0 }) { v =>
-        for li in 0..links.len() {
-            let lnk = links[li].clone()
-            let label = link_chip_label(lnk.text, lnk.url)
-            v.row("lnk_$li", native.Style {
-                align: .Center
-                gap: 5.0
-                padding_x: 9.0
-                padding_y: 5.0
-                radius: 9.0
-                max_width: 260.0
-                background: look.reader.fade(0.11)
-                border_width: 1.0
-                border_color: look.reader.fade(0.28)
-                press_opacity: 0.65
-            }) { v =>
-                v.on_press(.OpenUrl(lnk.url.clone()))
-                v.role(.Link)
-                v.label("Open link: $label")
-                v.svg("ext", native.Svg { width: 11.0, height: 11.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style { shrink: 0.0 }) { v =>
-                    v.path("p1", "M15 3h6v6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
-                    v.path("p2", "M10 14L21 3", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round })
-                    v.path("p3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
-                }
-                v.lines("lbl", label, 1, native.Style { shrink: 1.0, font_size: 12.0, weight: .Medium, color: look.reader })
             }
         }
     }
@@ -282,41 +216,14 @@ priv fn draw_block_links(key: str, links: Vec<TextRun>, mut v: native.View<Msg>,
 priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native.View<Msg>, look: Look) {
     match b.kind {
         .Heading => {
-            let st = native.Style { font, font_size: size + 4.0, line_height: (size + 4.0) * 1.32, weight: .Bold, color: look.ink }
-            let links = block_links(b)
-            if links.is_empty() {
-                v.text("blk_$i", b.text, native.Style { margin_top: 10.0, ..st })
-            } else {
-                v.col("blk_$i", native.Style { gap: 4.0, margin_top: 10.0 }) { v =>
-                    draw_rich_text("hd", b, st, mut v, look)
-                    draw_block_links("links", links, mut v, look)
-                }
-            }
+            draw_rich_text("blk_$i", b, native.Style { font, font_size: size + 4.0, line_height: (size + 4.0) * 1.32, weight: .Bold, color: look.ink, margin_top: 10.0 }, mut v, look)
         }
         .Paragraph => {
-            let st = native.Style { font, font_size: size, line_height: size * 1.56, color: look.ink.fade(0.92) }
-            let links = block_links(b)
-            if links.is_empty() {
-                v.text("blk_$i", b.text, st)
-            } else {
-                v.col("blk_$i", native.Style { gap: 4.0 }) { v =>
-                    draw_rich_text("p", b, st, mut v, look)
-                    draw_block_links("links", links, mut v, look)
-                }
-            }
+            draw_rich_text("blk_$i", b, native.Style { font, font_size: size, line_height: size * 1.56, color: look.ink.fade(0.92) }, mut v, look)
         }
         .Quote => {
-            let st = native.Style { font, font_size: size - 0.5, line_height: (size - 0.5) * 1.5, italic: true, color: look.muted }
-            let links = block_links(b)
             v.row("blk_$i", native.Style { padding_left: 14.0, border_left: 3.0, border_color: look.reader, margin_y: 4.0 }) { v =>
-                if links.is_empty() {
-                    v.text("qt", b.text, native.Style { flex: 1.0, ..st })
-                } else {
-                    v.col("q_col", native.Style { flex: 1.0, gap: 4.0 }) { v =>
-                        draw_rich_text("qt", b, st, mut v, look)
-                        draw_block_links("links", links, mut v, look)
-                    }
-                }
+                draw_rich_text("qt", b, native.Style { flex: 1.0, font, font_size: size - 0.5, line_height: (size - 0.5) * 1.5, italic: true, color: look.muted }, mut v, look)
             }
         }
         .Code => {
@@ -325,18 +232,9 @@ priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native
             }
         }
         .Bullet => {
-            let st = native.Style { font, font_size: size, line_height: size * 1.52, color: look.ink.fade(0.92) }
-            let links = block_links(b)
             v.row("blk_$i", native.Style { gap: 10.0, align: .Start, padding_left: 4.0 }) { v =>
                 v.text("dot", "•", native.Style { font_size: size, line_height: size * 1.5, color: look.reader, weight: .Bold })
-                if links.is_empty() {
-                    v.text("li", b.text, native.Style { flex: 1.0, ..st })
-                } else {
-                    v.col("li_col", native.Style { flex: 1.0, gap: 4.0 }) { v =>
-                        draw_rich_text("li", b, st, mut v, look)
-                        draw_block_links("links", links, mut v, look)
-                    }
-                }
+                draw_rich_text("li", b, native.Style { flex: 1.0, font, font_size: size, line_height: size * 1.52, color: look.ink.fade(0.92) }, mut v, look)
             }
         }
         .Image => {

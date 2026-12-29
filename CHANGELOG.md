@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.6] - 2026-12-29 (Build 16)
+
+### Changed
+- **True Inline Clickable Links:** Reader links are now directly tappable inline inside paragraphs, headings, quotes, and lists via native `VirtualText` touch handling — removed the extra link pill rows beneath each block.
+
 ## [1.0.5] - 2026-12-29 (Build 15)
 
 ### Added

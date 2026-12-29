@@ -2131,17 +2131,23 @@ test "parse_blocks_with_base preserves absolute, protocol-relative, and relative
     assert blocks[2].runs[1].url == "https://blog.test/item"
 }
 
-test "reader renders tappable link chips for blocks containing links" {
+test "reader renders clickable inline links without duplicate chips" {
     let s = loaded_state(sample_config_direct())
     s.entries[0].url = "https://blog.test/posts/one"
     s.entries[0].content = "<p>Hello <a href=\"/spec\">the spec</a> world.</p>"
     let t = native.Test.open<State, Msg>(s, draw, on)
     t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
-    assert t.has("root/reader/reader_scroll/blk_0/p")
-    assert t.has("root/reader/reader_scroll/blk_0/links/lnk_0")
-    assert t.text("root/reader/reader_scroll/blk_0/links/lnk_0/lbl") == "the spec"
-    t.tap("root/reader/reader_scroll/blk_0/links/lnk_0")
+    assert t.has("root/reader/reader_scroll/blk_0/r_1")
+    assert !t.has("root/reader/reader_scroll/blk_0/links")
+    t.view_event("root/reader/reader_scroll/blk_0/r_1", "onTouchStart", "{\"changedTouches\":[{\"pageX\":120,\"pageY\":240}]}")
+    assert t.app.state.link_touch_active
+    t.view_event("root/reader/reader_scroll/blk_0/r_1", "onTouchEnd", "{\"changedTouches\":[{\"pageX\":122,\"pageY\":241}]}")
+    assert !t.app.state.link_touch_active
     assert t.app.state.reader_open
+    t.view_event("root/reader/reader_scroll/blk_0/r_1", "onTouchStart", "{\"changedTouches\":[{\"pageX\":120,\"pageY\":240}]}")
+    assert t.app.state.link_touch_active
+    t.view_event("root/reader/reader_scroll/blk_0/r_1", "onTouchEnd", "{\"changedTouches\":[{\"pageX\":180,\"pageY\":240}]}")
+    assert !t.app.state.link_touch_active
 }
 
 test "extract_article_html strips chrome and keeps article body and links" {
@@ -2189,7 +2195,7 @@ test "auto_fetch_full defaults false, toggles in settings, and auto-fetches once
     t2.reply("http", 200, "<html><body><nav>Nav links</nav><article><p>Much longer full article body fetched straight from the origin website with enough words to replace the short summary and preserve a <a href=\"/ref\">reference link</a> inside.</p></article></body></html>")
     assert t2.app.state.reader_entry.content.contains("Much longer full article body")
     assert !t2.app.state.reader_entry.content.contains("Nav links")
-    assert t2.has("root/reader/reader_scroll/blk_0/links/lnk_0")
+    assert t2.has("root/reader/reader_scroll/blk_0/r_1")
 }
 
 

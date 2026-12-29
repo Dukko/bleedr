@@ -208,6 +208,28 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 cmds.open_url(url)
             }
         }
+        .LinkTouchStart(body) => {
+            let (has_xy, x, y) = extract_touch_xy(body)
+            s.link_touch_active = has_xy
+            s.link_touch_x = x
+            s.link_touch_y = y
+        }
+        .LinkTouchEnd(url, body) => {
+            let was_active = s.link_touch_active
+            let sx = s.link_touch_x
+            let sy = s.link_touch_y
+            s.link_touch_active = false
+            let (has_xy, ex, ey) = extract_touch_xy(body)
+            if was_active && has_xy {
+                let dx = if ex >= sx { ex - sx } else { sx - ex }
+                let dy = if ey >= sy { ey - sy } else { sy - ey }
+                if dx > 20.0 || dy > 20.0 { return }
+            }
+            if !url.is_empty() {
+                cmds.open_url(url)
+                cmds.haptic(.Select)
+            }
+        }
         .ShareUrl(url) => {
             if !url.is_empty() {
                 if s.reader_open {
@@ -2187,6 +2209,17 @@ priv fn maybe_auto_fetch_full(mut s: State, entry: Entry) {
     s.full_error = ""
 }
 
+priv fn extract_touch_xy(body: str) -> (bool, f32, f32) {
+    let p = std.json.decode<TouchPayload>(body) catch { _ => return (false, 0.0, 0.0) }
+    if !p.changedTouches.is_empty() {
+        return (true, p.changedTouches[0].pageX, p.changedTouches[0].pageY)
+    }
+    if p.pageX != 0.0 || p.pageY != 0.0 {
+        return (true, p.pageX, p.pageY)
+    }
+    (false, 0.0, 0.0)
+}
+
 priv fn reset_reader(mut s: State) {
     s.reader_open = false
     s.reader_accum_ms = 0
@@ -2195,6 +2228,7 @@ priv fn reset_reader(mut s: State) {
     s.fetching_full_url = ""
     s.fetching_full_auto = false
     s.full_error = ""
+    s.link_touch_active = false
 }
 
 priv fn reset_inline_reader(mut s: State) {

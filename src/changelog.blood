@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.6"
+            build: "16"
+            date: "Dec 29, 2026"
+            headline: "True inline clickable links in Reader"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Inline Link Tapping"
+                    detail: "Links are now directly tappable inline inside paragraphs, headings, quotes, and lists with no extra link pills underneath."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.5"
             build: "15"
             date: "Dec 29, 2026"

@@ -1,6 +1,6 @@
 {
   "name": "bleedr-mcp-worker",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Zero-dependency Cloudflare Workers + D1 Streamable HTTP MCP server for Bleedr with Apple StoreKit 2 JWS provisioning.",
   "type": "module",
   "private": true,
