@@ -24,7 +24,7 @@ pub enum TabPlace { Stack, Discover, Insights, Settings }
 @derive(Copy, Eq, std.Json)
 pub enum FeedTier { ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
 
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub enum FeedFilter { All, ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
 
 @derive(Copy, Eq, std.Json)
