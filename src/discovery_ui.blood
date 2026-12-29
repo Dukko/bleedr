@@ -231,10 +231,13 @@ priv fn draw_feeds_for_you_section(s: State, recs: Vec<FeedRec>, mut v: native.V
     }) { v =>
         v.row("rc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
             v.text("rc_title", "Feeds for You", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
-            if s.loading_catalog {
-                v.spinner("cat_spin", look.muted)
-            } else {
-                v.text("rc_cnt", "${recs.len()} picks", native.Style { font_size: 12.0, color: look.muted, tabular: true })
+            v.row("rc_right", native.Style { gap: 8.0, align: .Center }) { v =>
+                if s.loading_catalog {
+                    v.spinner("cat_spin", look.muted)
+                } else {
+                    v.text("rc_cnt", "${recs.len()} picks", native.Style { font_size: 12.0, color: look.muted, tabular: true })
+                }
+                v.button("disc_manage_feeds", "My Feeds", .OpenManageFeeds, native.Style { padding_x: 10.0, padding_y: 5.0, radius: 8.0, background: look.surface_alt, color: look.ink, font_size: 11.0, weight: .Semibold, press_opacity: 0.65 })
             }
         }
         if recs.is_empty() {

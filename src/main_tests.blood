@@ -1205,7 +1205,7 @@ test "multi-source subscribe handles local feeds, miniflux, feedbin, nextcloud, 
         discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
     }, draw, on)
     t_fl.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
-    assert t_fl.called("clipboard", "copy").contains("http")
+    assert t_fl.called("http", "fetch").contains("cloud.feedly.com/v3/subscriptions")
 }
 
 test "for you sort ranks preferred feed ahead and noisy feed hygiene explains skip streak" {
@@ -1328,6 +1328,145 @@ test "agent picks 404 shows friendly empty state on cloud and update hint on sel
     assert ts.app.state.suggestions_error.contains("Update your self-hosted Bleedr MCP server")
     assert ts.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_err")
     assert !ts.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_empty")
+}
+
+test "feed tier classification and auto-sort rank all five buckets accurately" {
+    let (t_keep, pct_keep, r_keep) = classify_feed_tier(10, 2, 2, 0)
+    assert t_keep is .MustKeep && pct_keep == 100 && r_keep.contains("100% engaged")
+
+    let (t_go, pct_go, r_go) = classify_feed_tier(-5, 0, 0, 5)
+    assert t_go is .ReadyToGo && pct_go == 0 && r_go.contains("5 skipped, 0 read or saved")
+
+    let (t_go2, pct_go2, _) = classify_feed_tier(-4, 0, 1, 5)
+    assert t_go2 is .ReadyToGo && pct_go2 == 16
+
+    let (t_fence, _, r_fence) = classify_feed_tier(0, 0, 1, 2)
+    assert t_fence is .OnTheFence && r_fence.contains("Mixed signals")
+
+    let (t_worth, _, _) = classify_feed_tier(3, 1, 0, 0)
+    assert t_worth is .WorthKeeping
+
+    let (t_new, _, r_new) = classify_feed_tier(0, 0, 0, 0)
+    assert t_new is .NewOrQuiet && r_new == "No swipes yet"
+}
+
+test "remote feed list parsers decode miniflux, feedbin, greader, nextcloud, feedly, and ttrss" {
+    let mf = parse_miniflux_feeds(r#"[{"id":7,"title":"Julia Evans","site_url":"https://jvns.ca","feed_url":"https://jvns.ca/atom.xml"}]"#)
+    assert mf.len() == 1 && mf[0].id == 7 && mf[0].title == "Julia Evans" && mf[0].feed_url == "https://jvns.ca/atom.xml"
+
+    let fb = parse_feedbin_subscriptions(r#"[{"id":99,"feed_id":12,"title":"Dan Luu","feed_url":"https://danluu.com/atom.xml","site_url":"https://danluu.com"}]"#)
+    assert fb.len() == 1 && fb[0].id == 12 && fb[0].remote_id == "99"
+
+    let gr = parse_greader_subscriptions(r#"{"subscriptions":[{"id":"feed/https://a.test/rss","title":"Alpha","url":"https://a.test/rss","htmlUrl":"https://a.test"}]}"#)
+    assert gr.len() == 1 && gr[0].remote_id == "feed/https://a.test/rss" && gr[0].title == "Alpha"
+
+    let nc = parse_nextcloud_feeds(r#"{"feeds":[{"id":5,"url":"https://nc.test/rss","title":"NC Feed","link":"https://nc.test"}]}"#)
+    assert nc.len() == 1 && nc[0].id == 5 && nc[0].title == "NC Feed"
+
+    let fl = parse_feedly_subscriptions(r#"[{"id":"feed/https://fl.test/atom.xml","title":"FL Feed","website":"https://fl.test"}]"#)
+    assert fl.len() == 1 && fl[0].remote_id == "feed/https://fl.test/atom.xml" && fl[0].feed_url == "https://fl.test/atom.xml"
+
+    let tt = parse_ttrss_feeds(r#"{"status":0,"content":[{"id":-4,"title":"All Articles","feed_url":""},{"id":8,"title":"TT Feed","feed_url":"https://tt.test/rss"}]}"#)
+    assert tt.len() == 1 && tt[0].id == 8 && tt[0].title == "TT Feed"
+}
+
+test "manage feeds sheet auto-sorts local feeds, filters tiers, adds feed URL, and removes feed" {
+    let cfg = Config {
+        feed_source: .LocalFeeds
+        local_feeds: [
+            "https://keep.test/rss.xml"
+            "https://drop.test/rss.xml"
+            "https://fresh.test/rss.xml"
+        ]
+    }
+    let log: Vec<UsageEvent> = [
+        UsageEvent { id: 1, action: "read_and_save", signal: 4, entry_id: 1, feed_title: "Keep Weekly", feed_url: "https://keep.test/rss.xml", domain: "keep.test" }
+        UsageEvent { id: 2, action: "save", signal: 3, entry_id: 2, feed_title: "Keep Weekly", feed_url: "https://keep.test/rss.xml", domain: "keep.test" }
+        UsageEvent { id: 3, action: "skip", signal: -1, entry_id: 3, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 4, action: "skip", signal: -1, entry_id: 4, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 5, action: "skip", signal: -1, entry_id: 5, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 6, action: "skip", signal: -1, entry_id: 6, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 7, action: "skip", signal: -1, entry_id: 7, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+    ]
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: cfg
+        usage_log: log
+    }, draw, on)
+    t.open_tab("root/main/tabs/settings")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/open_manage_feeds")
+    assert t.app.state.manage_feeds_open
+    assert t.has("root/manage_feeds/mf_scroll/tier_ready")
+    assert t.has("root/manage_feeds/mf_scroll/tier_keep")
+    assert t.has("root/manage_feeds/mf_scroll/tier_new")
+
+    // Filter to Must Keep hides Ready to Go
+    t.tap("root/manage_feeds/mf_scroll/mf_filters/fl_keep")
+    assert t.has("root/manage_feeds/mf_scroll/tier_keep")
+    assert !t.has("root/manage_feeds/mf_scroll/tier_ready")
+
+    // Reset filter and add a new feed without scheme (auto-prefixed https://)
+    t.tap("root/manage_feeds/mf_scroll/mf_filters/fl_all")
+    t.type_text("root/manage_feeds/mf_scroll/mf_add_card/mf_add_row/mf_add_input", "jvns.ca/atom.xml")
+    t.tap("root/manage_feeds/mf_scroll/mf_add_card/mf_add_row/mf_add_btn")
+    assert t.app.state.config.local_feeds.contains("https://jvns.ca/atom.xml")
+    assert t.app.state.manage_feed_input.is_empty()
+
+    // Tap Remove stages confirmation target; replying choice 1 ("Remove") removes from local_feeds
+    t.tap("root/manage_feeds/mf_scroll/tier_ready/row_0/rt/rm")
+    assert t.app.state.pending_remove_feed.feed_url == "https://drop.test/rss.xml"
+    t.reply("alert", 1, "")
+    assert !t.app.state.config.local_feeds.contains("https://drop.test/rss.xml")
+}
+
+test "manage feeds fetches remote miniflux and feedbin feeds and enqueues unsubscribe jobs" {
+    let t_mf = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: sample_config_direct()
+    }, draw, on)
+    t_mf.open_tab("root/main/tabs/settings")
+    t_mf.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/open_manage_feeds")
+    assert t_mf.app.state.loading_managed_feeds
+    assert t_mf.called("http", "fetch").contains("https://miniflux.test/v1/feeds")
+    t_mf.reply("http", 200, r#"[{"id":42,"title":"Old Feed","site_url":"https://old.test","feed_url":"https://old.test/rss"}]"#)
+    assert t_mf.app.state.managed_feeds.len() == 1
+    t_mf.tap("root/manage_feeds/mf_scroll/tier_new/row_0/rt/rm")
+    assert t_mf.app.state.pending_remove_feed.id == 42
+    t_mf.reply("alert", 1, "")
+    let del_mf = t_mf.called("http", "fetch")
+    assert del_mf.contains("DELETE") && del_mf.contains("/v1/feeds/42")
+
+    let t_fb = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: Config { feed_source: .Feedbin, feedbin_email: "u", feedbin_pass: "p" }
+    }, draw, on)
+    t_fb.open_tab("root/main/tabs/settings")
+    t_fb.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/open_manage_feeds")
+    assert t_fb.called("http", "fetch").contains("api.feedbin.com/v2/subscriptions.json")
+    t_fb.reply("http", 200, r#"[{"id":888,"feed_id":15,"title":"FB Feed","feed_url":"https://fb.test/rss","site_url":"https://fb.test"}]"#)
+    t_fb.tap("root/manage_feeds/mf_scroll/tier_new/row_0/rt/rm")
+    assert t_fb.app.state.pending_remove_feed.remote_id == "888"
+    t_fb.reply("alert", 1, "")
+    let del_fb = t_fb.called("http", "fetch")
+    assert del_fb.contains("DELETE") && del_fb.contains("subscriptions/888.json")
 }
 
 test "reader mark as read before 25% counts positive, teaches reading speed, and adapts next estimate" {

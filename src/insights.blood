@@ -126,7 +126,10 @@ priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: L
 
 priv fn draw_feed_affinity(feeds: Vec<FeedStat>, mut v: native.View<Msg>, look: Look) {
     v.col("feeds_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("fc_title", "Feed Affinity", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.row("fc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.text("fc_title", "Feed Affinity", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+            v.button("ins_manage_feeds", "Manage", .OpenManageFeeds, native.Style { padding_x: 11.0, padding_y: 6.0, radius: 9.0, background: look.reader.fade(0.14), color: look.reader, font_size: 12.0, weight: .Semibold, press_opacity: 0.65 })
+        }
         let limit: u64 = if feeds.len() < 8 { feeds.len() } else { 8 }
         for i in 0..limit {
             let f = feeds[i].clone()

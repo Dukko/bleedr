@@ -1143,6 +1143,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.undo_stack.clear()
                 s.card_shown_at = cmds.time()
                 s.place = .Stack
+            } else if url.contains("feeds") {
+                pause_inline_reader(mut s, cmds.time())
+                s.paywall_open = false
+                s.reader_open = false
+                open_manage_feeds(mut s)
             } else if url.contains("discover") {
                 pause_inline_reader(mut s, cmds.time())
                 s.paywall_open = false
@@ -1377,6 +1382,109 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             show_toast(mut s, "Removed local feed")
             cmds.haptic(.Success)
         }
+        .OpenManageFeeds => {
+            pause_inline_reader(mut s, cmds.time())
+            open_manage_feeds(mut s)
+        }
+        .CloseManageFeeds => {
+            s.manage_feeds_open = false
+        }
+        .RefreshManagedFeeds => {
+            if s.config.feed_source is .LocalFeeds {
+                show_toast(mut s, "Local feeds refreshed")
+                cmds.haptic(.Light)
+            } else if s.config.source_ready() {
+                start_fetch_managed_feeds(mut s)
+                cmds.haptic(.Light)
+            }
+        }
+        .ManagedFeedsLoaded(ok, status, body) => {
+            s.loading_managed_feeds = false
+            if !ok {
+                let src = source_label(s.config.feed_source)
+                s.managed_feeds_error = if status > 0 { "Couldn't load feeds from $src (HTTP $status)" } else { "Couldn't reach $src to load feeds" }
+                return
+            }
+            let parsed: Vec<ManagedFeed> = match s.config.feed_source {
+                .Miniflux => parse_miniflux_feeds(body)
+                .Feedbin => parse_feedbin_subscriptions(body)
+                .FreshRss | .BazQux | .TheOldReader => parse_greader_subscriptions(body)
+                .NextcloudNews => parse_nextcloud_feeds(body)
+                .Feedly => parse_feedly_subscriptions(body)
+                .TinyTinyRss => parse_ttrss_feeds(body)
+                .LocalFeeds => collect_local_managed_feeds(s)
+            }
+            s.managed_feeds = move parsed
+            s.managed_feeds_loaded = true
+            s.managed_feeds_error = ""
+        }
+        .SetManageFeedInput(text) => {
+            s.manage_feed_input = move text
+        }
+        .AddManagedFeed => {
+            let raw = s.manage_feed_input.trim().clone()
+            if raw.is_empty() {
+                show_toast(mut s, "Enter an RSS, Atom, or OPDS feed URL")
+                return
+            }
+            let normalized = if raw.starts_with("https://") || raw.starts_with("http://") {
+                raw
+            } else if raw.contains(".") {
+                "https://$raw"
+            } else {
+                show_toast(mut s, "Enter a valid http(s) feed URL")
+                return
+            }
+            let dom = domain_of(normalized)
+            let title = if !dom.is_empty() { dom } else { normalized.clone() }
+            handle_subscribe_feed(mut s, mut cmds, normalized.clone(), title.clone(), 0)
+            s.manage_feed_input = ""
+            if !(s.config.feed_source is .LocalFeeds) {
+                let exists = false
+                let low_u = trim_slash(ascii_lower_str(normalized.clone()))
+                for mf in s.managed_feeds {
+                    if trim_slash(ascii_lower_str(mf.feed_url.clone())) == low_u {
+                        exists = true
+                        break
+                    }
+                }
+                if !exists {
+                    s.managed_feeds.push(ManagedFeed {
+                        id: 0
+                        remote_id: normalized.clone()
+                        title
+                        feed_url: normalized
+                    })
+                }
+            }
+        }
+        .SetManageFeedFilter(filter) => {
+            s.manage_feed_filter = filter
+            cmds.haptic(.Select)
+        }
+        .AskRemoveManagedFeed(id, remote_id, feed_url, title) => {
+            let display = if !title.trim().is_empty() { title.trim().clone() } else { domain_of(feed_url) }
+            s.pending_remove_feed = ManagedFeed {
+                id
+                remote_id: remote_id.clone()
+                title: display.clone()
+                feed_url: feed_url.clone()
+            }
+            let src = source_label(s.config.feed_source)
+            cmds.ask("Remove $display?", "Unsubscribe from this feed in $src.", [
+                native.Choice<Msg> { label: "Keep", msg: .CancelRemoveManagedFeed, cancel: true }
+                native.Choice<Msg> { label: "Remove", msg: .ConfirmRemoveManagedFeed, danger: true }
+            ])
+        }
+        .CancelRemoveManagedFeed => {
+            s.pending_remove_feed = ManagedFeed {}
+        }
+        .ConfirmRemoveManagedFeed => {
+            let target = s.pending_remove_feed.clone()
+            s.pending_remove_feed = ManagedFeed {}
+            if target.title.is_empty() && target.feed_url.is_empty() && target.id == 0 { return }
+            handle_unsubscribe_feed(mut s, mut cmds, target)
+        }
     }
 }
 
@@ -1492,13 +1600,133 @@ priv fn handle_subscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, feed_url
                 show_toast(mut s, "Feed URL copied")
             }
         }
-        _ => {
-            cmds.copy_text(clean)
-            show_toast(mut s, "Feed URL copied — paste in ${source_label(s.config.feed_source)}")
+        .Feedly => {
+            if s.config.feedly_ready() {
+                enqueue_job(mut s, .SubscribeFeedly, 0, 0, clean, title, "")
+                show_toast(mut s, "Subscribing in Feedly…")
+            } else {
+                cmds.copy_text(clean)
+                show_toast(mut s, "Feed URL copied")
+            }
+        }
+        .TinyTinyRss => {
+            if s.config.ttrss_ready() && !s.ttrss_sid.is_empty() {
+                enqueue_job(mut s, .SubscribeTtrss, 0, 0, clean, title, "")
+                show_toast(mut s, "Subscribing in Tiny Tiny RSS…")
+            } else {
+                cmds.copy_text(clean)
+                show_toast(mut s, "Feed URL copied — paste in Tiny Tiny RSS")
+            }
         }
     }
     cmds.save("bleedr_discovery", std.json.encode(s.discovery))
     cmds.haptic(.Success)
+}
+
+priv fn open_manage_feeds(mut s: State) {
+    s.manage_feeds_open = true
+    s.managed_feeds_error = ""
+    s.manage_feed_filter = .All
+    if !(s.config.feed_source is .LocalFeeds) && s.config.source_ready() && !s.loading_managed_feeds {
+        start_fetch_managed_feeds(mut s)
+    }
+}
+
+priv fn start_fetch_managed_feeds(mut s: State) {
+    match s.config.feed_source {
+        .FreshRss | .BazQux | .TheOldReader => {
+            if s.freshrss_auth.is_empty() {
+                s.managed_feeds_error = "Load your ${source_label(s.config.feed_source)} stack once first to sign in."
+                return
+            }
+        }
+        .TinyTinyRss => {
+            if s.ttrss_sid.is_empty() {
+                s.managed_feeds_error = "Load your Tiny Tiny RSS stack once first to sign in."
+                return
+            }
+        }
+        _ => ()
+    }
+    s.managed_feeds_error = ""
+    s.managed_feeds_seq += 1
+    s.loading_managed_feeds = true
+}
+
+priv fn handle_unsubscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, target: ManagedFeed) {
+    let low_u = trim_slash(ascii_lower_str(target.feed_url.clone()))
+    let low_t = ascii_lower_str(target.title.trim().clone())
+    s.managed_feeds.retain { mf =>
+        let mu = trim_slash(ascii_lower_str(mf.feed_url.clone()))
+        let mt = ascii_lower_str(mf.title.trim().clone())
+        let same_id = target.id > 0 && mf.id == target.id
+        let same_remote = !target.remote_id.is_empty() && mf.remote_id == target.remote_id
+        let same_url = !low_u.is_empty() && !mu.is_empty() && mu == low_u
+        let same_title = target.id == 0 && low_u.is_empty() && !low_t.is_empty() && mt == low_t
+        !(same_id || same_remote || same_url || same_title)
+    }
+    if !low_u.is_empty() {
+        s.discovery.subscribed_urls.retain { u => trim_slash(ascii_lower_str(u.clone())) != low_u }
+    }
+
+    match s.config.feed_source {
+        .LocalFeeds => {
+            s.config.local_feeds.retain { u => trim_slash(ascii_lower_str(u.clone())) != low_u }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+            show_toast(mut s, "Removed ${target.title}")
+        }
+        .Miniflux => {
+            if target.id > 0 && s.config.miniflux_ready() {
+                enqueue_job(mut s, .UnsubscribeMiniflux, target.id, 0, target.feed_url, target.title, "")
+                show_toast(mut s, "Removing ${target.title}…")
+            } else {
+                show_toast(mut s, "Refresh Manage Feeds to sync IDs first")
+            }
+        }
+        .Feedbin => {
+            if !target.remote_id.is_empty() && s.config.feedbin_ready() {
+                enqueue_job(mut s, .UnsubscribeFeedbin, target.id, 0, target.remote_id, target.title, "")
+                show_toast(mut s, "Removing ${target.title}…")
+            } else {
+                show_toast(mut s, "Refresh Manage Feeds to sync IDs first")
+            }
+        }
+        .FreshRss | .BazQux | .TheOldReader => {
+            if !target.remote_id.is_empty() && !s.freshrss_auth.is_empty() && !s.freshrss_token.is_empty() {
+                enqueue_job(mut s, .UnsubscribeGReader, target.id, 0, target.remote_id, target.title, "")
+                show_toast(mut s, "Removing ${target.title}…")
+            } else {
+                show_toast(mut s, "Load stack once first to sign in")
+            }
+        }
+        .NextcloudNews => {
+            if target.id > 0 && s.config.nextcloud_ready() {
+                enqueue_job(mut s, .UnsubscribeNextcloud, target.id, 0, target.feed_url, target.title, "")
+                show_toast(mut s, "Removing ${target.title}…")
+            } else {
+                show_toast(mut s, "Refresh Manage Feeds to sync IDs first")
+            }
+        }
+        .Feedly => {
+            if !target.remote_id.is_empty() && s.config.feedly_ready() {
+                enqueue_job(mut s, .UnsubscribeFeedly, target.id, 0, target.remote_id, target.title, "")
+                show_toast(mut s, "Removing ${target.title}…")
+            } else {
+                show_toast(mut s, "Refresh Manage Feeds to sync IDs first")
+            }
+        }
+        .TinyTinyRss => {
+            if target.id > 0 && !s.ttrss_sid.is_empty() {
+                enqueue_job(mut s, .UnsubscribeTtrss, target.id, 0, target.feed_url, target.title, "")
+                show_toast(mut s, "Removing ${target.title}…")
+            } else {
+                show_toast(mut s, "Load stack once first to sign in")
+            }
+        }
+    }
+    cmds.save("bleedr_discovery", std.json.encode(s.discovery))
+    cmds.haptic(.Light)
 }
 
 priv fn open_paywall(mut s: State) {
@@ -2125,6 +2353,14 @@ priv fn handle_job_done(mut s: State, mut cmds: native.Cmds<Msg>, job_id: u64, o
             .SubscribeFeedbin => show_toast(mut s, "Subscribed in Feedbin")
             .SubscribeGReader => show_toast(mut s, "Subscribed in ${source_label(s.config.feed_source)}")
             .SubscribeNextcloud => show_toast(mut s, "Subscribed in Nextcloud News")
+            .SubscribeFeedly => show_toast(mut s, "Subscribed in Feedly")
+            .SubscribeTtrss => show_toast(mut s, "Subscribed in Tiny Tiny RSS")
+            .UnsubscribeMiniflux => show_toast(mut s, "Unsubscribed in Miniflux")
+            .UnsubscribeFeedbin => show_toast(mut s, "Unsubscribed in Feedbin")
+            .UnsubscribeGReader => show_toast(mut s, "Unsubscribed in ${source_label(s.config.feed_source)}")
+            .UnsubscribeNextcloud => show_toast(mut s, "Unsubscribed in Nextcloud News")
+            .UnsubscribeFeedly => show_toast(mut s, "Unsubscribed in Feedly")
+            .UnsubscribeTtrss => show_toast(mut s, "Unsubscribed in Tiny Tiny RSS")
             .ReportSuggestionFeedback => ()
             .ReportUsage => {
                 mark_usage_reported(mut s, job.event_id)
@@ -2179,6 +2415,9 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
                     draw_settings_screen(s, mut v, look)
                 }
             }
+        }
+        if s.manage_feeds_open {
+            draw_manage_feeds_sheet(s, mut v, look)
         }
         if s.discover_sheet_open {
             draw_discover_sheet(s, mut v, look)
@@ -2504,6 +2743,60 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
         let body = if mcp { mcp_tools_list_json() } else { "" }
         v.fetch("test_tel_${s.test_seq}", native.Request { url, method, headers, body }) { move r => .TelemetryTested(r.ok, r.status, r.body.clone()) }
     }
+    if s.loading_managed_feeds && s.config.source_ready() {
+        match s.config.feed_source {
+            .Miniflux => {
+                let base = trim_slash(s.config.miniflux_url)
+                v.fetch("mf_list_${s.managed_feeds_seq}", native.Request {
+                    url: "$base/v1/feeds"
+                    headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
+                }) { move r => .ManagedFeedsLoaded(r.ok, r.status, r.body.clone()) }
+            }
+            .Feedbin => {
+                let basic = base64_encode("${s.config.feedbin_email.trim()}:${s.config.feedbin_pass}")
+                v.fetch("mf_list_${s.managed_feeds_seq}", native.Request {
+                    url: "https://api.feedbin.com/v2/subscriptions.json"
+                    headers: [("Authorization", "Basic $basic")]
+                }) { move r => .ManagedFeedsLoaded(r.ok, r.status, r.body.clone()) }
+            }
+            .FreshRss | .BazQux | .TheOldReader => {
+                if !s.freshrss_auth.is_empty() {
+                    let base = greader_base(s.config)
+                    v.fetch("mf_list_${s.managed_feeds_seq}", native.Request {
+                        url: "$base/reader/api/0/subscription/list?output=json"
+                        headers: [("Authorization", "GoogleLogin auth=${s.freshrss_auth}")]
+                    }) { move r => .ManagedFeedsLoaded(r.ok, r.status, r.body.clone()) }
+                }
+            }
+            .NextcloudNews => {
+                let base = nextcloud_base(s.config.nextcloud_url)
+                let basic = base64_encode("${s.config.nextcloud_user.trim()}:${s.config.nextcloud_pass}")
+                v.fetch("mf_list_${s.managed_feeds_seq}", native.Request {
+                    url: "$base/feeds"
+                    headers: [("Authorization", "Basic $basic")]
+                }) { move r => .ManagedFeedsLoaded(r.ok, r.status, r.body.clone()) }
+            }
+            .Feedly => {
+                v.fetch("mf_list_${s.managed_feeds_seq}", native.Request {
+                    url: "https://cloud.feedly.com/v3/subscriptions"
+                    headers: [("Authorization", "Bearer ${s.config.feedly_token.trim()}")]
+                }) { move r => .ManagedFeedsLoaded(r.ok, r.status, r.body.clone()) }
+            }
+            .TinyTinyRss => {
+                if !s.ttrss_sid.is_empty() {
+                    let api = ttrss_api_url(s.config.ttrss_url)
+                    let body = ttrss_get_feeds_json(s.ttrss_sid.clone())
+                    v.fetch("mf_list_${s.managed_feeds_seq}", native.Request {
+                        url: api
+                        method: "POST"
+                        headers: [("Content-Type", "application/json")]
+                        body
+                    }) { move r => .ManagedFeedsLoaded(r.ok, r.status, r.body.clone()) }
+                }
+            }
+            .LocalFeeds => ()
+        }
+    }
     if s.loading_catalog {
         let base = trim_slash(s.config.cloud_mcp_base)
         let cat_base = if base.is_empty() { CLOUD_MCP_BASE_URL } else { base }
@@ -2762,6 +3055,80 @@ priv fn draw_job(cfg: Config, fr_auth: str, fr_tok: str, ttrss_sid: str, wb_tok:
                 url: "$base/feeds"
                 method: "POST"
                 headers: [("Authorization", "Basic $basic"), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .SubscribeFeedly => {
+            let body = feedly_subscribe_json(job.url)
+            v.fetch("job_$jid", native.Request {
+                url: "https://cloud.feedly.com/v3/subscriptions"
+                method: "POST"
+                headers: [("Authorization", "Bearer ${cfg.feedly_token.trim()}"), ("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .SubscribeTtrss => {
+            if ttrss_sid.is_empty() { return }
+            let api = ttrss_api_url(cfg.ttrss_url)
+            let body = ttrss_subscribe_json(ttrss_sid, job.url)
+            v.fetch("job_$jid", native.Request {
+                url: api
+                method: "POST"
+                headers: [("Content-Type", "application/json")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .UnsubscribeMiniflux => {
+            let base = trim_slash(cfg.miniflux_url)
+            v.fetch("job_$jid", native.Request {
+                url: "$base/v1/feeds/${job.entry_id}"
+                method: "DELETE"
+                headers: [("X-Auth-Token", cfg.miniflux_api_key.trim().clone())]
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .UnsubscribeFeedbin => {
+            let basic = base64_encode("${cfg.feedbin_email.trim()}:${cfg.feedbin_pass}")
+            v.fetch("job_$jid", native.Request {
+                url: "https://api.feedbin.com/v2/subscriptions/${job.url}.json"
+                method: "DELETE"
+                headers: [("Authorization", "Basic $basic")]
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .UnsubscribeGReader => {
+            let base = greader_base(cfg)
+            let body = "ac=unsubscribe&s=${url_encode(job.url)}&T=${url_encode(fr_tok)}"
+            v.fetch("job_$jid", native.Request {
+                url: "$base/reader/api/0/subscription/edit"
+                method: "POST"
+                headers: [("Authorization", "GoogleLogin auth=$fr_auth"), ("Content-Type", "application/x-www-form-urlencoded")]
+                body
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .UnsubscribeNextcloud => {
+            let base = nextcloud_base(cfg.nextcloud_url)
+            let basic = base64_encode("${cfg.nextcloud_user.trim()}:${cfg.nextcloud_pass}")
+            v.fetch("job_$jid", native.Request {
+                url: "$base/feeds/${job.entry_id}"
+                method: "DELETE"
+                headers: [("Authorization", "Basic $basic")]
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .UnsubscribeFeedly => {
+            let encoded = url_encode(job.url)
+            v.fetch("job_$jid", native.Request {
+                url: "https://cloud.feedly.com/v3/subscriptions/$encoded"
+                method: "DELETE"
+                headers: [("Authorization", "Bearer ${cfg.feedly_token.trim()}")]
+            }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
+        }
+        .UnsubscribeTtrss => {
+            if ttrss_sid.is_empty() { return }
+            let api = ttrss_api_url(cfg.ttrss_url)
+            let body = ttrss_unsubscribe_json(ttrss_sid, job.entry_id)
+            v.fetch("job_$jid", native.Request {
+                url: api
+                method: "POST"
+                headers: [("Content-Type", "application/json")]
                 body
             }) { move r => .JobDone(jid, r.ok, r.status, r.body.clone()) }
         }

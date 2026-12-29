@@ -1,0 +1,479 @@
+namespace app
+
+pub fn feed_tier_label(tier: FeedTier) -> str {
+    match tier {
+        .ReadyToGo => "Probably Ready to Go"
+        .MustKeep => "Must Keep"
+        .OnTheFence => "On the Fence"
+        .WorthKeeping => "Worth Keeping"
+        .NewOrQuiet => "New / Few Signals"
+    }
+}
+
+priv fn feed_tier_short_label(tier: FeedTier) -> str {
+    match tier {
+        .ReadyToGo => "Ready to Go"
+        .MustKeep => "Must Keep"
+        .OnTheFence => "On the Fence"
+        .WorthKeeping => "Worth Keeping"
+        .NewOrQuiet => "New"
+    }
+}
+
+priv fn feed_tier_priority(tier: FeedTier) -> u64 {
+    match tier {
+        .ReadyToGo => 0
+        .MustKeep => 1
+        .OnTheFence => 2
+        .WorthKeeping => 3
+        .NewOrQuiet => 4
+    }
+}
+
+priv fn feed_tier_tint(tier: FeedTier, look: Look) -> native.Color {
+    match tier {
+        .ReadyToGo => look.read
+        .MustKeep => look.save
+        .OnTheFence => look.amber
+        .WorthKeeping => look.reader
+        .NewOrQuiet => look.muted
+    }
+}
+
+priv fn feed_filter_matches(filter: FeedFilter, tier: FeedTier) -> bool {
+    match filter {
+        .All => true
+        .ReadyToGo => tier is .ReadyToGo
+        .MustKeep => tier is .MustKeep
+        .OnTheFence => tier is .OnTheFence
+        .WorthKeeping => tier is .WorthKeeping
+        .NewOrQuiet => tier is .NewOrQuiet
+    }
+}
+
+pub fn count_feeds_in_tier(ranked: Vec<RankedFeed>, tier: FeedTier) -> u64 {
+    let n: u64 = 0
+    for r in ranked {
+        if r.tier == tier { n += 1 }
+    }
+    n
+}
+
+pub fn classify_feed_tier(score: i64, liked: u64, read: u64, skipped: u64) -> (FeedTier, u64, str) {
+    let triaged = liked + read + skipped
+    let pos = liked + read
+    let engage_pct: u64 = if triaged > 0 { (pos * 100) / triaged } else { 0 }
+
+    if score >= 6 || (pos >= 3 && score > 0 && engage_pct >= 50) {
+        return (.MustKeep, engage_pct, "$engage_pct% engaged · $liked saved, $read read")
+    }
+    if (skipped >= 5 && pos == 0) || (skipped >= 3 && score <= -3 && engage_pct < 25) {
+        let reason = if pos == 0 {
+            "$skipped skipped, 0 read or saved"
+        } else {
+            "$skipped of $triaged skipped ($engage_pct% engaged)"
+        }
+        return (.ReadyToGo, engage_pct, reason)
+    }
+    if triaged >= 3 && score <= 0 {
+        return (.OnTheFence, engage_pct, "Mixed signals · $pos engaged, $skipped skipped")
+    }
+    if score > 0 || pos >= 1 {
+        return (.WorthKeeping, engage_pct, "Early positive signal · $liked saved, $read read")
+    }
+    let quiet_reason = if triaged == 0 {
+        "No swipes yet"
+    } else if triaged == 1 {
+        "1 signal · too early to judge"
+    } else {
+        "$triaged signals · too early to judge"
+    }
+    (.NewOrQuiet, engage_pct, quiet_reason)
+}
+
+pub fn collect_local_managed_feeds(s: State) -> Vec<ManagedFeed> {
+    let out: Vec<ManagedFeed> = []
+    for i in 0..s.config.local_feeds.len() {
+        let url = s.config.local_feeds[i].clone()
+        let low_u = trim_slash(ascii_lower_str(url.clone()))
+        let dom = norm_domain(domain_of(url))
+        let title = ""
+        let site_url = ""
+        for e in s.entries {
+            let efu = trim_slash(ascii_lower_str(e.feed.feed_url.clone()))
+            let esu = trim_slash(ascii_lower_str(e.feed.site_url.clone()))
+            if (!efu.is_empty() && efu == low_u) || (!esu.is_empty() && esu == low_u) || (!dom.is_empty() && norm_domain(domain_of(e.url)) == dom) {
+                if !e.feed.title.trim().is_empty() {
+                    title = e.feed.title.trim().clone()
+                    site_url = e.feed.site_url.clone()
+                    break
+                }
+            }
+        }
+        if title.is_empty() {
+            for ev in s.usage_log {
+                let efu = trim_slash(ascii_lower_str(ev.feed_url.clone()))
+                if (!efu.is_empty() && efu == low_u) || (!dom.is_empty() && norm_domain(ev.domain) == dom) {
+                    if !ev.feed_title.trim().is_empty() {
+                        title = ev.feed_title.trim().clone()
+                        break
+                    }
+                }
+            }
+        }
+        if title.is_empty() {
+            title = if !dom.is_empty() { dom } else { url.clone() }
+        }
+        out.push(ManagedFeed {
+            id: i + 1
+            remote_id: url.clone()
+            title
+            feed_url: url
+            site_url
+        })
+    }
+    out
+}
+
+pub fn fallback_managed_feeds_from_state(s: State) -> Vec<ManagedFeed> {
+    let out: Vec<ManagedFeed> = []
+    let seen: Vec<str> = []
+    for e in s.entries {
+        let title = feed_label(e)
+        let key = ascii_lower_str(title.trim().clone())
+        if key.is_empty() || seen.contains(key) { continue }
+        seen.push(key)
+        out.push(ManagedFeed {
+            id: e.feed_id
+            remote_id: if e.feed_id > 0 { "${e.feed_id}" } else { title.clone() }
+            title
+            feed_url: e.feed.feed_url.clone()
+            site_url: e.feed.site_url.clone()
+        })
+    }
+    for ev in s.usage_log {
+        let title = if !ev.feed_title.trim().is_empty() { ev.feed_title.trim().clone() } else { ev.domain.clone() }
+        let key = ascii_lower_str(title.trim().clone())
+        if key.is_empty() || seen.contains(key) { continue }
+        seen.push(key)
+        out.push(ManagedFeed {
+            id: ev.feed_id
+            remote_id: if ev.feed_id > 0 { "${ev.feed_id}" } else { title.clone() }
+            title
+            feed_url: ev.feed_url.clone()
+            site_url: ""
+        })
+    }
+    out
+}
+
+priv fn usage_matches_feed(ev: UsageEvent, feed: ManagedFeed) -> bool {
+    let f_url = trim_slash(ascii_lower_str(feed.feed_url.clone()))
+    let e_url = trim_slash(ascii_lower_str(ev.feed_url.clone()))
+    if !f_url.is_empty() && !e_url.is_empty() && f_url == e_url { return true }
+    if feed.id > 0 && ev.feed_id > 0 && feed.id == ev.feed_id { return true }
+    let f_title = ascii_lower_str(feed.title.trim().clone())
+    let e_title = ascii_lower_str(ev.feed_title.trim().clone())
+    if !f_title.is_empty() && !e_title.is_empty() && f_title == e_title { return true }
+    let f_dom = if !f_url.is_empty() { norm_domain(domain_of(f_url)) } else { norm_domain(domain_of(feed.site_url)) }
+    let e_dom = norm_domain(ev.domain)
+    if !f_dom.is_empty() && !e_dom.is_empty() && e_dom == f_dom && (e_title.is_empty() || norm_domain(e_title) == f_dom) {
+        return true
+    }
+    false
+}
+
+pub fn rank_managed_feeds(s: State) -> Vec<RankedFeed> {
+    let base_feeds = if s.config.feed_source is .LocalFeeds {
+        collect_local_managed_feeds(s)
+    } else if !s.managed_feeds.is_empty() {
+        s.managed_feeds.clone()
+    } else {
+        fallback_managed_feeds_from_state(s)
+    }
+    let resolved = resolve_usage_events(s.usage_log)
+    let out: Vec<RankedFeed> = []
+
+    for f in base_feeds {
+        let score: i64 = 0
+        let liked: u64 = 0
+        let read: u64 = 0
+        let skipped: u64 = 0
+        let skimmed: u64 = 0
+        for ev in resolved {
+            if !usage_matches_feed(ev, f) { continue }
+            score += ev.signal
+            if is_save_action(ev.action) { liked += 1 }
+            if is_read_action(ev.action) {
+                read += 1
+            } else if is_skip_action(ev.action) {
+                skipped += 1
+            } else if ev.action == "skim" {
+                skimmed += 1
+            }
+        }
+        let (tier, engage_pct, reason) = classify_feed_tier(score, liked, read, skipped)
+        out.push(RankedFeed {
+            feed: f.clone()
+            tier
+            score
+            liked
+            read
+            skipped
+            skimmed
+            engage_pct
+            reason
+        })
+    }
+
+    sort_ranked_feeds(mut out)
+    out
+}
+
+priv fn should_swap_ranked(a: RankedFeed, b: RankedFeed) -> bool {
+    let pa = feed_tier_priority(a.tier)
+    let pb = feed_tier_priority(b.tier)
+    if pb < pa { return true }
+    if pb > pa { return false }
+    match a.tier {
+        .ReadyToGo | .OnTheFence => {
+            b.score < a.score || (b.score == a.score && b.skipped > a.skipped)
+        }
+        .MustKeep | .WorthKeeping => {
+            b.score > a.score || (b.score == a.score && b.liked > a.liked)
+        }
+        .NewOrQuiet => {
+            ascii_lower_str(b.feed.title.clone()) < ascii_lower_str(a.feed.title.clone())
+        }
+    }
+}
+
+priv fn sort_ranked_feeds(mut list: Vec<RankedFeed>) {
+    let n = list.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i + 1
+        while j < n {
+            if should_swap_ranked(list[i], list[j]) {
+                let tmp = list[i].clone()
+                list[i] = list[j].clone()
+                list[j] = move tmp
+            }
+            j += 1
+        }
+        i += 1
+    }
+}
+
+pub fn draw_manage_feeds_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    let ranked = rank_managed_feeds(s)
+    let max_w: f32 = if is_tablet_split(v.env) { 700.0 } else if is_wide_screen(v.env) { 620.0 } else { 600.0 }
+    let is_remote = !(s.config.feed_source is .LocalFeeds)
+
+    v.screen("manage_feeds", native.Screen {
+        presentation: .Sheet
+        grabber: true
+        title: "Manage Feeds"
+        right: "Done"
+        tint: look.reader
+        background: look.paper
+    }) { v =>
+        v.on_back(.CloseManageFeeds)
+        v.on_right(.CloseManageFeeds)
+        v.scroll("mf_scroll", native.Style {
+            padding_left: page_left(v.env, max_w, 18.0)
+            padding_right: page_right(v.env, max_w, 18.0)
+            padding_top: 14.0
+            padding_bottom: v.env.bottom + 36.0
+            gap: 14.0
+        }) { v =>
+            draw_mf_add_card(s, ranked.len(), is_remote, mut v, look)
+            if !ranked.is_empty() {
+                draw_mf_filter_row(s.manage_feed_filter, ranked.clone(), mut v, look)
+            }
+            if !s.managed_feeds_error.is_empty() {
+                v.col("mf_err", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.35), radius: 16.0, padding: 16.0, gap: 10.0 }) { v =>
+                    v.text("me_t", s.managed_feeds_error, native.Style { font_size: 13.0, line_height: 19.0, color: look.read })
+                    if is_remote {
+                        v.button("mf_retry", "Retry", .RefreshManagedFeeds, native.Style { padding_y: 10.0, radius: 10.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+                    }
+                }
+            }
+            if s.loading_managed_feeds && ranked.is_empty() {
+                v.row("mf_loading", native.Style { padding: 28.0, justify: .Center, align: .Center, gap: 10.0 }) { v =>
+                    v.spinner("mf_spin", look.reader)
+                    v.text("mf_lt", "Loading subscriptions from ${source_label(s.config.feed_source)}…", native.Style { font_size: 14.0, color: look.muted })
+                }
+            } else if ranked.is_empty() {
+                v.col("mf_empty", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 22.0, gap: 8.0, align: .Center }) { v =>
+                    v.text("em_t", "No feeds yet", native.Style { font: .Serif, font_size: 20.0, weight: .Bold, color: look.ink })
+                    v.text("em_d", "Paste any RSS, Atom, or OPDS feed URL above to subscribe, or explore picks in Discover.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted, text_align: .Center })
+                }
+            } else {
+                draw_mf_tier_group("tier_ready", .ReadyToGo, s.manage_feed_filter, ranked.clone(), mut v, look)
+                draw_mf_tier_group("tier_keep", .MustKeep, s.manage_feed_filter, ranked.clone(), mut v, look)
+                draw_mf_tier_group("tier_fence", .OnTheFence, s.manage_feed_filter, ranked.clone(), mut v, look)
+                draw_mf_tier_group("tier_worth", .WorthKeeping, s.manage_feed_filter, ranked.clone(), mut v, look)
+                draw_mf_tier_group("tier_new", .NewOrQuiet, s.manage_feed_filter, ranked.clone(), mut v, look)
+            }
+        }
+    }
+}
+
+priv fn draw_mf_add_card(s: State, count: u64, is_remote: bool, mut v: native.View<Msg>, look: Look) {
+    v.col("mf_add_card", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        radius: 20.0
+        padding: 16.0
+        gap: 10.0
+    }) { v =>
+        v.row("mf_add_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            let src = source_label(s.config.feed_source)
+            v.text("mah_t", "$count feeds · $src", native.Style { font_size: 13.0, weight: .Semibold, color: look.muted, tabular: true })
+            if is_remote {
+                v.row("mah_ref", native.Style { padding_x: 10.0, padding_y: 5.0, radius: 9.0, background: look.surface_alt, align: .Center, gap: 6.0, press_opacity: 0.65 }) { v =>
+                    v.on_press(.RefreshManagedFeeds)
+                    if s.loading_managed_feeds {
+                        v.spinner("mr_sp", look.muted)
+                    } else {
+                        v.text("mr_l", "Refresh", native.Style { font_size: 12.0, weight: .Semibold, color: look.reader })
+                    }
+                }
+            }
+        }
+        v.row("mf_add_row", native.Style { gap: 8.0, align: .Center }) { v =>
+            v.field("mf_add_input", s.manage_feed_input, native.Field {
+                placeholder: "https://example.com/feed.xml"
+                keyboard: .Url
+                capitalize: .None
+                autocorrect: false
+                tint: look.reader
+            }, native.Style {
+                flex: 1.0
+                height: 44.0
+                padding_x: 12.0
+                radius: 12.0
+                background: look.surface_alt
+                color: look.ink
+                font_size: 14.0
+                border_width: 1.0
+                border_color: look.line
+            }) { move t => .SetManageFeedInput(move t) }
+            v.button("mf_add_btn", "Add", .AddManagedFeed, native.Style {
+                height: 44.0
+                padding_x: 18.0
+                radius: 12.0
+                background: look.ink
+                color: look.paper
+                font_size: 14.0
+                weight: .Semibold
+                press_scale: 0.96
+            })
+        }
+    }
+}
+
+priv fn draw_mf_filter_row(active: FeedFilter, ranked: Vec<RankedFeed>, mut v: native.View<Msg>, look: Look) {
+    let n_all = ranked.len()
+    let n_ready = count_feeds_in_tier(ranked.clone(), .ReadyToGo)
+    let n_keep = count_feeds_in_tier(ranked.clone(), .MustKeep)
+    let n_fence = count_feeds_in_tier(ranked.clone(), .OnTheFence)
+    let n_worth = count_feeds_in_tier(ranked.clone(), .WorthKeeping)
+    let n_new = count_feeds_in_tier(ranked.clone(), .NewOrQuiet)
+
+    v.row("mf_filters", native.Style { gap: 7.0, wrap: true }) { v =>
+        draw_mf_filter_pill("fl_all", "All $n_all", .All, active, look.ink, mut v, look)
+        if n_ready > 0 { draw_mf_filter_pill("fl_ready", "Ready to Go $n_ready", .ReadyToGo, active, look.read, mut v, look) }
+        if n_keep > 0 { draw_mf_filter_pill("fl_keep", "Must Keep $n_keep", .MustKeep, active, look.save, mut v, look) }
+        if n_fence > 0 { draw_mf_filter_pill("fl_fence", "On the Fence $n_fence", .OnTheFence, active, look.amber, mut v, look) }
+        if n_worth > 0 { draw_mf_filter_pill("fl_worth", "Worth Keeping $n_worth", .WorthKeeping, active, look.reader, mut v, look) }
+        if n_new > 0 { draw_mf_filter_pill("fl_new", "New $n_new", .NewOrQuiet, active, look.muted, mut v, look) }
+    }
+}
+
+priv fn draw_mf_filter_pill(key: str, label: str, target: FeedFilter, active: FeedFilter, tint: native.Color, mut v: native.View<Msg>, look: Look) {
+    let selected = target == active
+    let bg = if selected { tint } else { look.surface }
+    let fg = if selected { if tint == look.ink { look.paper } else { native.WHITE } } else { tint }
+    let border_c = if selected { tint } else { look.line }
+    v.col(key, native.Style {
+        padding_x: 11.0
+        padding_y: 7.0
+        radius: 10.0
+        background: bg
+        border_width: 1.0
+        border_color: border_c
+        press_opacity: 0.7
+    }) { v =>
+        v.on_press(.SetManageFeedFilter(target))
+        v.text("lbl", label, native.Style { font_size: 12.0, weight: .Semibold, color: fg, tabular: true })
+    }
+}
+
+priv fn draw_mf_tier_group(key: str, tier: FeedTier, filter: FeedFilter, ranked: Vec<RankedFeed>, mut v: native.View<Msg>, look: Look) {
+    if !feed_filter_matches(filter, tier) { return }
+    let items: Vec<RankedFeed> = []
+    for r in ranked {
+        if r.tier == tier { items.push(r.clone()) }
+    }
+    if items.is_empty() { return }
+    let tint = feed_tier_tint(tier, look)
+
+    v.col(key, native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: if tier is .ReadyToGo { look.read.fade(0.32) } else if tier is .MustKeep { look.save.fade(0.32) } else { look.line }
+        radius: 20.0
+        padding: 16.0
+        gap: 12.0
+    }) { v =>
+        v.row("tg_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.text("tg_t", feed_tier_label(tier), native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
+            v.col("tg_cnt", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: tint.fade(0.14) }) { v =>
+                v.text("c", "${items.len()}", native.Style { font_size: 11.0, weight: .Bold, color: tint, tabular: true })
+            }
+        }
+        for i in 0..items.len() {
+            let item = items[i].clone()
+            let f = item.feed.clone()
+            let border_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+            let pad_top: f32 = if i == 0 { 0.0 } else { 12.0 }
+            let triaged = item.liked + item.read + item.skipped
+            let sign = if item.score > 0 { "+" } else { "" }
+            let sc_txt = if triaged == 0 { "New" } else { "$sign${item.score}" }
+            let sc_tint = if item.score > 0 { look.save } else if item.score < 0 { look.read } else { look.muted }
+            let dom = if !f.feed_url.is_empty() { norm_domain(domain_of(f.feed_url)) } else { norm_domain(domain_of(f.site_url)) }
+            v.col("row_$i", native.Style { gap: 6.0, padding_top: pad_top, border_top, border_color: look.line }) { v =>
+                v.row("rt", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                    v.col("info", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                        v.lines("name", f.title, 1, native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                        if !dom.is_empty() {
+                            v.lines("dom", dom, 1, native.Style { font_size: 11.0, color: look.muted })
+                        }
+                    }
+                    v.col("sc_pill", native.Style { padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: sc_tint.fade(0.14) }) { v =>
+                        v.text("sc", sc_txt, native.Style { font_size: 12.0, weight: .Bold, color: sc_tint, tabular: true })
+                    }
+                    v.button("rm", "Remove", .AskRemoveManagedFeed(f.id, f.remote_id.clone(), f.feed_url.clone(), f.title.clone()), native.Style {
+                        padding_x: 10.0
+                        padding_y: 6.0
+                        radius: 9.0
+                        background: look.read.fade(0.12)
+                        color: look.read
+                        font_size: 12.0
+                        weight: .Semibold
+                        press_opacity: 0.65
+                    })
+                }
+                if triaged > 0 {
+                    v.row("bar_bg", native.Style { height: 5.0, width_pct: 100.0, radius: 3.0, background: look.surface_alt, overflow: .Hidden }) { v =>
+                        v.space("bar_fill", native.Style { height: 5.0, width_pct: item.engage_pct.to_f32(), radius: 3.0, background: tint })
+                    }
+                }
+                v.text("why", item.reason, native.Style { font_size: 11.0, color: look.muted })
+            }
+        }
+    }
+}

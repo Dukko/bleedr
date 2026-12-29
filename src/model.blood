@@ -22,6 +22,12 @@ pub enum ReaderFont { Serif, Sans }
 pub enum TabPlace { Stack, Discover, Insights, Settings }
 
 @derive(Copy, Eq, std.Json)
+pub enum FeedTier { ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
+
+@derive(Copy, Eq)
+pub enum FeedFilter { All, ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
+
+@derive(Copy, Eq, std.Json)
 pub enum JobKind {
     MarkRead
     MarkUnread
@@ -46,6 +52,14 @@ pub enum JobKind {
     SubscribeFeedbin
     SubscribeGReader
     SubscribeNextcloud
+    SubscribeFeedly
+    SubscribeTtrss
+    UnsubscribeMiniflux
+    UnsubscribeFeedbin
+    UnsubscribeGReader
+    UnsubscribeNextcloud
+    UnsubscribeFeedly
+    UnsubscribeTtrss
     ReportSuggestionFeedback
     ReportUsage
 }
@@ -472,6 +486,91 @@ pub struct NoisyFeed {
     pub reason: str = ""
 }
 
+@derive(Eq, std.Json)
+pub struct ManagedFeed {
+    pub id: u64 = 0
+    pub remote_id: str = ""
+    pub title: str = ""
+    pub feed_url: str = ""
+    pub site_url: str = ""
+}
+
+@derive(Eq)
+pub struct RankedFeed {
+    pub feed: ManagedFeed
+    pub tier: FeedTier = .NewOrQuiet
+    pub score: i64 = 0
+    pub liked: u64 = 0
+    pub read: u64 = 0
+    pub skipped: u64 = 0
+    pub skimmed: u64 = 0
+    pub engage_pct: u64 = 0
+    pub reason: str = ""
+}
+
+@derive(std.Json)
+pub struct MinifluxFeedItem {
+    pub id: u64 = 0
+    pub title: str = ""
+    pub site_url: str = ""
+    pub feed_url: str = ""
+}
+
+@derive(std.Json)
+pub struct FeedbinSubItem {
+    pub id: u64 = 0
+    pub feed_id: u64 = 0
+    pub title: str = ""
+    pub feed_url: str = ""
+    pub site_url: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderSubItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub url: str = ""
+    pub htmlUrl: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderSubListResp {
+    pub subscriptions: Vec<GReaderSubItem> = []
+}
+
+@derive(std.Json)
+pub struct NextcloudFeedItem {
+    pub id: u64 = 0
+    pub url: str = ""
+    pub title: str = ""
+    pub link: str = ""
+}
+
+@derive(std.Json)
+pub struct NextcloudFeedsResp {
+    pub feeds: Vec<NextcloudFeedItem> = []
+}
+
+@derive(std.Json)
+pub struct FeedlySubItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub website: str = ""
+}
+
+@derive(std.Json)
+pub struct TtrssFeedItem {
+    pub id: i64 = 0
+    pub title: str = ""
+    pub feed_url: str = ""
+}
+
+@derive(std.Json)
+pub struct TtrssFeedsResp {
+    pub status: i64 = 0
+    pub content: Vec<TtrssFeedItem> = []
+}
+
 @derive(Eq)
 pub struct FeedStat {
     pub feed_title: str
@@ -641,6 +740,15 @@ pub struct State {
     pub preview_entries: Vec<Entry> = []
     pub preview_seq: u64 = 0
     pub preview_suggestion_id: u64 = 0
+    pub manage_feeds_open: bool = false
+    pub managed_feeds: Vec<ManagedFeed> = []
+    pub loading_managed_feeds: bool = false
+    pub managed_feeds_loaded: bool = false
+    pub managed_feeds_seq: u64 = 0
+    pub managed_feeds_error: str = ""
+    pub manage_feed_input: str = ""
+    pub manage_feed_filter: FeedFilter = .All
+    pub pending_remove_feed: ManagedFeed = ManagedFeed {}
 }
 
 @derive(Eq)
@@ -807,6 +915,16 @@ pub enum Msg {
     DismissNoisyFeed(str)
     UnsubscribeLocalFeed(str)
     CycleSortOrder
+    OpenManageFeeds
+    CloseManageFeeds
+    RefreshManagedFeeds
+    ManagedFeedsLoaded(bool, u32, str)
+    SetManageFeedInput(str)
+    AddManagedFeed
+    SetManageFeedFilter(FeedFilter)
+    AskRemoveManagedFeed(u64, str, str, str)
+    ConfirmRemoveManagedFeed
+    CancelRemoveManagedFeed
 }
 
 pub fn trim_slash(raw: str) -> str {
@@ -1167,6 +1285,27 @@ pub fn feedbin_subscribe_json(feed_url: str) -> str {
 pub fn nextcloud_subscribe_json(feed_url: str) -> str {
     let u = native.quoted(feed_url)
     "{\"url\":$u,\"folderId\":0}"
+}
+
+pub fn feedly_subscribe_json(feed_url: str) -> str {
+    let id = native.quoted("feed/$feed_url")
+    "{\"id\":$id}"
+}
+
+pub fn ttrss_get_feeds_json(sid: str) -> str {
+    let s = native.quoted(sid)
+    "{\"sid\":$s,\"op\":\"getFeeds\",\"cat_id\":-3}"
+}
+
+pub fn ttrss_subscribe_json(sid: str, feed_url: str) -> str {
+    let s = native.quoted(sid)
+    let u = native.quoted(feed_url)
+    "{\"sid\":$s,\"op\":\"subscribeToFeed\",\"feed_url\":$u}"
+}
+
+pub fn ttrss_unsubscribe_json(sid: str, feed_id: u64) -> str {
+    let s = native.quoted(sid)
+    "{\"sid\":$s,\"op\":\"unsubscribeFeed\",\"feed_id\":$feed_id}"
 }
 
 pub fn suggestion_feedback_json(status: str) -> str {

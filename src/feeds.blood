@@ -553,3 +553,114 @@ pub fn parse_ttrss_entries(body: str) -> Vec<Entry> {
     }
     out
 }
+
+pub fn parse_miniflux_feeds(body: str) -> Vec<ManagedFeed> {
+    let items = std.json.decode<Vec<MinifluxFeedItem>>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in items {
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.feed_url) }
+        out.push(ManagedFeed {
+            id: item.id
+            remote_id: "${item.id}"
+            title
+            feed_url: item.feed_url.clone()
+            site_url: item.site_url.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_feedbin_subscriptions(body: str) -> Vec<ManagedFeed> {
+    let items = std.json.decode<Vec<FeedbinSubItem>>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in items {
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.feed_url) }
+        out.push(ManagedFeed {
+            id: item.feed_id
+            remote_id: "${item.id}"
+            title
+            feed_url: item.feed_url.clone()
+            site_url: item.site_url.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_greader_subscriptions(body: str) -> Vec<ManagedFeed> {
+    let res = std.json.decode<GReaderSubListResp>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in res.subscriptions {
+        let url = if !item.url.is_empty() { item.url.clone() } else if item.id.starts_with("feed/") {
+            let v: view str = item.id[5..item.id.len()]
+            v.to_owned()
+        } else {
+            ""
+        }
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(url) }
+        out.push(ManagedFeed {
+            id: stable_entry_id(item.id)
+            remote_id: item.id.clone()
+            title
+            feed_url: url
+            site_url: item.htmlUrl.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_nextcloud_feeds(body: str) -> Vec<ManagedFeed> {
+    let res = std.json.decode<NextcloudFeedsResp>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in res.feeds {
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.url) }
+        out.push(ManagedFeed {
+            id: item.id
+            remote_id: "${item.id}"
+            title
+            feed_url: item.url.clone()
+            site_url: item.link.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_feedly_subscriptions(body: str) -> Vec<ManagedFeed> {
+    let items = std.json.decode<Vec<FeedlySubItem>>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in items {
+        let feed_url = if item.id.starts_with("feed/") {
+            let v: view str = item.id[5..item.id.len()]
+            v.to_owned()
+        } else {
+            item.id.clone()
+        }
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(feed_url) }
+        out.push(ManagedFeed {
+            id: stable_entry_id(item.id)
+            remote_id: item.id.clone()
+            title
+            feed_url
+            site_url: item.website.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_ttrss_feeds(body: str) -> Vec<ManagedFeed> {
+    let res = std.json.decode<TtrssFeedsResp>(body) catch { _ => return [] }
+    if res.status != 0 { return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in res.content {
+        if item.id < 0 { continue }
+        let fid = item.id.to_u64()
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.feed_url) }
+        out.push(ManagedFeed {
+            id: fid
+            remote_id: "$fid"
+            title
+            feed_url: item.feed_url.clone()
+            site_url: ""
+        })
+    }
+    out
+}

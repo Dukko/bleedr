@@ -209,6 +209,23 @@ priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.V
                 v.button("import_opml", "Import OPML URLs", .ImportOpml, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
             }
         }
+        if s.config.source_ready() {
+            let sub_cnt = if s.config.feed_source is .LocalFeeds {
+                s.config.local_feeds.len()
+            } else {
+                s.managed_feeds.len()
+            }
+            let mf_lbl = if sub_cnt > 0 { "Manage Feeds ($sub_cnt)" } else { "Manage Feeds" }
+            v.button("open_manage_feeds", mf_lbl, .OpenManageFeeds, native.Style {
+                padding_y: 12.0
+                radius: 12.0
+                background: look.reader.fade(0.14)
+                color: look.reader
+                font_size: 14.0
+                weight: .Semibold
+                press_scale: 0.97
+            })
+        }
         v.col("sort_sec", native.Style { gap: 8.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
             v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
             v.row("sort_row", native.Style { gap: 6.0 }) { v =>
