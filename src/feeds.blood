@@ -265,6 +265,40 @@ pub fn parse_opml_urls(xml: str) -> Vec<str> {
     urls
 }
 
+priv fn extract_rss_media_image(block: str, base_url: str) -> str {
+    let tags: Vec<str> = ["<media:thumbnail", "<media:content", "<enclosure"]
+    for tag in tags {
+        let pos: u64 = 0
+        while pos < block.len() {
+            let hit = find_sub(block, tag, pos)
+            if hit < 0 { break }
+            let start = hit.to_u64()
+            let after = start + tag.len()
+            if after >= block.len() { break }
+            let ch = block.byte(after)
+            if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+                pos = after
+                continue
+            }
+            let gt = xml_tag_end(block, after)
+            let raw_u = xml_attr(block, after, gt, "url")
+            let norm = normalize_image_url(raw_u, base_url, "")
+            if !norm.is_empty() {
+                if tag == "<media:thumbnail" {
+                    return norm
+                }
+                let mime = ascii_lower_str(xml_attr(block, after, gt, "type"))
+                let medium = ascii_lower_str(xml_attr(block, after, gt, "medium"))
+                if medium == "image" || mime.starts_with("image/") || has_image_ext(norm) {
+                    return norm
+                }
+            }
+            pos = if gt < block.len() { gt + 1 } else { block.len() }
+        }
+    }
+    ""
+}
+
 pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
     let is_atom = find_sub(xml, "<entry", 0) >= 0
     let item_tag = if is_atom { "entry" } else { "item" }
@@ -329,7 +363,11 @@ pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
             pub_date = extract_tag_text(block, "pubDate")
         }
 
-        if !cover.is_empty() && first_image_url(content).is_empty() {
+        if cover.is_empty() {
+            let media_base = if !url.is_empty() { url.clone() } else { source_url.clone() }
+            cover = extract_rss_media_image(block, media_base)
+        }
+        if !cover.is_empty() && first_image_url_with_base(content, url, "").is_empty() {
             let img_tag = "<img src=\"$cover\" />"
             content = "$img_tag$content"
         }

@@ -123,8 +123,48 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
     }
 }
 
+pub fn draw_remote_image(key: str, url: str, entry_url: str, cfg: Config, fit: native.Fit, style: native.Style, mut v: native.View<Msg>) {
+    if url.starts_with("asset:") {
+        v.image(key, url, fit, style)
+        return
+    }
+    let uri_q = native.quoted(url)
+    let ua_q = native.quoted("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1")
+    let acc_q = native.quoted("image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5")
+    let extra = ""
+    let proxy_base = media_proxy_base(cfg)
+    if !proxy_base.is_empty() && url.starts_with(proxy_base) {
+        let tok_q = native.quoted(cfg.miniflux_api_key.trim().clone())
+        extra = ",\"X-Auth-Token\":$tok_q"
+    } else if same_root_domain(url, entry_url) {
+        let orig = origin_of(entry_url)
+        if !orig.is_empty() {
+            let ref_q = native.quoted("$orig/")
+            extra = ",\"Referer\":$ref_q"
+        }
+    }
+    let source_json = "[{\"uri\":$uri_q,\"headers\":{\"User-Agent\":$ua_q,\"Accept\":$acc_q$extra}}]"
+    let overflow: native.Overflow = .Hidden
+    let i = v.leaf(key, native.V_IMAGE, native.Style { overflow, ..style })
+    v.set_json(i, native.K_SOURCE, source_json)
+    v.set_name(i, native.K_RESIZE_MODE, match fit {
+        .Cover => native.S_COVER
+        .Contain => native.S_CONTAIN
+        .Stretch => native.S_STRETCH
+        .Center => native.S_CENTER
+    })
+}
+
 priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>, look: Look) {
-    let blocks = parse_blocks_with_base(entry.content, entry.url)
+    let proxy_base = media_proxy_base(s.config)
+    let blocks = parse_blocks_for_entry(entry.content, entry.url, proxy_base)
+    let has_img_block = false
+    for blk in blocks {
+        if blk.kind is .Image {
+            has_img_block = true
+            break
+        }
+    }
     let body_font: native.Font = if s.config.reader_font is .Serif { .Serif } else { .System }
     let body_font_name: str = if s.config.reader_font is .Serif { "serif" } else { "sans" }
     let body_size = s.config.reader_size
@@ -170,6 +210,13 @@ priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>
         }
     }
     v.space("div_top", native.Style { height: 1.0, width_pct: 100.0, background: look.line, margin_y: 4.0 })
+    if !has_img_block {
+        let enc_img = entry_enclosure_image(entry, proxy_base)
+        if !enc_img.is_empty() {
+            let img_h: f32 = if is_tablet_split(v.env) { 340.0 } else if is_wide_screen(v.env) { 280.0 } else { 220.0 }
+            draw_remote_image("enc_hero", enc_img, entry.url, s.config, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt }, mut v)
+        }
+    }
     if blocks.is_empty() {
         v.text("empty_body", "This feed didn't include article body text. Tap Fetch Full above or open in Safari.", native.Style { font_size: 16.0, line_height: 24.0, color: look.muted, italic: true })
     } else if use_native_sel {
@@ -210,7 +257,7 @@ priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>
                         draw_selectable_native("blk_$group_start", props, native.Style { width_pct: 100.0 }, mut v)
                         grouped = []
                     }
-                    draw_block(b, bi, body_font, body_size, mut v, look)
+                    draw_block(b, bi, body_font, body_size, entry.url, s.config, mut v, look)
                 }
             }
         }
@@ -220,7 +267,7 @@ priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>
         }
     } else {
         for bi in 0..blocks.len() {
-            draw_block(blocks[bi], bi, body_font, body_size, mut v, look)
+            draw_block(blocks[bi], bi, body_font, body_size, entry.url, s.config, mut v, look)
         }
     }
 }
@@ -334,7 +381,7 @@ priv fn draw_rich_text(key: str, b: Block, base_style: native.Style, mut v: nati
     }
 }
 
-priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native.View<Msg>, look: Look) {
+priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, entry_url: str, cfg: Config, mut v: native.View<Msg>, look: Look) {
     match b.kind {
         .Heading => {
             draw_rich_text("blk_$i", b, native.Style { font, font_size: size + 4.0, line_height: (size + 4.0) * 1.32, weight: .Bold, color: look.ink, margin_top: 10.0 }, mut v, look)
@@ -365,10 +412,10 @@ priv fn draw_block(b: Block, i: u64, font: native.Font, size: f32, mut v: native
                 v.col("blk_$i", native.Style { press_opacity: 0.85 }) { v =>
                     v.on_press(.OpenUrl(target_url.clone()))
                     v.role(.Link)
-                    v.image("img", b.text, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt })
+                    draw_remote_image("img", b.text, entry_url, cfg, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt }, mut v)
                 }
             } else {
-                v.image("blk_$i", b.text, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt })
+                draw_remote_image("blk_$i", b.text, entry_url, cfg, .Contain, native.Style { width_pct: 100.0, height: img_h, radius: 14.0, background: look.surface_alt }, mut v)
             }
         }
         .Rule => {

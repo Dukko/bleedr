@@ -189,25 +189,366 @@ priv fn extract_attr(raw: str, start: u64, end: u64, attr: str) -> str {
     ""
 }
 
+priv fn b64url_val(b: u8) -> i64 {
+    if b >= 'A' && b <= 'Z' { (b - 'A').to_i64() }
+    else if b >= 'a' && b <= 'z' { (b - 'a' + 26).to_i64() }
+    else if b >= '0' && b <= '9' { (b - '0' + 52).to_i64() }
+    else if b == '-' || b == '+' { 62 }
+    else if b == '_' || b == '/' { 63 }
+    else { -1 }
+}
+
+pub fn base64url_decode_str(input: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let acc: u64 = 0
+    let bits: u64 = 0
+    for i in 0..input.len() {
+        let b = input.byte(i)
+        if b == '=' || is_ws(b) { continue }
+        let v = b64url_val(b)
+        if v < 0 { return "" }
+        acc = (acc << 6) | v.to_u64()
+        bits += 6
+        if bits >= 8 {
+            bits -= 8
+            out.push_byte(((acc >> bits) & 0xFF).to_u8())
+        }
+    }
+    out.to_str() catch { _ => "" }
+}
+
+priv fn find_ascii_sub(hay: str, needle: str, from: u64) -> i64 {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if nlen == 0 || from + nlen > hlen { return -1 }
+    let i = from
+    while i + nlen <= hlen {
+        let ok = true
+        let j: u64 = 0
+        while j < nlen {
+            if hay.byte(i + j) != needle.byte(j) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+pub fn unwrap_miniflux_proxy(raw_url: str, proxy_base: str) -> str {
+    let u = raw_url.trim().clone()
+    if u.is_empty() { return "" }
+    let proxy_pos: i64 = -1
+    if u.starts_with("/proxy/") {
+        proxy_pos = 0
+    } else if u.starts_with("http://") || u.starts_with("https://") {
+        let scheme_end: u64 = if u.starts_with("http://") { 7 } else { 8 }
+        let path_start: i64 = -1
+        for k in scheme_end..u.len() {
+            if u.byte(k) == '/' {
+                path_start = k.to_i64()
+                break
+            }
+        }
+        if path_start >= 0 {
+            let p_idx = path_start.to_u64()
+            let pv: view str = u[p_idx..u.len()]
+            if pv.starts_with("/proxy/") {
+                proxy_pos = p_idx.to_i64()
+            }
+        }
+    }
+    if proxy_pos >= 0 {
+        let after_proxy = proxy_pos.to_u64() + 7
+        let enc_start: i64 = -1
+        for k in after_proxy..u.len() {
+            if u.byte(k) == '/' {
+                enc_start = (k + 1).to_i64()
+                break
+            }
+        }
+        if enc_start >= 0 {
+            let es = enc_start.to_u64()
+            let ee = u.len()
+            for k in es..u.len() {
+                let c = u.byte(k)
+                if c == '?' || c == '#' || c == '/' {
+                    ee = k
+                    break
+                }
+            }
+            if ee > es {
+                let enc_v: view str = u[es..ee]
+                let decoded = base64url_decode_str(enc_v.to_owned()).trim().clone()
+                if decoded.starts_with("https://") || decoded.starts_with("http://") {
+                    return decoded
+                }
+            }
+        }
+        if u.starts_with("/proxy/") && !proxy_base.is_empty() {
+            let base = trim_slash(proxy_base)
+            return "$base$u"
+        }
+    }
+    u
+}
+
+priv fn sanitize_image_url(url: str) -> str {
+    let u = url.trim().clone()
+    if !u.contains(" ") { return u }
+    let out = std.bytes.Bytes.new()
+    for i in 0..u.len() {
+        let b = u.byte(i)
+        if b == ' ' { out.push_str("%20") } else { out.push_byte(b) }
+    }
+    out.to_str() catch { _ => u }
+}
+
+pub fn normalize_image_url(raw: str, base_url: str, proxy_base: str) -> str {
+    let trimmed = raw.trim().clone()
+    if trimmed.is_empty() { return "" }
+    let low = ascii_lower_str(trimmed)
+    if low.starts_with("data:") || low.starts_with("javascript:") || low.starts_with("#") {
+        return ""
+    }
+    let unwrapped = unwrap_miniflux_proxy(trimmed, proxy_base)
+    let resolved = resolve_url(unwrapped, base_url)
+    let clean = sanitize_image_url(resolved)
+    if clean.starts_with("https://") || clean.starts_with("http://") { clean } else { "" }
+}
+
+priv fn is_url_start(s: str) -> bool {
+    s.starts_with("http://") || s.starts_with("https://") || s.starts_with("//") || s.starts_with("/")
+}
+
+priv fn ends_with_srcset_desc(seg: str) -> bool {
+    let t = seg.trim().clone()
+    let n = t.len()
+    if n < 3 { return false }
+    let last = ascii_lower(t.byte(n - 1))
+    if last != 'w' && last != 'x' { return false }
+    let k = n - 1
+    let saw_digit = false
+    while k > 0 {
+        let b = t.byte(k - 1)
+        if b >= '0' && b <= '9' {
+            saw_digit = true
+            k -= 1
+        } else if b == '.' && last == 'x' {
+            k -= 1
+        } else {
+            break
+        }
+    }
+    saw_digit && k > 0 && is_ws(t.byte(k - 1))
+}
+
+priv fn split_srcset_entries(srcset: str) -> Vec<str> {
+    let items: Vec<str> = []
+    let start: u64 = 0
+    let n = srcset.len()
+    let i: u64 = 0
+    while i < n {
+        if srcset.byte(i) == ',' {
+            let before_v: view str = srcset[start..i]
+            let before = before_v.to_owned()
+            let after_v: view str = srcset[(i + 1)..n]
+            let after_trim = after_v.trim().clone()
+            if ends_with_srcset_desc(before) || is_url_start(after_trim) {
+                let item = before.trim().clone()
+                if !item.is_empty() { items.push(item) }
+                start = i + 1
+            }
+        }
+        i += 1
+    }
+    if start < n {
+        let last_v: view str = srcset[start..n]
+        let last = last_v.trim().clone()
+        if !last.is_empty() { items.push(last) }
+    }
+    items
+}
+
+priv fn parse_srcset_candidate(entry: str) -> (str, u64) {
+    let t = entry.trim().clone()
+    if t.is_empty() { return ("", 0) }
+    let sp: i64 = -1
+    let i = t.len()
+    while i > 0 {
+        if is_ws(t.byte(i - 1)) {
+            sp = (i - 1).to_i64()
+            break
+        }
+        i -= 1
+    }
+    if sp < 0 { return (t, 600) }
+    let desc_start = sp.to_u64() + 1
+    let desc_v: view str = t[desc_start..t.len()]
+    let desc = ascii_lower_str(desc_v.trim().clone())
+    if desc.ends_with("w") && desc.len() > 1 {
+        let num_v: view str = desc[0..(desc.len() - 1)]
+        let w = std.num.parse_u64(num_v) catch { _ => 0 }
+        if w > 0 {
+            let url_v: view str = t[0..sp.to_u64()]
+            return (url_v.trim().clone(), w)
+        }
+    } else if desc.ends_with("x") && desc.len() > 1 {
+        let num_v: view str = desc[0..(desc.len() - 1)]
+        let mult: u64 = if num_v.starts_with("3") { 1800 } else if num_v.starts_with("2") { 1200 } else { 600 }
+        let url_v: view str = t[0..sp.to_u64()]
+        return (url_v.trim().clone(), mult)
+    }
+    (t, 600)
+}
+
+priv fn best_srcset_url(srcset: str, base_url: str, proxy_base: str) -> str {
+    let s = srcset.trim().clone()
+    if s.is_empty() { return "" }
+    let parts = split_srcset_entries(s)
+    let best_https: str = ""
+    let best_https_score: u64 = 0
+    let best_https_over: str = ""
+    let best_https_over_score: u64 = 0
+    let best_http: str = ""
+    let best_http_score: u64 = 0
+    let best_http_over: str = ""
+    let best_http_over_score: u64 = 0
+    for part in parts {
+        let (raw_u, w) = parse_srcset_candidate(part)
+        let norm = normalize_image_url(raw_u, base_url, proxy_base)
+        if norm.is_empty() { continue }
+        if norm.starts_with("https://") {
+            if w <= 2000 {
+                if w >= best_https_score {
+                    best_https = norm
+                    best_https_score = w
+                }
+            } else if best_https_over.is_empty() || w < best_https_over_score {
+                best_https_over = norm
+                best_https_over_score = w
+            }
+        } else if w <= 2000 {
+            if w >= best_http_score {
+                best_http = norm
+                best_http_score = w
+            }
+        } else if best_http_over.is_empty() || w < best_http_over_score {
+            best_http_over = norm
+            best_http_over_score = w
+        }
+    }
+    if !best_https.is_empty() { return best_https }
+    if !best_https_over.is_empty() { return best_https_over }
+    if !best_http.is_empty() { return best_http }
+    best_http_over
+}
+
+priv fn is_tiny_dim(raw: str) -> bool {
+    let t = raw.trim().clone()
+    t == "0" || t == "1" || t == "0px" || t == "1px"
+}
+
+priv fn is_tracking_pixel(html: str, start: u64, end: u64, url: str) -> bool {
+    let w = extract_attr(html, start, end, "width")
+    let h = extract_attr(html, start, end, "height")
+    if is_tiny_dim(w) && is_tiny_dim(h) { return true }
+    let low = ascii_lower_str(url)
+    low.contains("pixel.gif")
+        || low.contains("pixel.png")
+        || low.contains("pixel.wp.com")
+        || low.contains("/pixel?")
+        || low.contains("1x1.gif")
+        || low.contains("1x1.png")
+        || low.contains("/1x1.")
+        || low.contains("doubleclick.net")
+        || low.contains("feedburner.com/~r/")
+        || low.contains("feeds.feedburner.com")
+        || low.contains("statcounter.com")
+        || low.contains("google-analytics.com")
+        || low.contains("/tracker.gif")
+        || low.contains("/tracker.png")
+}
+
+priv fn extract_img_url(html: str, start: u64, end: u64, base_url: str, proxy_base: str) -> str {
+    let src_cand = normalize_image_url(extract_attr(html, start, end, "src"), base_url, proxy_base)
+    let srcset_raw = extract_attr(html, start, end, "srcset")
+    if srcset_raw.trim().is_empty() {
+        srcset_raw = extract_attr(html, start, end, "data-srcset")
+    }
+    let srcset_cand = best_srcset_url(srcset_raw, base_url, proxy_base)
+    if src_cand.is_empty() {
+        let lazy = extract_attr(html, start, end, "data-src")
+        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-lazy-src") }
+        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-original") }
+        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-actualsrc") }
+        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-hi-res-src") }
+        src_cand = normalize_image_url(lazy, base_url, proxy_base)
+    }
+    let chosen: str = if (src_cand.is_empty() || src_cand.starts_with("http://")) && srcset_cand.starts_with("https://") {
+        srcset_cand
+    } else if !src_cand.is_empty() {
+        src_cand
+    } else {
+        srcset_cand
+    }
+    if chosen.is_empty() || is_tracking_pixel(html, start, end, chosen) {
+        return ""
+    }
+    chosen
+}
+
+priv fn extract_source_url(html: str, start: u64, end: u64, base_url: str, proxy_base: str) -> str {
+    let srcset_raw = extract_attr(html, start, end, "srcset")
+    if srcset_raw.trim().is_empty() {
+        srcset_raw = extract_attr(html, start, end, "data-srcset")
+    }
+    let cand = best_srcset_url(srcset_raw, base_url, proxy_base)
+    if cand.is_empty() {
+        cand = normalize_image_url(extract_attr(html, start, end, "src"), base_url, proxy_base)
+    }
+    if cand.is_empty() || is_tracking_pixel(html, start, end, cand) { "" } else { cand }
+}
+
 pub fn first_image_url(html: str) -> str {
+    first_image_url_with_base(html, "", "")
+}
+
+pub fn first_image_url_with_base(html: str, base_url: str, proxy_base: str) -> str {
     let i: u64 = 0
     let n = html.len()
+    let in_picture = false
+    let picture_src: str = ""
     while i < n {
         if html.byte(i) == '<' {
             let end = find_tag_end(html, i + 1)
+            let closing = is_closing_tag(html, i + 1, end)
             let name = extract_tag_name(html, i + 1, end)
-            if name == "img" {
-                let src = extract_attr(html, i + 1, end, "src")
-                let low_ok = src.starts_with("https://") || src.starts_with("http://")
-                let not_pixel = !src.contains("pixel") && !src.contains("1x1") && !src.contains("tracker")
-                if low_ok && not_pixel { return src }
+            if name == "picture" {
+                if closing {
+                    if !picture_src.is_empty() { return picture_src }
+                    in_picture = false
+                    picture_src = ""
+                } else {
+                    in_picture = true
+                    picture_src = ""
+                }
+            } else if name == "source" && !closing && in_picture && picture_src.is_empty() {
+                picture_src = extract_source_url(html, i + 1, end, base_url, proxy_base)
+            } else if name == "img" && !closing {
+                let src = extract_img_url(html, i + 1, end, base_url, proxy_base)
+                if !src.is_empty() { return src }
+                if in_picture && !picture_src.is_empty() { return picture_src }
             }
             i = if end < n { end + 1 } else { n }
         } else {
             i += 1
         }
     }
-    ""
+    picture_src
 }
 
 pub fn strip_html(html: str) -> str {
@@ -329,10 +670,14 @@ priv fn is_heading_tag(name: str) -> bool {
 }
 
 pub fn parse_blocks(html: str) -> Vec<Block> {
-    parse_blocks_with_base(html, "")
+    parse_blocks_for_entry(html, "", "")
 }
 
 pub fn parse_blocks_with_base(html: str, base_url: str) -> Vec<Block> {
+    parse_blocks_for_entry(html, base_url, "")
+}
+
+pub fn parse_blocks_for_entry(html: str, base_url: str, proxy_base: str) -> Vec<Block> {
     let blocks: Vec<Block> = []
     let cur_runs: Vec<TextRun> = []
     let buf = std.bytes.Bytes.new()
@@ -340,6 +685,8 @@ pub fn parse_blocks_with_base(html: str, base_url: str) -> Vec<Block> {
     let cur_link: str = ""
     let last_was_ws = false
     let in_code = false
+    let in_picture = false
+    let picture_src: str = ""
     let skip_tag: str = ""
     let i: u64 = 0
     let n = html.len()
@@ -361,16 +708,38 @@ pub fn parse_blocks_with_base(html: str, base_url: str) -> Vec<Block> {
                     let href = extract_attr(html, i + 1, end, "href")
                     cur_link = resolve_url(href, base_url)
                 }
+            } else if name == "picture" {
+                if closing {
+                    if !picture_src.is_empty() {
+                        let img_link = cur_link.clone()
+                        flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
+                        let img_runs: Vec<TextRun> = if img_link.is_empty() {
+                            []
+                        } else {
+                            [TextRun { text: "", url: img_link }]
+                        }
+                        blocks.push(Block { kind: .Image, text: picture_src.clone(), runs: img_runs })
+                        cur = .Paragraph
+                    }
+                    in_picture = false
+                    picture_src = ""
+                } else {
+                    in_picture = true
+                    picture_src = ""
+                }
+            } else if name == "source" && !closing && in_picture && picture_src.is_empty() {
+                picture_src = extract_source_url(html, i + 1, end, base_url, proxy_base)
             } else if name == "hr" {
                 flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
                 cur_link = ""
                 blocks.push(Block { kind: .Rule, text: "" })
                 cur = .Paragraph
             } else if name == "img" && !closing {
-                let raw_src = extract_attr(html, i + 1, end, "src")
-                let src = resolve_url(raw_src, base_url)
-                let ok_url = src.starts_with("https://") || src.starts_with("http://")
-                if ok_url && !src.contains("pixel") && !src.contains("1x1") && !src.contains("tracker") {
+                let src = extract_img_url(html, i + 1, end, base_url, proxy_base)
+                if src.is_empty() && in_picture && !picture_src.is_empty() {
+                    src = picture_src.clone()
+                }
+                if !src.is_empty() {
                     let img_link = cur_link.clone()
                     flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, cur, mut last_was_ws)
                     let img_runs: Vec<TextRun> = if img_link.is_empty() {
@@ -380,6 +749,7 @@ pub fn parse_blocks_with_base(html: str, base_url: str) -> Vec<Block> {
                     }
                     blocks.push(Block { kind: .Image, text: src, runs: img_runs })
                     cur = .Paragraph
+                    picture_src = ""
                 }
             } else if name == "br" {
                 if in_code {

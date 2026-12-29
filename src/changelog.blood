@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.8"
+            build: "18"
+            date: "Dec 29, 2026"
+            headline: "Reliable article image fetching"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Better Image Loading"
+                    detail: "Fixes Miniflux proxy images, upgrades HTTP images to HTTPS via srcset, supports lazy-loaded images and RSS enclosures, and sends browser headers so photos load reliably."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.7"
             build: "17"
             date: "Dec 29, 2026"

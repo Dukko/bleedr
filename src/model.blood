@@ -284,6 +284,12 @@ pub struct FeedInfo {
 }
 
 @derive(Eq, std.Json)
+pub struct Enclosure {
+    pub url: str = ""
+    pub mime_type: str = ""
+}
+
+@derive(Eq, std.Json)
 pub struct Entry {
     pub id: u64 = 0
     pub remote_id: str = ""
@@ -297,7 +303,73 @@ pub struct Entry {
     pub reading_time: u64 = 0
     pub starred: bool = false
     pub tags: Vec<str> = []
+    pub enclosures: Vec<Enclosure> = []
     pub feed: FeedInfo = FeedInfo {}
+}
+
+pub fn media_proxy_base(cfg: Config) -> str {
+    if cfg.feed_source is .Miniflux && cfg.miniflux_ready() {
+        return trim_slash(cfg.miniflux_url)
+    }
+    ""
+}
+
+pub fn has_image_ext(url: str) -> bool {
+    let low = ascii_lower_str(url)
+    let path_end: u64 = low.len()
+    for i in 0..low.len() {
+        let b = low.byte(i)
+        if b == '?' || b == '#' {
+            path_end = i
+            break
+        }
+    }
+    let path_v: view str = low[0..path_end]
+    let path = path_v.to_owned()
+    path.ends_with(".jpg") || path.ends_with(".jpeg") || path.ends_with(".png") || path.ends_with(".webp") || path.ends_with(".gif") || path.ends_with(".avif")
+}
+
+pub fn entry_enclosure_image(entry: Entry, proxy_base: str) -> str {
+    for enc in entry.enclosures {
+        let mime = ascii_lower_str(enc.mime_type)
+        if mime.starts_with("image/") || has_image_ext(enc.url) {
+            let norm = normalize_image_url(enc.url, entry.url, proxy_base)
+            if !norm.is_empty() { return norm }
+        }
+    }
+    ""
+}
+
+pub fn origin_of(url: str) -> str {
+    let u = url.trim()
+    let scheme: str = if u.starts_with("https://") {
+        "https://"
+    } else if u.starts_with("http://") {
+        "http://"
+    } else {
+        return ""
+    }
+    let start = scheme.len()
+    let end = u.len()
+    for i in start..u.len() {
+        let b = u.byte(i)
+        if b == '/' || b == '?' || b == '#' {
+            end = i
+            break
+        }
+    }
+    if end <= start { return "" }
+    let host_v: view str = u[start..end]
+    let host = host_v.to_owned()
+    "$scheme$host"
+}
+
+pub fn same_root_domain(a: str, b: str) -> bool {
+    let da = ascii_lower_str(domain_of(a))
+    let db = ascii_lower_str(domain_of(b))
+    if da.is_empty() || db.is_empty() { return false }
+    if da == db { return true }
+    da.ends_with(".$db") || db.ends_with(".$da")
 }
 
 @derive(std.Json)

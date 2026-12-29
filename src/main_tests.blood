@@ -2212,5 +2212,51 @@ test "auto_fetch_full defaults false, toggles in settings, and auto-fetches once
     t2.view_event("root/reader/reader_scroll/blk_0", "onLinkPress", "{\"url\":\"https://example.com/ref\"}")
 }
 
+test "image extraction upgrades austin kleon http src, unwraps miniflux proxy, and handles lazy/picture/srcset" {
+    let ak = "<figure><img loading=\"lazy\" src=\"http://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg\" srcset=\"https://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg 510w, https://austinkleon.com/wp-content/uploads/2026/11/image-1-300x402.jpeg 300w\" /></figure>"
+    let ak_url = "https://austinkleon.com/2026/11/10/michael-crichton-psychology-and-ai/"
+    assert first_image_url_with_base(ak, ak_url, "https://mf.test") == "https://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg"
+    let ak_blocks = parse_blocks_for_entry(ak, ak_url, "https://mf.test")
+    assert ak_blocks.len() == 1
+    assert ak_blocks[0].kind is .Image
+    assert ak_blocks[0].text == "https://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg"
+
+    let proxied_src = "<p><img src=\"/proxy/AbCdEf/aHR0cDovL2F1c3RpbmtsZW9uLmNvbS93cC1jb250ZW50L3VwbG9hZHMvMjAyNi8xMS9pbWFnZS0xLmpwZWc=\" /></p>"
+    assert first_image_url_with_base(proxied_src, ak_url, "https://mf.test") == "http://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg"
+
+    let proxied_fallback = "<p><img src=\"/proxy/custom/opaque-id\" /></p>"
+    assert first_image_url_with_base(proxied_fallback, ak_url, "https://mf.test") == "https://mf.test/proxy/custom/opaque-id"
+
+    let lazy = "<img width=\"1\" height=\"1\" src=\"https://example.com/open.png\" /><img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" data-src=\"/img/google pixel 10.jpg\" />"
+    assert first_image_url_with_base(lazy, "https://blog.test/posts/p", "") == "https://blog.test/img/google%20pixel%2010.jpg"
+
+    let pic = "<picture><source srcset=\"https://cdn.test/hero-800.webp 800w, https://cdn.test/hero-1200.webp 1200w\" /><img alt=\"hero\" /></picture>"
+    assert first_image_url_with_base(pic, "https://blog.test/", "") == "https://cdn.test/hero-1200.webp"
+    let pic_blocks = parse_blocks_for_entry(pic, "https://blog.test/", "")
+    assert pic_blocks.len() == 1
+    assert pic_blocks[0].kind is .Image
+    assert pic_blocks[0].text == "https://cdn.test/hero-1200.webp"
+}
+
+test "rss media content and miniflux entry enclosures supply hero images" {
+    let rss = "<rss><channel><title>Photo</title><item><title>Shot</title><link>https://photo.test/1</link><description>No inline img</description><media:content url=\"https://cdn.test/pic.jpg\" medium=\"image\"/></item></channel></rss>"
+    let items = parse_xml_feed(rss, "https://photo.test/rss")
+    assert items.len() == 1
+    assert first_image_url_with_base(items[0].content, items[0].url, "") == "https://cdn.test/pic.jpg"
+
+    let mf_json = "{\"id\":99,\"title\":\"Cover\",\"url\":\"https://site.test/post\",\"content\":\"<p>Body text only</p>\",\"enclosures\":[{\"url\":\"https://cdn.test/cover.jpg\",\"mime_type\":\"image/jpeg\"}]}"
+    let decoded = std.json.decode<Entry>(mf_json) catch { _ => Entry {} }
+    assert decoded.id == 99
+    assert entry_enclosure_image(decoded, "https://mf.test") == "https://cdn.test/cover.jpg"
+
+    let s = loaded_state(sample_config_direct())
+    s.entries[0].content = "<p>Body text only</p>"
+    s.entries[0].enclosures = [Enclosure { url: "https://cdn.test/cover.jpg", mime_type: "image/jpeg" }]
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    assert t.has("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/hero")
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.has("root/reader/reader_scroll/enc_hero")
+}
+
 
 

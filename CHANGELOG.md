@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.8] - 2026-12-29 (Build 18)
+
+### Fixed
+- **Image Extraction & Fetching:** Unwraps Miniflux `/proxy/<digest>/<base64url>` image URLs (with `X-Auth-Token` fallback for non-decodable proxy paths), upgrades `http://` images to `https://` from `srcset` (fixing posts like Austin Kleon's *"Michael Crichton, psychology, and AI"*), supports lazy-loaded `data-src` / `data-lazy-src` / `data-original` / `<picture><source srcset>` images, extracts RSS `<media:thumbnail>` / `<media:content>` / `<enclosure>` and Miniflux `Entry.enclosures` images, avoids false-positive `pixel`/`tracker` filtering while blocking real 1×1 trackers, encodes spaces in URLs, and sends browser `User-Agent`, `Accept`, and same-site `Referer` headers on remote image requests.
+
 ## [1.0.7] - 2026-12-29 (Build 17)
 
 ### Fixed

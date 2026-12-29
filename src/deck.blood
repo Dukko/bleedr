@@ -193,7 +193,7 @@ priv fn draw_card_stack(s: State, mut v: native.View<Msg>, look: Look) {
         if s.deck.has_thrown && s.deck.thrown_index < s.entries.len() {
             let te = s.entries[s.deck.thrown_index]
             let ts = signal_for_entry(s.entry_signals, te.id)
-            draw_card(s.deck, te, s.deck.thrown_index, true, s.config.save_mode, s.config.reader_wpm, ts, glow_on, false, mut v, look)
+            draw_card(s.deck, te, s.deck.thrown_index, true, s.config, s.config.save_mode, s.config.reader_wpm, ts, glow_on, false, mut v, look)
         }
         let back: u64 = 0
         while back < 3 {
@@ -203,14 +203,14 @@ priv fn draw_card_stack(s: State, mut v: native.View<Msg>, look: Look) {
                 let ce = s.entries[idx]
                 let cs = signal_for_entry(s.entry_signals, ce.id)
                 let card_past = past_limit && idx == s.deck.top && cs.high_signal
-                draw_card(s.deck, ce, idx, false, s.config.save_mode, s.config.reader_wpm, cs, glow_on, card_past, mut v, look)
+                draw_card(s.deck, ce, idx, false, s.config, s.config.save_mode, s.config.reader_wpm, cs, glow_on, card_past, mut v, look)
             }
             back += 1
         }
     }
 }
 
-priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: SaveMode, reader_wpm: u64, sig: EntrySignal, glow_on: bool, past_limit: bool, mut v: native.View<Msg>, look: Look) {
+priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, cfg: Config, save_mode: SaveMode, reader_wpm: u64, sig: EntrySignal, glow_on: bool, past_limit: bool, mut v: native.View<Msg>, look: Look) {
     let is_top = !thrown && idx == d.top
     let depth_idx: u64 = if thrown || is_top { 0 } else { idx - d.top }
     let depth_target: f32 = if thrown || is_top { 0.0 } else { depth_idx.to_f32() }
@@ -257,7 +257,11 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
             border_c = look.read.fade(b_alpha * glow_scale)
         }
     }
-    let hero = first_image_url(entry.content)
+    let proxy_base = media_proxy_base(cfg)
+    let hero = first_image_url_with_base(entry.content, entry.url, proxy_base)
+    if hero.is_empty() {
+        hero = entry_enclosure_image(entry, proxy_base)
+    }
     let excerpt = strip_html(entry.content)
     let date_lbl = format_date(entry.published_at)
     let meta = build_card_meta(date_lbl, calibrated_reading_mins(entry, reader_wpm))
@@ -295,7 +299,7 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
             overflow: .Hidden
         }) { v =>
         if !hero.is_empty() {
-            v.image("hero", hero, .Cover, native.Style { width_pct: 100.0, height: hero_h, background: look.surface_alt })
+            draw_remote_image("hero", hero, entry.url, cfg, .Cover, native.Style { width_pct: 100.0, height: hero_h, background: look.surface_alt }, mut v)
         } else {
             v.space("accent_bar", native.Style { height: 6.0, width_pct: 100.0, background: feed_accent(entry.feed_id, look) })
         }
