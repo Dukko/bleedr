@@ -4,6 +4,12 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.4] - 2026-12-29 (Build 14)
+
+### Fixed
+- **Header Button Overflow:** Moved the unread/stretch/hidden subtitle onto its own full-width row below the title & action buttons so the sort pill and refresh button stay cleanly inside the screen bounds even with long status text (such as Hemo Mode's `"8 in vein · 0/20 this draw · 42 older hidden"`).
+- **Card Footer Anchoring:** Constrained the card text area with `flex` + `overflow: .Hidden` and tuned excerpt line limits so the swipe hint footer (`← Clot · ↑ Draw Sample · Transfuse →` / `← Skip · ↑ Tap for Reader · Save →`) stays visible and never clips off the bottom of the card.
+
 ## [1.0.3] - 2026-12-28 (Build 13)
 
 ### Added

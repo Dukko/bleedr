@@ -116,9 +116,9 @@ pub fn draw_deck_screen(s: State, mut v: native.View<Msg>, look: Look) {
 }
 
 priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: native.View<Msg>, look: Look) {
-    v.row("header", native.Style { justify: .Between, align: .Center, padding_y: 4.0 }) { v =>
-        v.col("titles", native.Style { gap: 2.0 }) { v =>
-            v.row("title_row", native.Style { align: .Center, gap: 8.0 }) { v =>
+    v.col("header", native.Style { gap: 4.0, padding_y: 4.0 }) { v =>
+        v.row("header_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.row("title_row", native.Style { flex: 1.0, shrink: 1.0, align: .Center, gap: 8.0 }) { v =>
                 v.text("brand", "Bleedr", native.Style { font_size: 28.0, line_height: 32.0, weight: .Bold, color: look.ink, letter_spacing: -0.6 })
                 if s.demo_mode {
                     v.col("demo_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 10.0, background: look.amber.fade(0.18) }) { v =>
@@ -131,61 +131,61 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                     }
                 }
             }
-            let sub = if s.demo_mode {
-                let noun = tx(look.hemo, "sample articles left", "sample drops left")
-                "$rem $noun"
-            } else if s.config.source_ready() {
-                let u_lbl = tx(look.hemo, "unread", "in vein")
-                let st_lbl = tx(look.hemo, "this stretch", "this draw")
-                let base = if s.config.swipe_limit_enabled && s.config.swipe_limit_count > 0 {
-                    "$rem $u_lbl · ${s.mindful_swipes_since_pause}/${s.config.swipe_limit_count} $st_lbl"
-                } else {
-                    "$rem $u_lbl · ${source_label(s.config.feed_source)}"
+            v.row("header_actions", native.Style { gap: 8.0, align: .Center, shrink: 0.0 }) { v =>
+                if s.config.source_ready() && !s.demo_mode {
+                    let is_fy = s.config.sort_order is .ForYou
+                    v.col("sort_pill", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: if is_fy { look.reader.fade(0.16) } else { look.surface_alt }, border_width: 1.0, border_color: if is_fy { look.reader.fade(0.4) } else { look.line }, press_opacity: 0.65 }) { v =>
+                        v.on_press(.CycleSortOrder)
+                        v.text("sort_lbl", sort_order_display(s.config.sort_order, look.hemo), native.Style { font_size: 11.0, weight: .Bold, color: if is_fy { look.reader } else { look.muted } })
+                    }
                 }
-                if s.config.max_age_enabled && s.aged_out_count > 0 {
-                    "$base · ${s.aged_out_count} older hidden"
-                } else {
-                    base
+                if failed > 0 {
+                    v.col("sync_err", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.read.fade(0.16), press_opacity: 0.6 }) { v =>
+                        v.on_press(.RetryFailedJobs)
+                        v.text("sync_err_txt", "$failed retry", native.Style { font_size: 12.0, weight: .Semibold, color: look.read })
+                    }
+                } else if pending > 0 {
+                    v.row("sync_pend", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.surface_alt, gap: 6.0, align: .Center }) { v =>
+                        v.spinner("spin", look.muted)
+                        v.text("pend_txt", "$pending", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted, tabular: true })
+                    }
                 }
-            } else {
-                tx(look.hemo, "RSS · OPDS · Read-it-later", "Fresh blood on tap")
-            }
-            v.text("subtitle", sub, native.Style { font_size: 13.0, color: look.muted })
-        }
-        v.row("header_actions", native.Style { gap: 8.0, align: .Center }) { v =>
-            if s.config.source_ready() && !s.demo_mode {
-                let is_fy = s.config.sort_order is .ForYou
-                v.col("sort_pill", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: if is_fy { look.reader.fade(0.16) } else { look.surface_alt }, border_width: 1.0, border_color: if is_fy { look.reader.fade(0.4) } else { look.line }, press_opacity: 0.65 }) { v =>
-                    v.on_press(.CycleSortOrder)
-                    v.text("sort_lbl", sort_order_display(s.config.sort_order, look.hemo), native.Style { font_size: 11.0, weight: .Bold, color: if is_fy { look.reader } else { look.muted } })
-                }
-            }
-            if failed > 0 {
-                v.col("sync_err", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.read.fade(0.16), press_opacity: 0.6 }) { v =>
-                    v.on_press(.RetryFailedJobs)
-                    v.text("sync_err_txt", "$failed retry", native.Style { font_size: 12.0, weight: .Semibold, color: look.read })
-                }
-            } else if pending > 0 {
-                v.row("sync_pend", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: look.surface_alt, gap: 6.0, align: .Center }) { v =>
-                    v.spinner("spin", look.muted)
-                    v.text("pend_txt", "$pending", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted, tabular: true })
-                }
-            }
-            if s.config.source_ready() || s.demo_mode {
-                v.col("refresh_btn", native.Style { width: 38.0, height: 38.0, radius: 19.0, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, justify: .Center, press_scale: 0.94 }) { v =>
-                    v.on_press(.Refresh)
-                    v.label("Refresh unread stack")
-                    if s.loading_entries {
-                        v.spinner("ref_spin", look.ink)
-                    } else {
-                        v.svg("ref_ico", native.Svg { width: 18.0, height: 18.0, vb_width: 24.0, vb_height: 24.0, color: look.ink }, native.Style {}) { v =>
-                            v.path("p1", "M21 12a9 9 0 1 1-2.64-6.36", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round })
-                            v.path("p2", "M21 3v6h-6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+                if s.config.source_ready() || s.demo_mode {
+                    v.col("refresh_btn", native.Style { width: 38.0, height: 38.0, radius: 19.0, background: look.surface, border_width: 1.0, border_color: look.line, align: .Center, justify: .Center, press_scale: 0.94 }) { v =>
+                        v.on_press(.Refresh)
+                        v.label("Refresh unread stack")
+                        if s.loading_entries {
+                            v.spinner("ref_spin", look.ink)
+                        } else {
+                            v.svg("ref_ico", native.Svg { width: 18.0, height: 18.0, vb_width: 24.0, vb_height: 24.0, color: look.ink }, native.Style {}) { v =>
+                                v.path("p1", "M21 12a9 9 0 1 1-2.64-6.36", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round })
+                                v.path("p2", "M21 3v6h-6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round, stroke_join: .Round })
+                            }
                         }
                     }
                 }
             }
         }
+        let sub = if s.demo_mode {
+            let noun = tx(look.hemo, "sample articles left", "sample drops left")
+            "$rem $noun"
+        } else if s.config.source_ready() {
+            let u_lbl = tx(look.hemo, "unread", "in vein")
+            let st_lbl = tx(look.hemo, "this stretch", "this draw")
+            let base = if s.config.swipe_limit_enabled && s.config.swipe_limit_count > 0 {
+                "$rem $u_lbl · ${s.mindful_swipes_since_pause}/${s.config.swipe_limit_count} $st_lbl"
+            } else {
+                "$rem $u_lbl · ${source_label(s.config.feed_source)}"
+            }
+            if s.config.max_age_enabled && s.aged_out_count > 0 {
+                "$base · ${s.aged_out_count} older hidden"
+            } else {
+                base
+            }
+        } else {
+            tx(look.hemo, "RSS · OPDS · Read-it-later", "Fresh blood on tap")
+        }
+        v.lines("subtitle", sub, 1, native.Style { font_size: 13.0, color: look.muted })
     }
 }
 
@@ -303,7 +303,7 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
             v.space("accent_bar", native.Style { height: 6.0, width_pct: 100.0, background: feed_accent(entry.feed_id, look) })
         }
         v.col("body", native.Style { flex: 1.0, padding: copy_pad, justify: .Between, gap: body_gap }) { v =>
-            v.col("copy", native.Style { gap: body_gap }) { v =>
+            v.col("copy", native.Style { flex: 1.0, shrink: 1.0, overflow: .Hidden, gap: body_gap }) { v =>
                 v.row("meta_row", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
                     v.col("feed_pill", native.Style { padding_x: 10.0, padding_y: 5.0, radius: 10.0, background: look.surface_alt, shrink: 1.0 }) { v =>
                         v.lines("feed_name", feed_label(entry), 1, native.Style { font_size: 12.0, weight: .Bold, color: look.ink })
@@ -341,9 +341,9 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
                 }
                 if !excerpt.is_empty() {
                     let ex_lines: u32 = if compact {
-                        if hero.is_empty() { 4 } else { 2 }
+                        if hero.is_empty() { 3 } else { 2 }
                     } else {
-                        if hero.is_empty() { 8 } else { 4 }
+                        if hero.is_empty() { 5 } else { 3 }
                     }
                     v.lines("excerpt", excerpt, ex_lines, native.Style {
                         font_size: if compact { 14.0 } else { 15.0 }

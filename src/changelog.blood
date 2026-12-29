@@ -19,6 +19,24 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.4"
+            build: "14"
+            date: "Dec 29, 2026"
+            headline: "Header layout & card footer fix"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "list"
+                    title: "Header Action Alignment"
+                    detail: "Moved the unread and stretch status line below the title bar so the sort pill and refresh button always stay inside screen bounds."
+                }
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Anchored Card Footer"
+                    detail: "Constrained article excerpts so swipe gesture hints always remain visible at the bottom of every card."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.3"
             build: "13"
             date: "Dec 28, 2026"

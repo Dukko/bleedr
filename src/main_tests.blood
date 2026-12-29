@@ -1237,7 +1237,7 @@ test "for you sort ranks preferred feed ahead and noisy feed hygiene explains sk
         total_unread: 2
         usage_log: log
     }, draw, on)
-    t.tap("root/main/tabs/stack/stack_page/header/header_actions/sort_pill")
+    t.tap("root/main/tabs/stack/stack_page/header/header_top/header_actions/sort_pill")
     assert t.app.state.config.sort_order is .ForYou
     assert t.app.state.entries[0].id == 2
 
@@ -2096,7 +2096,7 @@ test "hemo mode toggles crimson palette and transforms app copy across screens" 
     assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/ver_cl") == "Lab Notes ›"
 
     t.open_tab("root/main/tabs/stack")
-    assert t.has("root/main/tabs/stack/stack_page/header/titles/title_row/hemo_pill")
+    assert t.has("root/main/tabs/stack/stack_page/header/header_top/title_row/hemo_pill")
     assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_left") == "← Clot"
     assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_right") == "Transfuse →"
     assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_up") == "↑ Draw Sample"
