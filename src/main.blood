@@ -157,7 +157,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .CloseReader => close_reader(mut s, mut cmds)
         .ReaderMarkRead => reader_mark_read(mut s, mut cmds)
+        .ReaderConfirmRead => reader_confirm_read(mut s, mut cmds)
         .ReaderSave => reader_save(mut s, mut cmds)
+        .ResetReaderPace => {
+            s.config.reader_wpm = DEFAULT_READER_WPM
+            s.config.reader_wpm_samples = 0
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            show_toast(mut s, "Reading pace reset to ${DEFAULT_READER_WPM} wpm")
+            cmds.haptic(.Light)
+        }
         .EngageInlineReader(id) => {
             if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == id {
                 engage_inline_for_top(mut s, cmds.time())
@@ -169,6 +177,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
         }
         .InlineMarkRead => inline_mark_read(mut s, mut cmds)
+        .InlineConfirmRead => inline_confirm_read(mut s, mut cmds)
         .InlineSave => inline_save(mut s, mut cmds)
         .KeyCommand(ok, body) => handle_key_command(mut s, mut cmds, ok, body)
         .OpenUrl(url) => {
@@ -507,14 +516,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if s.reader_open && s.reader_entry.id == id {
                 s.reader_entry.content = res.content.clone()
                 if res.reading_time > 0 { s.reader_entry.reading_time = res.reading_time }
-                s.reader_est_ms = estimate_read_ms(s.reader_entry)
+                s.reader_est_ms = estimate_read_ms_with_wpm(s.reader_entry, s.config.reader_wpm)
             }
             for i in 0..s.entries.len() {
                 if s.entries[i].id == id {
                     s.entries[i].content = res.content.clone()
                     if res.reading_time > 0 { s.entries[i].reading_time = res.reading_time }
                     if s.inline_engaged && s.inline_entry_id == id {
-                        s.inline_read_est_ms = estimate_read_ms(s.entries[i].clone())
+                        s.inline_read_est_ms = estimate_read_ms_with_wpm(s.entries[i].clone(), s.config.reader_wpm)
                     }
                     break
                 }
@@ -1181,7 +1190,19 @@ priv fn engage_inline_for_top(mut s: State, now: i64) {
     s.inline_read_accum_ms = 0
     s.inline_read_resumed_at = now
     s.inline_read_now = now
-    s.inline_read_est_ms = estimate_read_ms(entry)
+    s.inline_read_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
+}
+
+priv fn apply_reader_pace_calibration(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, read_ms: i64) -> bool {
+    if s.demo_mode { return false }
+    let (next_wpm, next_samples, calibrated) = learn_reader_wpm(s.config.reader_wpm, s.config.reader_wpm_samples, entry, read_ms)
+    if calibrated {
+        s.config.reader_wpm = next_wpm
+        s.config.reader_wpm_samples = next_samples
+        cmds.save("bleedr_config", std.json.encode(s.config))
+        return true
+    }
+    false
 }
 
 priv fn close_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
@@ -1206,15 +1227,38 @@ priv fn reader_mark_read(mut s: State, mut cmds: native.Cmds<Msg>) {
     let entry = s.reader_entry.clone()
     reset_reader(mut s)
     if pct >= 25 {
-        record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+        let calibrated = apply_reader_pace_calibration(mut s, mut cmds, entry.clone(), read_ms)
+        record_usage(mut s, mut cmds, entry.clone(), "read", 2, read_ms, 100)
         if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
             mark_top_done_no_usage(mut s, mut cmds, .Read)
+        }
+        if calibrated {
+            show_toast(mut s, "Marked read · pace ${s.config.reader_wpm} wpm")
         }
     } else {
         record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
         if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
             mark_top_done_no_usage(mut s, mut cmds, .Skip)
         }
+    }
+}
+
+priv fn reader_confirm_read(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let read_ms = active_read_ms(s, cmds.time())
+    let entry = s.reader_entry.clone()
+    reset_reader(mut s)
+    let calibrated = apply_reader_pace_calibration(mut s, mut cmds, entry.clone(), read_ms)
+    record_usage(mut s, mut cmds, entry.clone(), "read", 2, read_ms, 100)
+    if s.deck.top < s.entries.len() && s.entries[s.deck.top].id == entry.id {
+        mark_top_done_no_usage(mut s, mut cmds, .Read)
+    } else {
+        s.session_read += 1
+        cmds.haptic(.Success)
+    }
+    if calibrated {
+        show_toast(mut s, "Marked read · pace ${s.config.reader_wpm} wpm")
+    } else {
+        show_toast(mut s, "Marked as read")
     }
 }
 
@@ -1242,8 +1286,12 @@ priv fn inline_mark_read(mut s: State, mut cmds: native.Cmds<Msg>) {
         let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
         reset_inline_reader(mut s)
         if pct >= 25 {
-            record_usage(mut s, mut cmds, entry, "read", 2, read_ms, pct)
+            let calibrated = apply_reader_pace_calibration(mut s, mut cmds, entry.clone(), read_ms)
+            record_usage(mut s, mut cmds, entry, "read", 2, read_ms, 100)
             mark_top_done_no_usage(mut s, mut cmds, .Read)
+            if calibrated {
+                show_toast(mut s, "Marked read · pace ${s.config.reader_wpm} wpm")
+            }
         } else {
             record_usage(mut s, mut cmds, entry, "skim", 0, read_ms, pct)
             mark_top_done_no_usage(mut s, mut cmds, .Skip)
@@ -1251,6 +1299,28 @@ priv fn inline_mark_read(mut s: State, mut cmds: native.Cmds<Msg>) {
         return
     }
     complete_swipe_left(mut s, mut cmds)
+}
+
+priv fn inline_confirm_read(mut s: State, mut cmds: native.Cmds<Msg>) {
+    if s.deck.top >= s.entries.len() { return }
+    let entry = s.entries[s.deck.top].clone()
+    let now = cmds.time()
+    let read_ms: i64 = if s.inline_engaged && s.inline_entry_id == entry.id {
+        active_inline_read_ms(s, now)
+    } else if s.card_shown_at > 0 && now > s.card_shown_at {
+        now - s.card_shown_at
+    } else {
+        0
+    }
+    reset_inline_reader(mut s)
+    let calibrated = apply_reader_pace_calibration(mut s, mut cmds, entry.clone(), read_ms)
+    record_usage(mut s, mut cmds, entry, "read", 2, read_ms, 100)
+    mark_top_done_no_usage(mut s, mut cmds, .Read)
+    if calibrated {
+        show_toast(mut s, "Marked read · pace ${s.config.reader_wpm} wpm")
+    } else {
+        show_toast(mut s, "Marked as read")
+    }
 }
 
 priv fn inline_save(mut s: State, mut cmds: native.Cmds<Msg>) {
@@ -1403,7 +1473,7 @@ priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.reader_accum_ms = carried_ms
     s.reader_resumed_at = now
     s.reader_now = now
-    s.reader_est_ms = estimate_read_ms(entry)
+    s.reader_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
     s.full_error = ""
     cmds.haptic(.Select)
 }

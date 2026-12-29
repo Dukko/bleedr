@@ -1022,5 +1022,99 @@ test "legacy config json without notification fields decodes with defaults" {
     assert !decoded.notifications_enabled
     assert decoded.badge_enabled
     assert decoded.notify_interval_min == 30
+    assert decoded.reader_wpm == 250
+    assert decoded.reader_wpm_samples == 0
+}
+
+test "reader mark as read before 25% counts positive, teaches reading speed, and adapts next estimate" {
+    let long_entry = Entry {
+        id: 3001
+        feed_id: 10
+        title: "Deep Dive on Fast Readers"
+        url: "https://systems.real.net/fast-read"
+        reading_time: 2
+        tags: ["systems"]
+        feed: FeedInfo { id: 10, title: "Systems Journal" }
+        content: "<p>Short summary.</p>"
+    }
+    let next_entry = Entry {
+        id: 3002
+        feed_id: 10
+        title: "Second Essay"
+        url: "https://systems.real.net/second-essay"
+        reading_time: 2
+        tags: ["systems"]
+        feed: FeedInfo { id: 10, title: "Systems Journal" }
+        content: "<p>Another summary.</p>"
+    }
+    let st = State {
+        entries: [long_entry, next_entry]
+        total_unread: 2
+        ..loaded_state(sample_config_direct())
+    }
+    let t = native.Test.open<State, Msg>(st, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_reader")
+    assert t.app.state.reader_open
+    assert t.app.state.reader_est_ms == 120000
+    assert t.has("root/reader/reader_footer/r_confirm_read")
+    assert t.has("root/reader/reader_footer/r_read")
+
+    // Fast reader finishes a 2-min (500-word) article in 20s (<25% of 120s) and taps Mark Read
+    t.wait(20000.0)
+    t.tap("root/reader/reader_footer/r_confirm_read")
+    assert !t.app.state.reader_open
+    assert t.app.state.deck.top == 1
+    assert t.app.state.session_read == 1
+    assert t.app.state.session_skipped == 0
+    assert t.app.state.usage_log.len() == 1
+    assert t.app.state.usage_log[0].action == "read"
+    assert t.app.state.usage_log[0].signal == 2
+    assert t.app.state.usage_log[0].read_pct == 100
+    assert t.app.state.config.reader_wpm > 250
+    assert t.app.state.config.reader_wpm_samples == 1
+
+    let saw_mark_read = false
+    for j in t.app.state.jobs {
+        if j.kind is .MarkRead && j.entry_id == 3001 { saw_mark_read = true }
+    }
+    assert saw_mark_read
+
+    // Next 2-min article now uses the faster calibrated estimate (< 120000 ms)
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_reader")
+    assert t.app.state.reader_open
+    assert t.app.state.reader_est_ms < 120000
+
+    // Resetting reading pace in Settings restores default 250 wpm
+    t.back()
+    t.open_tab("root/main/tabs/settings")
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/pace_row/pace_reset")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/pace_row/pace_reset")
+    assert t.app.state.config.reader_wpm == 250
+    assert t.app.state.config.reader_wpm_samples == 0
+}
+
+test "mark read calibration ignores instant clicks, adapts slower pace, and works in iPad inline reader" {
+    let e = Entry { id: 4001, reading_time: 2, content: "<p>Summary.</p>" }
+    // Instant tap (<1500ms) does not corrupt pace
+    let (w0, s0, cal0) = learn_reader_wpm(250, 0, e.clone(), 400)
+    assert !cal0 && w0 == 250 && s0 == 0
+    // Slower reader (500 words in 240s = 125 wpm) pulls estimate downward safely
+    let (w1, s1, cal1) = learn_reader_wpm(250, 0, e.clone(), 240000)
+    assert cal1 && w1 < 250 && w1 >= MIN_READER_WPM && s1 == 1
+    assert estimate_read_ms_with_wpm(e.clone(), w1) > 120000
+
+    // iPad inline reader Mark Read button works under 25% and calibrates pace
+    let ipad = native.Env { width: 1180.0, height: 820.0 }
+    let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_footer/ir_confirm_read")
+    t.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001/inline_body")
+    t.wait(2000.0)
+    t.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_footer/ir_confirm_read")
+    assert t.app.state.session_read == 1
+    assert t.app.state.deck.top == 1
+    assert t.app.state.usage_log[0].action == "read"
+    assert t.app.state.usage_log[0].signal == 2
+    assert t.app.state.config.reader_wpm > 250
+    assert t.app.state.config.reader_wpm_samples == 1
 }
 

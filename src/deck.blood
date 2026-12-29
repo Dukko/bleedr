@@ -160,21 +160,21 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
 priv fn draw_card_stack(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("deck", native.Style { flex: 1.0, margin_top: 4.0, margin_bottom: 6.0 }) { v =>
         if s.deck.has_thrown && s.deck.thrown_index < s.entries.len() {
-            draw_card(s.deck, s.entries[s.deck.thrown_index], s.deck.thrown_index, true, s.config.save_mode, mut v, look)
+            draw_card(s.deck, s.entries[s.deck.thrown_index], s.deck.thrown_index, true, s.config.save_mode, s.config.reader_wpm, mut v, look)
         }
             let back: u64 = 0
         while back < 3 {
             let offset = 2 - back
             let idx = s.deck.top + offset
             if idx < s.entries.len() {
-                draw_card(s.deck, s.entries[idx], idx, false, s.config.save_mode, mut v, look)
+                draw_card(s.deck, s.entries[idx], idx, false, s.config.save_mode, s.config.reader_wpm, mut v, look)
             }
             back += 1
         }
     }
 }
 
-priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: SaveMode, mut v: native.View<Msg>, look: Look) {
+priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: SaveMode, reader_wpm: u64, mut v: native.View<Msg>, look: Look) {
     let is_top = !thrown && idx == d.top
     let depth_target: f32 = if thrown || is_top { 0.0 } else { (idx - d.top).to_f32() }
     let depth = v.spring("depth_${entry.id}", depth_target, native.SNAPPY)
@@ -192,7 +192,7 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
     let hero = first_image_url(entry.content)
     let excerpt = strip_html(entry.content)
     let date_lbl = format_date(entry.published_at)
-    let meta = build_card_meta(date_lbl, entry.reading_time)
+    let meta = build_card_meta(date_lbl, calibrated_reading_mins(entry, reader_wpm))
 
     let compact = is_compact_height(v.env)
     let hero_h: f32 = if compact { 128.0 } else if is_tablet_split(v.env) { 180.0 } else if is_wide_screen(v.env) { 220.0 } else { 175.0 }

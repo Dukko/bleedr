@@ -119,6 +119,8 @@ pub struct Config {
     pub sort_order: SortOrder = .Newest
     pub reader_font: ReaderFont = .Serif
     pub reader_size: f32 = 18.0
+    pub reader_wpm: u64 = 250
+    pub reader_wpm_samples: u64 = 0
     pub notifications_enabled: bool = false
     pub badge_enabled: bool = true
     pub notify_interval_min: u64 = 30
@@ -533,7 +535,9 @@ pub enum Msg {
     SwipeRight
     Undo
     ReaderMarkRead
+    ReaderConfirmRead
     ReaderSave
+    ResetReaderPace
     Refresh
     LoadDemo
     ExitDemo
@@ -651,6 +655,7 @@ pub enum Msg {
     EngageInlineReader(u64)
     InlineReadTick
     InlineMarkRead
+    InlineConfirmRead
     InlineSave
     KeyCommand(bool, str)
 }

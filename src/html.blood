@@ -378,16 +378,64 @@ pub fn word_count(text: str) -> u64 {
     count
 }
 
-pub fn estimate_read_ms(entry: Entry) -> i64 {
+pub const DEFAULT_READER_WPM: u64 = 250
+pub const MIN_READER_WPM: u64 = 100
+pub const MAX_READER_WPM: u64 = 1000
+
+pub fn clamp_reader_wpm(wpm: u64) -> u64 {
+    if wpm == 0 { return DEFAULT_READER_WPM }
+    if wpm < MIN_READER_WPM { return MIN_READER_WPM }
+    if wpm > MAX_READER_WPM { return MAX_READER_WPM }
+    wpm
+}
+
+pub fn effective_word_count(entry: Entry) -> u64 {
     let words = word_count(strip_html(entry.content))
-    let from_words = (words * 240).to_i64()
-    let from_meta = (entry.reading_time * 60000).to_i64()
-    let est: i64 = if words >= 40 {
-        from_words
-    } else if from_meta > from_words {
-        from_meta
+    let meta_words = entry.reading_time * DEFAULT_READER_WPM
+    if words >= 40 {
+        words
+    } else if meta_words > words {
+        meta_words
     } else {
-        from_words
+        words
     }
-    if est < 12000 { 12000 } else if est > 1800000 { 1800000 } else { est }
+}
+
+pub fn estimate_read_ms_with_wpm(entry: Entry, wpm: u64) -> i64 {
+    let pace = clamp_reader_wpm(wpm).to_i64()
+    let words = effective_word_count(entry).to_i64()
+    let est = (words * 60000) / pace
+    let min_est_raw = (12000 * DEFAULT_READER_WPM.to_i64()) / pace
+    let min_est: i64 = if min_est_raw < 4000 { 4000 } else if min_est_raw > 20000 { 20000 } else { min_est_raw }
+    if est < min_est { min_est } else if est > 1800000 { 1800000 } else { est }
+}
+
+pub fn estimate_read_ms(entry: Entry) -> i64 {
+    estimate_read_ms_with_wpm(entry, DEFAULT_READER_WPM)
+}
+
+pub fn calibrated_reading_mins(entry: Entry, wpm: u64) -> u64 {
+    let words = effective_word_count(entry)
+    if entry.reading_time == 0 && words < 40 { return 0 }
+    let est = estimate_read_ms_with_wpm(entry, wpm)
+    let mins = ((est + 30000) / 60000).to_u64()
+    if mins == 0 { 1 } else { mins }
+}
+
+pub fn learn_reader_wpm(current_wpm: u64, samples: u64, entry: Entry, read_ms: i64) -> (u64, u64, bool) {
+    let cur = clamp_reader_wpm(current_wpm)
+    if read_ms < 1500 || read_ms > 1800000 { return (cur, samples, false) }
+    let words = effective_word_count(entry)
+    if words < 20 { return (cur, samples, false) }
+    let raw_obs = (words.to_i64() * 60000) / read_ms
+    let obs: u64 = if raw_obs < MIN_READER_WPM.to_i64() {
+        MIN_READER_WPM
+    } else if raw_obs > MAX_READER_WPM.to_i64() {
+        MAX_READER_WPM
+    } else {
+        raw_obs.to_u64()
+    }
+    let obs_weight: u64 = if samples == 0 { 40 } else if samples < 4 { 35 } else { 25 }
+    let blended = (cur * (100 - obs_weight) + obs * obs_weight + 50) / 100
+    (clamp_reader_wpm(blended), samples + 1, true)
 }
