@@ -45,6 +45,27 @@ export async function deriveToken(secret, userId, version) {
   return `bdr_${bytesToBase64Url(new Uint8Array(mac)).slice(0, 32)}`
 }
 
+function unauthorizedResponse() {
+  return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+    status: 401,
+    headers: {
+      'Content-Type': 'application/json',
+      'WWW-Authenticate': 'Bearer',
+      ...CORS_HEADERS,
+    },
+  })
+}
+
+export function extractBearerToken(header) {
+  const trimmed = String(header ?? '').trim()
+  const match = trimmed.match(/^Bearer\s+(\S+)$/i)
+  return match ? match[1] : ''
+}
+
+export function redactPath(pathname) {
+  return String(pathname ?? '').replace(/^\/u\/[^/]+/, '/u/[REDACTED]')
+}
+
 async function resolveAuth(request, pathname, env) {
   let token = ''
   let subpath = pathname
@@ -56,13 +77,14 @@ async function resolveAuth(request, pathname, env) {
     token = decodeURIComponent(rest.slice(0, slash)).trim()
     subpath = rest.slice(slash)
   } else {
-    const header = request.headers.get('Authorization') ?? ''
-    if (header.startsWith('Bearer ')) {
-      token = header.slice(7).trim()
-    }
+    token = extractBearerToken(request.headers.get('Authorization'))
   }
 
-  if (!token) return { error: jsonResponse({ ok: false, error: 'Unauthorized' }, 401) }
+  if (subpath.length > 1 && subpath.endsWith('/')) {
+    subpath = subpath.replace(/\/+$/, '') || '/'
+  }
+
+  if (!token) return { error: unauthorizedResponse() }
 
   if (env.API_TOKEN && constantTimeEqual(token, String(env.API_TOKEN).trim())) {
     return { userId: 'owner', subpath }
@@ -73,7 +95,7 @@ async function resolveAuth(request, pathname, env) {
   const tokenHash = await sha256Hex(token)
   const row = await env.DB.prepare('SELECT user_id FROM users WHERE token_hash = ?').bind(tokenHash).first()
   if (!row || !row.user_id) {
-    return { error: jsonResponse({ ok: false, error: 'Unauthorized' }, 401) }
+    return { error: unauthorizedResponse() }
   }
 
   return { userId: String(row.user_id), subpath }

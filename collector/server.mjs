@@ -562,8 +562,9 @@ function sendJson(res, status, data) {
 
 function isAuthorized(req) {
   if (!TOKEN) return true
-  const header = req.headers.authorization ?? ''
-  return header === `Bearer ${TOKEN}`
+  const trimmed = String(req.headers.authorization ?? '').trim()
+  const match = trimmed.match(/^Bearer\s+(\S+)$/i)
+  return Boolean(match && match[1] === TOKEN)
 }
 
 function readBody(req) {
@@ -738,7 +739,7 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`Bleedr MCP & collector listening on http://${HOST}:${PORT}`)
-  console.log(`  POST /mcp        -> Streamable HTTP MCP (4 tools, 2 resources)`)
+  console.log(`  POST /mcp        -> Streamable HTTP MCP (7 tools, 2 resources)`)
   console.log(`  POST /events     -> ${EVENTS_FILE}`)
   console.log(`  GET  /profile.md -> ${PROFILE_FILE}`)
   console.log(`  GET  /health`)
