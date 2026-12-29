@@ -152,6 +152,8 @@ pub struct Config {
     pub max_age_days: u64 = 7
     pub high_signal_override: bool = true
     pub prediction_glow_enabled: bool = true
+    pub hemo_mode: bool = false
+    pub last_seen_version: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -851,6 +853,8 @@ pub struct State {
     pub mindful_pause_open: bool = false
     pub mindful_high_signal_bonus: u64 = 0
     pub mindful_session_reads: Vec<str> = []
+    pub changelog_open: bool = false
+    pub whats_new_open: bool = false
 }
 
 @derive(Eq)
@@ -1044,6 +1048,12 @@ pub enum Msg {
     MindfulContinue
     MindfulDoneForNow
     ShowOlderEntries
+    ToggleHemoMode(bool)
+    OpenChangelog
+    CloseChangelog
+    OpenWhatsNew
+    DismissWhatsNew
+    OpenChangelogFromSplash
 }
 
 pub fn trim_slash(raw: str) -> str {

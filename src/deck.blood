@@ -125,14 +125,22 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                         v.text("demo_lbl", "DEMO", native.Style { font_size: 11.0, weight: .Bold, color: look.amber, letter_spacing: 0.6 })
                     }
                 }
+                if look.hemo {
+                    v.col("hemo_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 10.0, background: look.reader.fade(0.16) }) { v =>
+                        v.text("hemo_lbl", "HEMO", native.Style { font_size: 10.0, weight: .Bold, color: look.reader, letter_spacing: 0.6 })
+                    }
+                }
             }
             let sub = if s.demo_mode {
-                "$rem sample articles left"
+                let noun = tx(look.hemo, "sample articles left", "sample drops left")
+                "$rem $noun"
             } else if s.config.source_ready() {
+                let u_lbl = tx(look.hemo, "unread", "in vein")
+                let st_lbl = tx(look.hemo, "this stretch", "this draw")
                 let base = if s.config.swipe_limit_enabled && s.config.swipe_limit_count > 0 {
-                    "$rem unread · ${s.mindful_swipes_since_pause}/${s.config.swipe_limit_count} this stretch"
+                    "$rem $u_lbl · ${s.mindful_swipes_since_pause}/${s.config.swipe_limit_count} $st_lbl"
                 } else {
-                    "$rem unread · ${source_label(s.config.feed_source)}"
+                    "$rem $u_lbl · ${source_label(s.config.feed_source)}"
                 }
                 if s.config.max_age_enabled && s.aged_out_count > 0 {
                     "$base · ${s.aged_out_count} older hidden"
@@ -140,7 +148,7 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                     base
                 }
             } else {
-                "RSS · OPDS · Read-it-later"
+                tx(look.hemo, "RSS · OPDS · Read-it-later", "Fresh blood on tap")
             }
             v.text("subtitle", sub, native.Style { font_size: 13.0, color: look.muted })
         }
@@ -149,7 +157,7 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                 let is_fy = s.config.sort_order is .ForYou
                 v.col("sort_pill", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 14.0, background: if is_fy { look.reader.fade(0.16) } else { look.surface_alt }, border_width: 1.0, border_color: if is_fy { look.reader.fade(0.4) } else { look.line }, press_opacity: 0.65 }) { v =>
                     v.on_press(.CycleSortOrder)
-                    v.text("sort_lbl", sort_order_label(s.config.sort_order), native.Style { font_size: 11.0, weight: .Bold, color: if is_fy { look.reader } else { look.muted } })
+                    v.text("sort_lbl", sort_order_display(s.config.sort_order, look.hemo), native.Style { font_size: 11.0, weight: .Bold, color: if is_fy { look.reader } else { look.muted } })
                 }
             }
             if failed > 0 {
@@ -301,7 +309,8 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
                         v.lines("feed_name", feed_label(entry), 1, native.Style { font_size: 12.0, weight: .Bold, color: look.ink })
                     }
                     if sig.aged_exception || past_limit {
-                        let exc_txt = if sig.aged_exception { "${sig.age_days}d · High Signal" } else { "Past Limit · High Signal" }
+                        let hs_tag = tx(look.hemo, "High Signal", "Rich Plasma")
+                        let exc_txt = if sig.aged_exception { "${sig.age_days}d · $hs_tag" } else { "Past Limit · $hs_tag" }
                         v.col("signal_exc_pill", native.Style { padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: look.save.fade(0.15) }) { v =>
                             v.text("sep_txt", exc_txt, native.Style { font_size: 10.0, weight: .Bold, color: look.save, tabular: true })
                         }
@@ -356,9 +365,14 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
                     }
                 }
                 v.row("hint_row", native.Style { justify: .Between, align: .Center, padding_top: if compact { 6.0 } else { 8.0 }, border_top: 1.0, border_color: look.line }) { v =>
-                    v.text("h_left", "← Skip", native.Style { font_size: 12.0, weight: .Semibold, color: look.read.fade(0.8) })
-                    v.text("h_up", if is_tablet_split(v.env) { "↑ Expand Reader" } else { "↑ Tap for Reader" }, native.Style { font_size: 12.0, weight: .Semibold, color: look.reader.fade(0.85) })
-                    v.text("h_right", "Save →", native.Style { font_size: 12.0, weight: .Semibold, color: look.save.fade(0.85) })
+                    v.text("h_left", tx(look.hemo, "← Skip", "← Clot"), native.Style { font_size: 12.0, weight: .Semibold, color: look.read.fade(0.8) })
+                    let up_lbl = if is_tablet_split(v.env) {
+                        tx(look.hemo, "↑ Expand Reader", "↑ Expand Sample")
+                    } else {
+                        tx(look.hemo, "↑ Tap for Reader", "↑ Draw Sample")
+                    }
+                    v.text("h_up", up_lbl, native.Style { font_size: 12.0, weight: .Semibold, color: look.reader.fade(0.85) })
+                    v.text("h_right", tx(look.hemo, "Save →", "Transfuse →"), native.Style { font_size: 12.0, weight: .Semibold, color: look.save.fade(0.85) })
                 }
             }
         }
@@ -374,15 +388,15 @@ priv fn draw_drag_stamp(d: Deck, save_mode: SaveMode, mut v: native.View<Msg>, l
     let abs_y = if d.drag_y < 0.0 { -d.drag_y } else { d.drag_y }
     if d.drag_y < -STAMP_THRESHOLD && abs_y > abs_x {
         v.col("stamp_up", native.Style { position: .Absolute, bottom: 38.0, left: 60.0, right: 60.0, padding_y: 10.0, radius: 14.0, background: look.reader.fade(0.92), align: .Center, border_width: 2.0, border_color: native.WHITE }) { v =>
-            v.text("st_u", "OPEN READER", native.Style { font_size: 15.0, weight: .Heavy, color: native.WHITE, letter_spacing: 1.2 })
+            v.text("st_u", tx(look.hemo, "OPEN READER", "DRAW SAMPLE"), native.Style { font_size: 15.0, weight: .Heavy, color: native.WHITE, letter_spacing: 1.2 })
         }
     } else if d.drag_x < -STAMP_THRESHOLD {
         v.col("stamp_left", native.Style { position: .Absolute, top: 28.0, right: 22.0, padding_x: 16.0, padding_y: 8.0, radius: 12.0, background: look.paper.fade(0.92), border_width: 3.0, border_color: look.read, rotate: 12.0 }) { v =>
-            v.text("st_l", "SKIP", native.Style { font_size: 20.0, weight: .Black, color: look.read, letter_spacing: 1.5 })
+            v.text("st_l", tx(look.hemo, "SKIP", "CLOT"), native.Style { font_size: 20.0, weight: .Black, color: look.read, letter_spacing: 1.5 })
         }
     } else if d.drag_x > STAMP_THRESHOLD {
         v.col("stamp_right", native.Style { position: .Absolute, top: 28.0, left: 22.0, padding_x: 14.0, padding_y: 8.0, radius: 12.0, background: look.paper.fade(0.92), border_width: 3.0, border_color: look.save, rotate: -12.0 }) { v =>
-            v.text("st_r", save_stamp_label(save_mode), native.Style { font_size: 18.0, weight: .Black, color: look.save, letter_spacing: 1.2 })
+            v.text("st_r", save_stamp_display(save_mode, look.hemo), native.Style { font_size: 18.0, weight: .Black, color: look.save, letter_spacing: 1.2 })
         }
     }
 }
@@ -472,35 +486,35 @@ priv fn draw_error_card(err: str, mut v: native.View<Msg>, look: Look) {
 priv fn draw_caught_up(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("done_wrap", native.Style { flex: 1.0, justify: .Center }) { v =>
         v.col("done_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 26.0, gap: 16.0, align: .Center }) { v =>
-            v.text("dn_title", "You're all caught up", native.Style { font: .Serif, font_size: 28.0, weight: .Bold, color: look.ink, text_align: .Center })
+            v.text("dn_title", tx(look.hemo, "You're all caught up", "Vein's drained dry"), native.Style { font: .Serif, font_size: 28.0, weight: .Bold, color: look.ink, text_align: .Center })
             let dn_sub = if s.aged_out_count > 0 && s.config.max_age_enabled && !s.demo_mode {
                 "All recent posts (≤${s.config.max_age_days}d) triaged · ${s.aged_out_count} older hidden."
             } else {
-                "Zero unread articles left in this stack."
+                tx(look.hemo, "Zero unread articles left in this stack.", "Zero fresh drops left in this vein.")
             }
             v.text("dn_sub", dn_sub, native.Style { font_size: 15.0, color: look.muted, text_align: .Center })
             v.row("stats", native.Style { gap: 10.0, padding_y: 8.0, width_pct: 100.0 }) { v =>
                 v.col("st_skip", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("sk_n", "${s.session_skipped}", native.Style { font_size: 24.0, weight: .Bold, color: look.read, tabular: true })
-                    v.text("sk_l", "Skipped", native.Style { font_size: 12.0, color: look.muted })
+                    v.text("sk_l", tx(look.hemo, "Skipped", "Clotted"), native.Style { font_size: 12.0, color: look.muted })
                 }
                 v.col("st_read", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("sr_n", "${s.session_read}", native.Style { font_size: 24.0, weight: .Bold, color: look.reader, tabular: true })
-                    v.text("sr_l", "Read", native.Style { font_size: 12.0, color: look.muted })
+                    v.text("sr_l", tx(look.hemo, "Read", "Drawn"), native.Style { font_size: 12.0, color: look.muted })
                 }
                 v.col("st_save", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("ss_n", "${s.session_saved}", native.Style { font_size: 24.0, weight: .Bold, color: look.save, tabular: true })
-                    v.text("ss_l", "Saved", native.Style { font_size: 12.0, color: look.muted })
+                    v.text("ss_l", tx(look.hemo, "Saved", "Transfused"), native.Style { font_size: 12.0, color: look.muted })
                 }
             }
             v.row("done_btns", native.Style { gap: 10.0, width_pct: 100.0 }) { v =>
                 if !s.undo_stack.is_empty() {
-                    v.button("undo_last", "Undo", .Undo, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold })
+                    v.button("undo_last", tx(look.hemo, "Undo", "Unclot"), .Undo, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 15.0, weight: .Semibold })
                 }
-                v.button("ref_done", if s.demo_mode { "Replay Demo" } else { "Check for New" }, .Refresh, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold })
+                v.button("ref_done", if s.demo_mode { "Replay Demo" } else { tx(look.hemo, "Check for New", "Check Pulse") }, .Refresh, native.Style { flex: 1.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold })
             }
-            v.button("see_discover", "Explore Recommended Feeds", .OpenDiscover, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.save.fade(0.14), color: look.save, font_size: 14.0, weight: .Semibold })
-            v.button("see_insights", "View Reading Insights", .ShowTab(.Insights), native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold })
+            v.button("see_discover", tx(look.hemo, "Explore Recommended Feeds", "Find Compatible Donors"), .OpenDiscover, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.save.fade(0.14), color: look.save, font_size: 14.0, weight: .Semibold })
+            v.button("see_insights", tx(look.hemo, "View Reading Insights", "Inspect Bloodwork"), .ShowTab(.Insights), native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold })
             if s.aged_out_count > 0 && s.config.max_age_enabled && !s.demo_mode {
                 v.button("show_older", "Show ${s.aged_out_count} Older Posts", .ShowOlderEntries, native.Style { width_pct: 100.0, padding_y: 12.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
             }
@@ -518,24 +532,29 @@ priv fn draw_mindful_pause(s: State, mut v: native.View<Msg>, look: Look) {
                 v.circle("c1", 12.0, 12.0, 9.0, native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0 })
                 v.path("l1", "M10 9v6M14 9v6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_cap: .Round })
             }
-            v.text("p_title", "Take a moment to reflect", native.Style { font: .Serif, font_size: 26.0, weight: .Bold, color: look.ink, text_align: .Center })
-            v.text("p_sub", "You've gone through ${s.mindful_swipes_since_pause} posts this stretch.", native.Style { font_size: 15.0, color: look.muted, text_align: .Center, tabular: true })
+            v.text("p_title", tx(look.hemo, "Take a moment to reflect", "Apply pressure & clot"), native.Style { font: .Serif, font_size: 26.0, weight: .Bold, color: look.ink, text_align: .Center })
+            let p_sub_txt = if look.hemo {
+                "You've drawn ${s.mindful_swipes_since_pause} samples this pulse."
+            } else {
+                "You've gone through ${s.mindful_swipes_since_pause} posts this stretch."
+            }
+            v.text("p_sub", p_sub_txt, native.Style { font_size: 15.0, color: look.muted, text_align: .Center, tabular: true })
             v.row("p_stats", native.Style { gap: 10.0, width_pct: 100.0 }) { v =>
                 v.col("ps_read", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("pr_n", "${s.session_read}", native.Style { font_size: 22.0, weight: .Bold, color: look.reader, tabular: true })
-                    v.text("pr_l", "Read", native.Style { font_size: 12.0, color: look.muted })
+                    v.text("pr_l", tx(look.hemo, "Read", "Drawn"), native.Style { font_size: 12.0, color: look.muted })
                 }
                 v.col("ps_save", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("pv_n", "${s.session_saved}", native.Style { font_size: 22.0, weight: .Bold, color: look.save, tabular: true })
-                    v.text("pv_l", "Saved", native.Style { font_size: 12.0, color: look.muted })
+                    v.text("pv_l", tx(look.hemo, "Saved", "Transfused"), native.Style { font_size: 12.0, color: look.muted })
                 }
                 v.col("ps_skip", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("pk_n", "${s.session_skipped}", native.Style { font_size: 22.0, weight: .Bold, color: look.read, tabular: true })
-                    v.text("pk_l", "Skipped", native.Style { font_size: 12.0, color: look.muted })
+                    v.text("pk_l", tx(look.hemo, "Skipped", "Clotted"), native.Style { font_size: 12.0, color: look.muted })
                 }
             }
             v.col("p_reflect", native.Style { width_pct: 100.0, padding: 14.0, radius: 14.0, background: look.surface_alt, gap: 6.0 }) { v =>
-                v.text("pr_hdr", "What stood out", native.Style { font_size: 12.0, weight: .Bold, color: look.muted })
+                v.text("pr_hdr", tx(look.hemo, "What stood out", "Rich plasma"), native.Style { font_size: 12.0, weight: .Bold, color: look.muted })
                 if s.mindful_session_reads.is_empty() {
                     v.text("pr_empty", "Quick triage stretch — pause for a breath before diving back in.", native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
                 } else {
@@ -544,8 +563,13 @@ priv fn draw_mindful_pause(s: State, mut v: native.View<Msg>, look: Look) {
                     }
                 }
             }
-            v.button("pause_done", "Done for Now", .MindfulDoneForNow, native.Style { width_pct: 100.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
-            v.button("pause_continue", "Keep Reading (+${s.config.swipe_limit_count})", .MindfulContinue, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("pause_done", tx(look.hemo, "Done for Now", "Seal the Vein"), .MindfulDoneForNow, native.Style { width_pct: 100.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
+            let cont_lbl = if look.hemo {
+                "Draw +${s.config.swipe_limit_count} More"
+            } else {
+                "Keep Reading (+${s.config.swipe_limit_count})"
+            }
+            v.button("pause_continue", cont_lbl, .MindfulContinue, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
             if !s.undo_stack.is_empty() {
                 v.button("pause_undo", "Undo last swipe", .Undo, native.Style { width_pct: 100.0, padding_y: 10.0, radius: 12.0, background: native.CLEAR, color: look.muted, font_size: 13.0, weight: .Medium })
             }

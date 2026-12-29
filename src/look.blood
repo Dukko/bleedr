@@ -13,9 +13,46 @@ pub struct Look {
     pub reader: native.Color
     pub amber: native.Color
     pub dark: bool
+    pub hemo: bool
 }
 
 pub fn Look.of(dark: bool) -> Look {
+    Look.of_mode(dark, false)
+}
+
+pub fn Look.of_mode(dark: bool, hemo: bool) -> Look {
+    if hemo && dark {
+        return Look {
+            paper: native.rgb(0x110A0C)
+            surface: native.rgb(0x1C1114)
+            surface_alt: native.rgb(0x2A181D)
+            ink: native.rgb(0xFBF2F3)
+            muted: native.rgb(0xB8949A)
+            line: native.rgb(0x3D232A)
+            read: native.rgb(0xFB7185)
+            save: native.rgb(0x34D399)
+            reader: native.rgb(0xF43F5E)
+            amber: native.rgb(0xF59E0B)
+            dark: true
+            hemo: true
+        }
+    }
+    if hemo {
+        return Look {
+            paper: native.rgb(0xFAF3F2)
+            surface: native.rgb(0xFFFFFF)
+            surface_alt: native.rgb(0xF3E4E6)
+            ink: native.rgb(0x230B10)
+            muted: native.rgb(0x7C555D)
+            line: native.rgb(0xE8D3D6)
+            read: native.rgb(0x991B1B)
+            save: native.rgb(0x047857)
+            reader: native.rgb(0xBE123C)
+            amber: native.rgb(0xB45309)
+            dark: false
+            hemo: true
+        }
+    }
     if dark {
         return Look {
             paper: native.rgb(0x0E0F12)
@@ -29,6 +66,7 @@ pub fn Look.of(dark: bool) -> Look {
             reader: native.rgb(0x818CF8)
             amber: native.rgb(0xFBBF24)
             dark: true
+            hemo: false
         }
     }
     Look {
@@ -43,6 +81,7 @@ pub fn Look.of(dark: bool) -> Look {
         reader: native.rgb(0x4F46E5)
         amber: native.rgb(0xD97706)
         dark: false
+        hemo: false
     }
 }
 

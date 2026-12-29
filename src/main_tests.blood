@@ -1756,7 +1756,7 @@ test "settings footer displays app version and build label" {
         app_icon_loaded: true
         place: .Settings
     }, draw, on)
-    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver/app_ver") == label
+    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/app_ver") == label
 }
 
 priv fn make_strong_taste_usage() -> Vec<UsageEvent> {
@@ -1974,6 +1974,136 @@ test "mindful settings controls update config and legacy json gets mindful defau
     assert !t.app.state.config.high_signal_override
     t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_glow_row/mindful_glow_sw", false)
     assert !t.app.state.config.prediction_glow_enabled
+}
+
+test "changelog sheet opens from settings version footer and previews whats new splash" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver")
+    assert t.app.state.changelog_open
+    assert t.has("root/changelog/cl_scroll/cl_rel_0")
+    assert t.text("root/changelog/cl_scroll/cl_rel_0/cl_head/cl_vt/ver") == "v$APP_VERSION"
+
+    t.tap("root/changelog/cl_scroll/cl_preview_splash")
+    assert !t.app.state.changelog_open
+    assert t.app.state.whats_new_open
+    assert t.has("root/whats_new/wn_scroll/wn_list")
+    t.tap("root/whats_new/wn_scroll/wn_actions/wn_continue")
+    assert !t.app.state.whats_new_open
+    assert t.app.state.config.last_seen_version == APP_VERSION
+}
+
+test "whats new splash auto-opens on version upgrade and skips fresh installs" {
+    // 1. Fresh install skips splash and stamps current version quietly
+    let fresh = native.Test.open<State, Msg>(State {
+        pro_checked: true
+        pro_product_loaded: true
+        notif_status_loaded: true
+        notif_seen_loaded: true
+        discovery_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    fresh.reply("storage", 200, "")
+    assert !fresh.app.state.whats_new_open
+    assert fresh.app.state.config.last_seen_version == APP_VERSION
+
+    // 2. Upgrading user with older last_seen_version sees splash, can open changelog
+    let old_cfg = Config {
+        last_seen_version: "1.0.2"
+        ..sample_config_direct()
+    }
+    let up = native.Test.open<State, Msg>(State {
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    up.reply("storage", 200, std.json.encode(old_cfg))
+    assert up.app.state.whats_new_open
+    assert up.has("root/whats_new/wn_scroll/wn_actions/wn_changelog")
+    up.tap("root/whats_new/wn_scroll/wn_actions/wn_changelog")
+    assert !up.app.state.whats_new_open
+    assert up.app.state.changelog_open
+    assert up.app.state.config.last_seen_version == APP_VERSION
+
+    // 3. Returning user already on current version does NOT see splash again
+    let cur_cfg = Config {
+        last_seen_version: APP_VERSION
+        ..sample_config_direct()
+    }
+    let ret = native.Test.open<State, Msg>(State {
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    ret.reply("storage", 200, std.json.encode(cur_cfg))
+    assert !ret.app.state.whats_new_open
+}
+
+test "hemo mode toggles crimson palette and transforms app copy across screens" {
+    let classic = Look.of_mode(false, false)
+    let hemo_light = Look.of_mode(false, true)
+    let hemo_dark = Look.of_mode(true, true)
+    assert !classic.hemo && classic.reader == native.rgb(0x4F46E5)
+    assert hemo_light.hemo && hemo_light.reader == native.rgb(0xBE123C)
+    assert hemo_dark.hemo && hemo_dark.reader == native.rgb(0xF43F5E)
+
+    let legacy = "{\"miniflux_url\":\"https://mf.legacy\",\"miniflux_api_key\":\"k123\"}"
+    let lcfg = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert !lcfg.hemo_mode
+    assert lcfg.last_seen_version.is_empty()
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+        entries: real_entries()
+        total_unread: 2
+    }, draw, on)
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_hemo/hemo_sw_row/hemo_mode_sw", true)
+    assert t.app.state.config.hemo_mode
+    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/ver_cl") == "Lab Notes ›"
+
+    t.open_tab("root/main/tabs/stack")
+    assert t.has("root/main/tabs/stack/stack_page/header/titles/title_row/hemo_pill")
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_left") == "← Clot"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_right") == "Transfuse →"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_up") == "↑ Draw Sample"
+    assert feed_tier_display(.MustKeep, true) == "Vital Artery"
+    assert feed_tier_display(.ReadyToGo, true) == "Ready to Bleed Out"
+    assert action_display("save", true) == "TRANSFUSED"
+    assert action_display("skip", true) == "CLOT"
 }
 
 

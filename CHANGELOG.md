@@ -4,6 +4,13 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.3] - 2026-12-28 (Build 13)
+
+### Added
+- **Hemo Mode:** New toggle in **Settings → Hemo Mode** that swaps to a full blood-themed crimson palette (blush ivory / velvet obsidian + arterial crimson accents) and hematology copy across tabs (`Vein / Donors / Bloodwork / Vitals`), swipe hints (`Clot / Draw Sample / Transfuse`), Mindful Pause (`Apply pressure & clot`), Feed Manager (`Vascular Map`), and Lab Notes.
+- **In-App Changelog Sheet:** Tap the version number pill at the bottom of Settings anytime to browse release history (`v1.0.3` back to `v1.0.0`).
+- **What's New Splash:** Automatically presents release highlights once per version when upgrading (quietly skipped on fresh installs), with a preview button inside the Changelog sheet.
+
 ## [1.0.2] - 2026-12-28 (Build 12)
 
 ### Added

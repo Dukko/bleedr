@@ -7,6 +7,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if ok && !body.is_empty() {
                 let decoded = std.json.decode<Config>(body) catch { _ => Config {} }
                 s.config = move decoded
+                if s.config.last_seen_version != APP_VERSION {
+                    s.whats_new_open = true
+                }
+            } else {
+                s.config.last_seen_version = APP_VERSION
             }
             if s.config.source_ready() {
                 start_fetch_entries(mut s)
@@ -1177,6 +1182,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.paywall_open = false
                 s.reader_open = false
                 s.place = .Insights
+            } else if url.contains("changelog") {
+                pause_inline_reader(mut s, cmds.time())
+                s.paywall_open = false
+                s.whats_new_open = false
+                s.changelog_open = true
+            } else if url.contains("whatsnew") {
+                pause_inline_reader(mut s, cmds.time())
+                s.paywall_open = false
+                s.changelog_open = false
+                s.whats_new_open = true
             } else if url.contains("settings") {
                 pause_inline_reader(mut s, cmds.time())
                 s.paywall_open = false
@@ -1624,6 +1639,39 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             show_toast(mut s, "Showing all unread ages")
             cmds.haptic(.Light)
+        }
+        .ToggleHemoMode(on) => {
+            s.config.hemo_mode = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            show_toast(mut s, if on { "Hemo Mode active — check your pulse" } else { "Classic Paper mode restored" })
+            cmds.haptic(.Success)
+        }
+        .OpenChangelog => {
+            s.changelog_open = true
+            s.whats_new_open = false
+        }
+        .CloseChangelog => {
+            s.changelog_open = false
+        }
+        .OpenWhatsNew => {
+            s.changelog_open = false
+            s.whats_new_open = true
+        }
+        .DismissWhatsNew => {
+            s.whats_new_open = false
+            if s.config.last_seen_version != APP_VERSION {
+                s.config.last_seen_version = APP_VERSION
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+            cmds.haptic(.Light)
+        }
+        .OpenChangelogFromSplash => {
+            s.whats_new_open = false
+            s.changelog_open = true
+            if s.config.last_seen_version != APP_VERSION {
+                s.config.last_seen_version = APP_VERSION
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
         }
     }
 }
@@ -2287,7 +2335,15 @@ priv fn handle_key_command(mut s: State, mut cmds: native.Cmds<Msg>, ok: bool, b
     let act = ev.action.trim().clone()
     if act.is_empty() { return }
     if act == "close" {
-        if s.paywall_open {
+        if s.whats_new_open {
+            s.whats_new_open = false
+            if s.config.last_seen_version != APP_VERSION {
+                s.config.last_seen_version = APP_VERSION
+                cmds.save("bleedr_config", std.json.encode(s.config))
+            }
+        } else if s.changelog_open {
+            s.changelog_open = false
+        } else if s.paywall_open {
             s.paywall_open = false
             s.iap_error = ""
             s.iap_notice = ""
@@ -2727,26 +2783,44 @@ priv fn has_usage_job(jobs: Vec<SyncJob>, event_id: u64) -> bool {
 }
 
 pub fn draw(s: State, mut v: native.View<Msg>) {
-    let look = Look.of(v.env.dark)
+    let look = Look.of_mode(v.env.dark, s.config.hemo_mode)
     v.stack("root") { v =>
         v.screen("main", native.Screen { header: false, background: look.paper }) { v =>
             v.tabs("tabs", native.Tabs { tint: look.reader }) { v =>
                 let rem = remaining_count(s)
                 let stack_badge = if rem > 0 { "$rem" } else { "" }
-                v.tab("stack", native.Tab { title: "Stack", symbol: "rectangle.stack.fill", icon: "stack.png", badge: stack_badge }, s.place is .Stack, .ShowTab(.Stack)) { v =>
+                v.tab("stack", native.Tab {
+                    title: tx(look.hemo, "Stack", "Vein")
+                    symbol: if look.hemo { "drop.fill" } else { "rectangle.stack.fill" }
+                    icon: "stack.png"
+                    badge: stack_badge
+                }, s.place is .Stack, .ShowTab(.Stack)) { v =>
                     draw_deck_screen(s, mut v, look)
                 }
                 if s.config.show_discover_tab {
                     let disc_n = pending_suggestion_count(s)
                     let disc_badge = if disc_n > 0 { "$disc_n" } else { "" }
-                    v.tab("discover", native.Tab { title: "Discover", symbol: "sparkles", icon: "discover.png", badge: disc_badge }, s.place is .Discover, .ShowTab(.Discover)) { v =>
+                    v.tab("discover", native.Tab {
+                        title: tx(look.hemo, "Discover", "Donors")
+                        symbol: if look.hemo { "heart.text.square.fill" } else { "sparkles" }
+                        icon: "discover.png"
+                        badge: disc_badge
+                    }, s.place is .Discover, .ShowTab(.Discover)) { v =>
                         draw_discover_screen(s, mut v, look)
                     }
                 }
-                v.tab("insights", native.Tab { title: "Insights", symbol: "chart.bar.xaxis", icon: "insights.png" }, s.place is .Insights, .ShowTab(.Insights)) { v =>
+                v.tab("insights", native.Tab {
+                    title: tx(look.hemo, "Insights", "Bloodwork")
+                    symbol: if look.hemo { "waveform.path.ecg" } else { "chart.bar.xaxis" }
+                    icon: "insights.png"
+                }, s.place is .Insights, .ShowTab(.Insights)) { v =>
                     draw_insights_screen(s, mut v, look)
                 }
-                v.tab("settings", native.Tab { title: "Settings", symbol: "slider.horizontal.3", icon: "settings.png" }, s.place is .Settings, .ShowTab(.Settings)) { v =>
+                v.tab("settings", native.Tab {
+                    title: tx(look.hemo, "Settings", "Vitals")
+                    symbol: "slider.horizontal.3"
+                    icon: "settings.png"
+                }, s.place is .Settings, .ShowTab(.Settings)) { v =>
                     draw_settings_screen(s, mut v, look)
                 }
             }
@@ -2765,6 +2839,12 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
         }
         if s.paywall_open {
             draw_paywall_sheet(s, mut v, look)
+        }
+        if s.changelog_open {
+            draw_changelog_sheet(s, mut v, look)
+        }
+        if s.whats_new_open {
+            draw_whats_new_sheet(s, mut v, look)
         }
     }
 

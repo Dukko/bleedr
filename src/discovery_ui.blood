@@ -13,7 +13,7 @@ pub fn draw_discover_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let max_w: f32 = if split { 1040.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.stack("discover_nav") { v =>
         v.screen("discover_home", native.Screen {
-            title: "Discover"
+            title: tx(look.hemo, "Discover", "Donors")
             large_title: true
             right: "Refresh"
             tint: look.reader
@@ -38,7 +38,7 @@ pub fn draw_discover_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     v.screen("discover_sheet", native.Screen {
         presentation: .Sheet
         grabber: true
-        title: "Discover"
+        title: tx(look.hemo, "Discover", "Donors")
         right: "Refresh"
         tint: look.reader
         background: look.paper
@@ -158,7 +158,7 @@ priv fn draw_agent_picks_section(s: State, picks: Vec<AgentSuggestion>, signal_c
         gap: 12.0
     }) { v =>
         v.row("ag_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("ag_title", "Agent Picks", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+            v.text("ag_title", tx(look.hemo, "Agent Picks", "Lab Referrals"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
             if s.loading_suggestions {
                 v.spinner("ag_spin", look.reader)
             } else if !picks.is_empty() {
@@ -230,7 +230,7 @@ priv fn draw_feeds_for_you_section(s: State, recs: Vec<FeedRec>, mut v: native.V
         gap: 14.0
     }) { v =>
         v.row("rc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("rc_title", "Feeds for You", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+            v.text("rc_title", tx(look.hemo, "Feeds for You", "Compatible Donors"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
             v.row("rc_right", native.Style { gap: 8.0, align: .Center }) { v =>
                 if s.loading_catalog {
                     v.spinner("cat_spin", look.muted)
@@ -291,7 +291,7 @@ priv fn draw_cited_sources_section(cited: Vec<CitedSource>, mut v: native.View<M
         padding: 18.0
         gap: 12.0
     }) { v =>
-        v.text("ct_title", "Cited by Articles You Loved", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.text("ct_title", tx(look.hemo, "Cited by Articles You Loved", "Cross-Matched Sources"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
         if cited.is_empty() {
             v.text("ct_empty", "When you read (≥25%) or save articles, Bleedr privately mines linked indie blogs so you can discover who your favorite authors cite.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
         } else {
@@ -327,7 +327,7 @@ pub fn draw_noisy_feeds_card(key: str, s: State, noisy: Vec<NoisyFeed>, mut v: n
         padding: 18.0
         gap: 12.0
     }) { v =>
-        v.text("nf_title", "Feed Hygiene", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.text("nf_title", tx(look.hemo, "Feed Hygiene", "Anemic Feeds"), native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
         v.text("nf_desc", "These feeds have high skip streaks. Consider unsubscribing to keep your stack focused.", native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
         for i in 0..noisy.len() {
             let nf = noisy[i].clone()

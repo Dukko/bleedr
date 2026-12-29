@@ -133,7 +133,7 @@ npm run version:check           # verifies zero version drift across all 8 targe
 
 Release checklist:
 1. Run `npm run version:bump -- patch` (or `minor` / `major` / `build` / `set X.Y.Z [build]`).
-2. Add a section to `CHANGELOG.md` for the new version & build number.
+2. Add a section to `CHANGELOG.md` and prepend the matching `ReleaseEntry` in `src/changelog.blood` (powers the in-app Changelog sheet & What's New splash).
 3. Verify `npm run version:check`, `npm test`, `npm --prefix cloudflare test`, and `node --check collector/server.mjs`.
 4. Commit and push to the active branch, then create and push an annotated tag: `git tag -a vX.Y.Z -m "Bleedr vX.Y.Z (build N)" && git push origin vX.Y.Z`.
 

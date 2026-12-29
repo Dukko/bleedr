@@ -273,7 +273,7 @@ pub fn draw_manage_feeds_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     v.screen("manage_feeds", native.Screen {
         presentation: .Sheet
         grabber: true
-        title: "Manage Feeds"
+        title: tx(look.hemo, "Manage Feeds", "Vascular Map")
         right: "Done"
         tint: look.reader
         background: look.paper
@@ -385,11 +385,11 @@ priv fn draw_mf_filter_row(active: FeedFilter, ranked: Vec<RankedFeed>, mut v: n
 
     v.row("mf_filters", native.Style { gap: 7.0, wrap: true }) { v =>
         draw_mf_filter_pill("fl_all", "All $n_all", .All, active, look.ink, mut v, look)
-        if n_ready > 0 { draw_mf_filter_pill("fl_ready", "Ready to Go $n_ready", .ReadyToGo, active, look.read, mut v, look) }
-        if n_keep > 0 { draw_mf_filter_pill("fl_keep", "Must Keep $n_keep", .MustKeep, active, look.save, mut v, look) }
-        if n_fence > 0 { draw_mf_filter_pill("fl_fence", "On the Fence $n_fence", .OnTheFence, active, look.amber, mut v, look) }
-        if n_worth > 0 { draw_mf_filter_pill("fl_worth", "Worth Keeping $n_worth", .WorthKeeping, active, look.reader, mut v, look) }
-        if n_new > 0 { draw_mf_filter_pill("fl_new", "New $n_new", .NewOrQuiet, active, look.muted, mut v, look) }
+        if n_ready > 0 { draw_mf_filter_pill("fl_ready", "${feed_tier_short_display(.ReadyToGo, look.hemo)} $n_ready", .ReadyToGo, active, look.read, mut v, look) }
+        if n_keep > 0 { draw_mf_filter_pill("fl_keep", "${feed_tier_short_display(.MustKeep, look.hemo)} $n_keep", .MustKeep, active, look.save, mut v, look) }
+        if n_fence > 0 { draw_mf_filter_pill("fl_fence", "${feed_tier_short_display(.OnTheFence, look.hemo)} $n_fence", .OnTheFence, active, look.amber, mut v, look) }
+        if n_worth > 0 { draw_mf_filter_pill("fl_worth", "${feed_tier_short_display(.WorthKeeping, look.hemo)} $n_worth", .WorthKeeping, active, look.reader, mut v, look) }
+        if n_new > 0 { draw_mf_filter_pill("fl_new", "${feed_tier_short_display(.NewOrQuiet, look.hemo)} $n_new", .NewOrQuiet, active, look.muted, mut v, look) }
     }
 }
 
@@ -430,7 +430,7 @@ priv fn draw_mf_tier_group(key: str, tier: FeedTier, filter: FeedFilter, ranked:
         gap: 12.0
     }) { v =>
         v.row("tg_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.text("tg_t", feed_tier_label(tier), native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
+            v.text("tg_t", feed_tier_display(tier, look.hemo), native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
             v.col("tg_cnt", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: tint.fade(0.14) }) { v =>
                 v.text("c", "${items.len()}", native.Style { font_size: 11.0, weight: .Bold, color: tint, tabular: true })
             }

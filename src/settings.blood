@@ -14,7 +14,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let split = is_tablet_split(v.env)
     let max_w: f32 = if split { 960.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.stack("settings_nav") { v =>
-        v.screen("settings_home", native.Screen { title: "Settings", large_title: true, background: look.paper }) { v =>
+        v.screen("settings_home", native.Screen { title: tx(look.hemo, "Settings", "Vitals"), large_title: true, background: look.paper }) { v =>
             v.scroll("settings_scroll", native.Style { padding_left: page_left(v.env, max_w, 18.0), padding_right: page_right(v.env, max_w, 18.0), padding_top: 12.0, padding_bottom: v.env.bottom + 36.0, gap: 16.0 }) { v =>
                 if split {
                     v.row("set_cols", native.Style { gap: 16.0, align: .Start }) { v =>
@@ -30,6 +30,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                             draw_telemetry_section(s, field_style, mut v, look)
                             draw_reader_prefs(s, mut v, look)
                             draw_mindful_section(s, mut v, look)
+                            draw_hemo_section(s, mut v, look)
                             draw_icon_section(s, mut v, look)
                         }
                     }
@@ -43,10 +44,27 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                     draw_icloud_section(s, mut v, look)
                     draw_reader_prefs(s, mut v, look)
                     draw_mindful_section(s, mut v, look)
+                    draw_hemo_section(s, mut v, look)
                     draw_icon_section(s, mut v, look)
                 }
-                v.col("sec_ver", native.Style { align: .Center, padding_top: 6.0, padding_bottom: 4.0 }) { v =>
-                    v.text("app_ver", app_version_label(), native.Style { font_size: 12.0, color: look.muted, tabular: true })
+                v.row("sec_ver_wrap", native.Style { justify: .Center, padding_top: 6.0, padding_bottom: 4.0 }) { v =>
+                    v.row("sec_ver", native.Style {
+                        align: .Center
+                        gap: 6.0
+                        padding_x: 14.0
+                        padding_y: 8.0
+                        radius: 12.0
+                        background: look.surface_alt
+                        border_width: 1.0
+                        border_color: look.line
+                        press_opacity: 0.65
+                    }) { v =>
+                        v.on_press(.OpenChangelog)
+                        v.label("Open changelog")
+                        v.text("app_ver", app_version_label(), native.Style { font_size: 12.0, color: look.muted, tabular: true })
+                        v.text("ver_sep", "·", native.Style { font_size: 12.0, color: look.muted })
+                        v.text("ver_cl", tx(look.hemo, "Changelog ›", "Lab Notes ›"), native.Style { font_size: 12.0, weight: .Semibold, color: look.reader })
+                    }
                 }
             }
         }
@@ -620,6 +638,37 @@ priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
                 v.text("mfg_sub", "Subtle card glow grows brighter with higher taste confidence.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("mindful_glow_sw", s.config.prediction_glow_enabled, look.save) { on => .TogglePredictionGlow(on) }
+        }
+    }
+}
+
+priv fn draw_hemo_section(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_hemo", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: if s.config.hemo_mode { look.reader.fade(0.45) } else { look.line }
+        radius: 20.0
+        padding: 18.0
+        gap: 10.0
+    }) { v =>
+        v.row("hemo_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.row("hemo_tl", native.Style { align: .Center, gap: 8.0 }) { v =>
+                v.svg("hemo_ico", native.Svg { width: 18.0, height: 18.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
+                    v.path("d1", "M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
+                }
+                v.text("hemo_title", "Hemo Mode", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            }
+            let tint = if s.config.hemo_mode { look.reader } else { look.muted }
+            v.col("hemo_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
+                v.text("hp_txt", if s.config.hemo_mode { "ACTIVE" } else { "Off" }, native.Style { font_size: 11.0, weight: .Bold, color: tint })
+            }
+        }
+        v.row("hemo_sw_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
+            v.col("hm_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("hm_lbl", "Full Blood Theme", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("hm_sub", "Crimson palette, arterial tabs, and hematology copy across Bleedr (Vein, Donors, Clot, Transfuse).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("hemo_mode_sw", s.config.hemo_mode, look.reader) { on => .ToggleHemoMode(on) }
         }
     }
 }

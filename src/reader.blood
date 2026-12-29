@@ -8,7 +8,7 @@ pub fn draw_reader_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let max_w: f32 = if is_tablet_split(v.env) { 680.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.screen("reader", native.Screen {
         title: feed_label(entry)
-        back: "Stack"
+        back: tx(look.hemo, "Stack", "Vein")
         right: "Safari"
         tint: look.reader
         background: look.paper
@@ -54,7 +54,11 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
             v.row("ih_left", native.Style { flex: 1.0, align: .Center, gap: 8.0 }) { v =>
                 v.lines("ih_feed", feed_label(entry), 1, native.Style { shrink: 1.0, font_size: 13.0, weight: .Bold, color: look.ink })
                 let pill_tint = if counted_read { look.save } else { look.reader }
-                let pill_txt = if engaged { "Reading · $pct%" } else { "Tap to Read" }
+                let pill_txt = if engaged {
+                    if look.hemo { "Drawing · $pct%" } else { "Reading · $pct%" }
+                } else {
+                    tx(look.hemo, "Tap to Read", "Tap to Draw")
+                }
                 let pill_press: f32 = if engaged { native.UNSET } else { 0.65 }
                 v.col("ih_pill", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: pill_tint.fade(0.14), press_opacity: pill_press }) { v =>
                     if !engaged {
@@ -109,7 +113,7 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
             } else {
                 draw_footer_mark_read("ir_read", true, false, 1.0, mut v, look)
             }
-            v.button("ir_save", save_action_label(s.config.save_mode), .InlineSave, native.Style {
+            v.button("ir_save", save_action_display(s.config.save_mode, look.hemo), .InlineSave, native.Style {
                 flex: 1.15
                 height: 46.0
                 radius: 14.0
@@ -260,7 +264,7 @@ priv fn draw_footer_mark_read(key: str, is_inline: bool, confirm: bool, flex_val
         v.svg("ico_ck", native.Svg { width: 17.0, height: 17.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
             v.path("ck", "M20 6L9 17l-5-5", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.5, stroke_cap: .Round, stroke_join: .Round })
         }
-        v.lines("lbl", "Mark Read", 1, native.Style { font_size: 14.0, weight: .Semibold, color: look.reader })
+        v.lines("lbl", tx(look.hemo, "Mark Read", "Sampled"), 1, native.Style { font_size: 14.0, weight: .Semibold, color: look.reader })
     }
 }
 
@@ -286,7 +290,7 @@ priv fn draw_reader_footer(counted_read: bool, save_mode: SaveMode, max_w: f32, 
         } else {
             draw_footer_mark_read("r_read", false, false, 1.0, mut v, look)
         }
-        v.button("r_save", save_action_label(save_mode), .ReaderSave, native.Style {
+        v.button("r_save", save_action_display(save_mode, look.hemo), .ReaderSave, native.Style {
             flex: 1.15
             height: 48.0
             radius: 14.0
