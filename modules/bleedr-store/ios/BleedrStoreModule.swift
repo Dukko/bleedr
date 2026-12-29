@@ -211,7 +211,7 @@ public final class BleedrStoreModule: Module {
     }
 
     View(BleedrSelectableTextView.self) {
-      Name("SelectableText")
+      ViewName("SelectableText")
       Events("onLinkPress")
       Prop("payload") { (view: BleedrSelectableTextView, payload: String) in
         view.setPayload(payload)
