@@ -4,6 +4,15 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.2] - 2026-12-28 (Build 12)
+
+### Added
+- **Pause & Reflect Swipe Limit:** Gentle reflection card after a configurable stretch of swipes (default `20`, presets `10 / 15 / 20 / 30 / 50`) summarizing what you read/saved with `Done for Now` and `Keep Reading (+N)` controls.
+- **Freshness Window:** Configurable max post age (default `7` days / 1 week, presets `1d / 3d / 7d / 14d / 30d`) that hides older posts from the stack without marking them read on the server, with one-tap `Show Older Posts` when caught up.
+- **High-Signal Rule Break:** Toggleable override (default on) that lets standout high-confidence posts bypass the freshness window and hold the pause nudge, marked with a subtle `High Signal` pill.
+- **Confidence Glow:** Subtle unclipped card glow and border tint (emerald for predicted good fit, faint rose for low fit, neutral when cold-start) that scales with taste confidence, toggleable in **Settings → Mindful Reading**.
+- **Date Parsing Parity:** Added RFC 2822 (`pubDate`) and Unix timestamp parsing across FreshRSS, Feedly, Nextcloud News, and TT-RSS (`src/mindful.blood`, `src/feeds.blood`, `src/html.blood`).
+
 ## [1.0.1] - 2026-12-28 (Build 11)
 
 ### Added

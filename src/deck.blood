@@ -80,7 +80,7 @@ pub fn draw_deck_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let pending = pending_job_count(s)
     let compact = is_compact_height(v.env)
     let split = is_tablet_split(v.env)
-    let has_cards = (s.demo_mode || s.config.source_ready()) && !(s.loading_entries && s.entries.is_empty()) && !(!s.load_error.is_empty() && s.entries.is_empty()) && rem > 0
+    let has_cards = (s.demo_mode || s.config.source_ready()) && !(s.loading_entries && s.entries.is_empty()) && !(!s.load_error.is_empty() && s.entries.is_empty()) && !s.mindful_pause_open && rem > 0
     let max_w: f32 = if split && has_cards { 1200.0 } else if split { 560.0 } else { 520.0 }
     let base_x: f32 = if split && has_cards { 24.0 } else { 18.0 }
     let pad_l = page_left(v.env, max_w, base_x)
@@ -98,6 +98,8 @@ pub fn draw_deck_screen(s: State, mut v: native.View<Msg>, look: Look) {
             draw_error_card(s.load_error, mut v, look)
         } else if rem == 0 {
             draw_caught_up(s, mut v, look)
+        } else if s.mindful_pause_open {
+            draw_mindful_pause(s, mut v, look)
         } else if split {
             v.row("split_row", native.Style { flex: 1.0, gap: 20.0, align: .Stretch }) { v =>
                 v.col("deck_pane", native.Style { width: deck_pane_width(v.env), gap: page_gap, z: 10.0 }) { v =>
@@ -124,7 +126,22 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
                     }
                 }
             }
-            let sub = if s.demo_mode { "$rem sample articles left" } else if s.config.source_ready() { "$rem unread · ${source_label(s.config.feed_source)}" } else { "RSS · OPDS · Read-it-later" }
+            let sub = if s.demo_mode {
+                "$rem sample articles left"
+            } else if s.config.source_ready() {
+                let base = if s.config.swipe_limit_enabled && s.config.swipe_limit_count > 0 {
+                    "$rem unread · ${s.mindful_swipes_since_pause}/${s.config.swipe_limit_count} this stretch"
+                } else {
+                    "$rem unread · ${source_label(s.config.feed_source)}"
+                }
+                if s.config.max_age_enabled && s.aged_out_count > 0 {
+                    "$base · ${s.aged_out_count} older hidden"
+                } else {
+                    base
+                }
+            } else {
+                "RSS · OPDS · Read-it-later"
+            }
             v.text("subtitle", sub, native.Style { font_size: 13.0, color: look.muted })
         }
         v.row("header_actions", native.Style { gap: 8.0, align: .Center }) { v =>
@@ -166,24 +183,32 @@ priv fn draw_stack_header(s: State, rem: u64, failed: u64, pending: u64, mut v: 
 
 priv fn draw_card_stack(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("deck", native.Style { flex: 1.0, margin_top: 4.0, margin_bottom: 6.0 }) { v =>
+        let glow_on = s.config.prediction_glow_enabled
+        let past_limit = !s.demo_mode && s.config.swipe_limit_enabled && s.config.swipe_limit_count > 0 && s.mindful_swipes_since_pause >= s.config.swipe_limit_count
         if s.deck.has_thrown && s.deck.thrown_index < s.entries.len() {
-            draw_card(s.deck, s.entries[s.deck.thrown_index], s.deck.thrown_index, true, s.config.save_mode, s.config.reader_wpm, mut v, look)
+            let te = s.entries[s.deck.thrown_index]
+            let ts = signal_for_entry(s.entry_signals, te.id)
+            draw_card(s.deck, te, s.deck.thrown_index, true, s.config.save_mode, s.config.reader_wpm, ts, glow_on, false, mut v, look)
         }
-            let back: u64 = 0
+        let back: u64 = 0
         while back < 3 {
             let offset = 2 - back
             let idx = s.deck.top + offset
             if idx < s.entries.len() {
-                draw_card(s.deck, s.entries[idx], idx, false, s.config.save_mode, s.config.reader_wpm, mut v, look)
+                let ce = s.entries[idx]
+                let cs = signal_for_entry(s.entry_signals, ce.id)
+                let card_past = past_limit && idx == s.deck.top && cs.high_signal
+                draw_card(s.deck, ce, idx, false, s.config.save_mode, s.config.reader_wpm, cs, glow_on, card_past, mut v, look)
             }
             back += 1
         }
     }
 }
 
-priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: SaveMode, reader_wpm: u64, mut v: native.View<Msg>, look: Look) {
+priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: SaveMode, reader_wpm: u64, sig: EntrySignal, glow_on: bool, past_limit: bool, mut v: native.View<Msg>, look: Look) {
     let is_top = !thrown && idx == d.top
-    let depth_target: f32 = if thrown || is_top { 0.0 } else { (idx - d.top).to_f32() }
+    let depth_idx: u64 = if thrown || is_top { 0 } else { idx - d.top }
+    let depth_target: f32 = if thrown || is_top { 0.0 } else { depth_idx.to_f32() }
     let depth = v.spring("depth_${entry.id}", depth_target, native.SNAPPY)
     let hand_x = if thrown { d.thrown_x } else if is_top { d.x } else { native.Hand {} }
     let hand_y = if thrown { d.thrown_y } else if is_top { d.y } else { native.Hand {} }
@@ -195,7 +220,38 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
     let scale = 1.0 - depth * 0.045
     let y_off = y + depth * 14.0
     let rot = x * 0.042
-    let shadow_c = if look.dark { native.BLACK.fade(0.45) } else { native.rgb(0x18181B).fade(0.11) }
+    let base_shadow_c = if look.dark { native.BLACK.fade(0.45) } else { native.rgb(0x18181B).fade(0.11) }
+    let glow_scale: f32 = if is_top { 1.0 } else if !thrown && depth_idx == 1 { 0.45 } else { 0.0 }
+    let shadow_y: f32 = 8.0
+    let shadow_blur: f32 = 20.0
+    let shadow_c: native.Color = base_shadow_c
+    let border_w: f32 = 1.0
+    let border_c: native.Color = look.line
+    if glow_on && glow_scale > 0.0 {
+        if sig.confidence >= 20 {
+            let t_raw = (sig.confidence - 20).to_f32() / 80.0
+            let t: f32 = if t_raw > 1.0 { 1.0 } else { t_raw }
+            let k = t * glow_scale
+            shadow_y = 8.0 - k * 8.0
+            shadow_blur = 20.0 + k * 24.0
+            let s_alpha: f32 = if look.dark { 0.16 + t * 0.44 } else { 0.12 + t * 0.30 }
+            let b_alpha: f32 = if look.dark { 0.28 + t * 0.52 } else { 0.22 + t * 0.48 }
+            shadow_c = look.save.fade(s_alpha * glow_scale)
+            border_w = 1.0 + k * 1.4
+            border_c = look.save.fade(b_alpha * glow_scale)
+        } else if sig.confidence <= -35 {
+            let t_raw = (-sig.confidence - 35).to_f32() / 65.0
+            let t: f32 = if t_raw > 1.0 { 1.0 } else { t_raw }
+            let k = t * glow_scale
+            shadow_y = 8.0 - k * 5.0
+            shadow_blur = 20.0 + k * 14.0
+            let s_alpha: f32 = if look.dark { 0.12 + t * 0.24 } else { 0.08 + t * 0.18 }
+            let b_alpha: f32 = if look.dark { 0.20 + t * 0.34 } else { 0.18 + t * 0.26 }
+            shadow_c = look.read.fade(s_alpha * glow_scale)
+            border_w = 1.0 + k * 0.9
+            border_c = look.read.fade(b_alpha * glow_scale)
+        }
+    }
     let hero = first_image_url(entry.content)
     let excerpt = strip_html(entry.content)
     let date_lbl = format_date(entry.published_at)
@@ -213,11 +269,8 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
         bottom: 12.0
         radius: 26.0
         background: look.surface
-        border_width: 1.0
-        border_color: look.line
-        overflow: .Hidden
-        shadow_y: 8.0
-        shadow_blur: 20.0
+        shadow_y
+        shadow_blur
         shadow_color: shadow_c
         move_x: x
         move_y: y_off
@@ -228,6 +281,14 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
             v.on_drag { drag => .CardDrag(drag) }
             v.on_press(.OpenTopReader)
         }
+        v.col("card_clip", native.Style {
+            flex: 1.0
+            radius: 26.0
+            background: look.surface
+            border_width: border_w
+            border_color: border_c
+            overflow: .Hidden
+        }) { v =>
         if !hero.is_empty() {
             v.image("hero", hero, .Cover, native.Style { width_pct: 100.0, height: hero_h, background: look.surface_alt })
         } else {
@@ -239,7 +300,12 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
                     v.col("feed_pill", native.Style { padding_x: 10.0, padding_y: 5.0, radius: 10.0, background: look.surface_alt, shrink: 1.0 }) { v =>
                         v.lines("feed_name", feed_label(entry), 1, native.Style { font_size: 12.0, weight: .Bold, color: look.ink })
                     }
-                    if !meta.is_empty() {
+                    if sig.aged_exception || past_limit {
+                        let exc_txt = if sig.aged_exception { "${sig.age_days}d · High Signal" } else { "Past Limit · High Signal" }
+                        v.col("signal_exc_pill", native.Style { padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: look.save.fade(0.15) }) { v =>
+                            v.text("sep_txt", exc_txt, native.Style { font_size: 10.0, weight: .Bold, color: look.save, tabular: true })
+                        }
+                    } else if !meta.is_empty() {
                         v.text("meta", meta, native.Style { font_size: 12.0, color: look.muted, tabular: true })
                     }
                 }
@@ -298,6 +364,7 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, save_mode: Save
         }
         if is_top && d.dragging {
             draw_drag_stamp(d, save_mode, mut v, look)
+        }
         }
     }
 }
@@ -406,7 +473,12 @@ priv fn draw_caught_up(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("done_wrap", native.Style { flex: 1.0, justify: .Center }) { v =>
         v.col("done_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 26.0, gap: 16.0, align: .Center }) { v =>
             v.text("dn_title", "You're all caught up", native.Style { font: .Serif, font_size: 28.0, weight: .Bold, color: look.ink, text_align: .Center })
-            v.text("dn_sub", "Zero unread articles left in this stack.", native.Style { font_size: 15.0, color: look.muted, text_align: .Center })
+            let dn_sub = if s.aged_out_count > 0 && s.config.max_age_enabled && !s.demo_mode {
+                "All recent posts (≤${s.config.max_age_days}d) triaged · ${s.aged_out_count} older hidden."
+            } else {
+                "Zero unread articles left in this stack."
+            }
+            v.text("dn_sub", dn_sub, native.Style { font_size: 15.0, color: look.muted, text_align: .Center })
             v.row("stats", native.Style { gap: 10.0, padding_y: 8.0, width_pct: 100.0 }) { v =>
                 v.col("st_skip", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
                     v.text("sk_n", "${s.session_skipped}", native.Style { font_size: 24.0, weight: .Bold, color: look.read, tabular: true })
@@ -429,8 +501,53 @@ priv fn draw_caught_up(s: State, mut v: native.View<Msg>, look: Look) {
             }
             v.button("see_discover", "Explore Recommended Feeds", .OpenDiscover, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.save.fade(0.14), color: look.save, font_size: 14.0, weight: .Semibold })
             v.button("see_insights", "View Reading Insights", .ShowTab(.Insights), native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold })
+            if s.aged_out_count > 0 && s.config.max_age_enabled && !s.demo_mode {
+                v.button("show_older", "Show ${s.aged_out_count} Older Posts", .ShowOlderEntries, native.Style { width_pct: 100.0, padding_y: 12.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
+            }
             if s.demo_mode {
                 v.button("exit_demo", "Exit Demo Mode", .ExitDemo, native.Style { width_pct: 100.0, padding_y: 12.0, radius: 14.0, background: native.CLEAR, color: look.muted, font_size: 14.0, weight: .Medium })
+            }
+        }
+    }
+}
+
+priv fn draw_mindful_pause(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("pause_wrap", native.Style { flex: 1.0, justify: .Center }) { v =>
+        v.col("pause_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 26.0, padding: 26.0, gap: 16.0, align: .Center }) { v =>
+            v.svg("pause_ico", native.Svg { width: 38.0, height: 38.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
+                v.circle("c1", 12.0, 12.0, 9.0, native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0 })
+                v.path("l1", "M10 9v6M14 9v6", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_cap: .Round })
+            }
+            v.text("p_title", "Take a moment to reflect", native.Style { font: .Serif, font_size: 26.0, weight: .Bold, color: look.ink, text_align: .Center })
+            v.text("p_sub", "You've gone through ${s.mindful_swipes_since_pause} posts this stretch.", native.Style { font_size: 15.0, color: look.muted, text_align: .Center, tabular: true })
+            v.row("p_stats", native.Style { gap: 10.0, width_pct: 100.0 }) { v =>
+                v.col("ps_read", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
+                    v.text("pr_n", "${s.session_read}", native.Style { font_size: 22.0, weight: .Bold, color: look.reader, tabular: true })
+                    v.text("pr_l", "Read", native.Style { font_size: 12.0, color: look.muted })
+                }
+                v.col("ps_save", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
+                    v.text("pv_n", "${s.session_saved}", native.Style { font_size: 22.0, weight: .Bold, color: look.save, tabular: true })
+                    v.text("pv_l", "Saved", native.Style { font_size: 12.0, color: look.muted })
+                }
+                v.col("ps_skip", native.Style { flex: 1.0, align: .Center, padding_y: 12.0, radius: 14.0, background: look.surface_alt }) { v =>
+                    v.text("pk_n", "${s.session_skipped}", native.Style { font_size: 22.0, weight: .Bold, color: look.read, tabular: true })
+                    v.text("pk_l", "Skipped", native.Style { font_size: 12.0, color: look.muted })
+                }
+            }
+            v.col("p_reflect", native.Style { width_pct: 100.0, padding: 14.0, radius: 14.0, background: look.surface_alt, gap: 6.0 }) { v =>
+                v.text("pr_hdr", "What stood out", native.Style { font_size: 12.0, weight: .Bold, color: look.muted })
+                if s.mindful_session_reads.is_empty() {
+                    v.text("pr_empty", "Quick triage stretch — pause for a breath before diving back in.", native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
+                } else {
+                    for ri in 0..s.mindful_session_reads.len() {
+                        v.lines("pr_item_$ri", "• ${s.mindful_session_reads[ri]}", 1, native.Style { font_size: 13.0, color: look.ink })
+                    }
+                }
+            }
+            v.button("pause_done", "Done for Now", .MindfulDoneForNow, native.Style { width_pct: 100.0, padding_y: 14.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("pause_continue", "Keep Reading (+${s.config.swipe_limit_count})", .MindfulContinue, native.Style { width_pct: 100.0, padding_y: 13.0, radius: 14.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+            if !s.undo_stack.is_empty() {
+                v.button("pause_undo", "Undo last swipe", .Undo, native.Style { width_pct: 100.0, padding_y: 10.0, radius: 12.0, background: native.CLEAR, color: look.muted, font_size: 13.0, weight: .Medium })
             }
         }
     }

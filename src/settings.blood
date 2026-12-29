@@ -29,6 +29,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                             draw_pro_card(s, mut v, look)
                             draw_telemetry_section(s, field_style, mut v, look)
                             draw_reader_prefs(s, mut v, look)
+                            draw_mindful_section(s, mut v, look)
                             draw_icon_section(s, mut v, look)
                         }
                     }
@@ -41,6 +42,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
                     draw_connection_actions(s, mut v, look)
                     draw_icloud_section(s, mut v, look)
                     draw_reader_prefs(s, mut v, look)
+                    draw_mindful_section(s, mut v, look)
                     draw_icon_section(s, mut v, look)
                 }
                 v.col("sec_ver", native.Style { align: .Center, padding_top: 6.0, padding_bottom: 4.0 }) { v =>
@@ -555,6 +557,69 @@ priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
                 v.text("dt_sub", "Show Discover in the tab bar (still reachable from Stack & Insights when off).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("show_discover_sw", s.config.show_discover_tab, look.reader) { on => .ToggleShowDiscoverTab(on) }
+        }
+    }
+}
+
+priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
+    let any_on = s.config.swipe_limit_enabled || s.config.max_age_enabled || s.config.prediction_glow_enabled
+    v.col("sec_mindful", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
+        v.row("mf_head", native.Style { justify: .Between, align: .Center }) { v =>
+            v.text("mf_title", "Mindful Reading", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+            let tint = if any_on { look.save } else { look.muted }
+            v.col("mf_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
+                v.text("mfp_txt", if any_on { "Active" } else { "Off" }, native.Style { font_size: 11.0, weight: .Bold, color: tint })
+            }
+        }
+        v.row("mf_lim_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
+            v.col("mfl_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("mfl_lbl", "Pause & Reflect Limit", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("mfl_sub", "Gentle nudge to pause after a set stretch of swipes.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("mindful_limit_sw", s.config.swipe_limit_enabled, look.save) { on => .ToggleSwipeLimit(on) }
+        }
+        if s.config.swipe_limit_enabled {
+            let lim = s.config.swipe_limit_count
+            v.row("mf_lim_presets", native.Style { gap: 6.0 }) { v =>
+                v.button("ml_10", "10", .SetSwipeLimitCount(10), seg_style(lim == 10, look))
+                v.button("ml_15", "15", .SetSwipeLimitCount(15), seg_style(lim == 15, look))
+                v.button("ml_20", "20", .SetSwipeLimitCount(20), seg_style(lim == 20, look))
+                v.button("ml_30", "30", .SetSwipeLimitCount(30), seg_style(lim == 30, look))
+                v.button("ml_50", "50", .SetSwipeLimitCount(50), seg_style(lim == 50, look))
+            }
+        }
+        v.row("mf_age_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
+            v.col("mfa_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("mfa_lbl", "Freshness Window", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("mfa_sub", "Only surface posts published within this many days (older posts stay unread).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("mindful_age_sw", s.config.max_age_enabled, look.save) { on => .ToggleMaxAge(on) }
+        }
+        if s.config.max_age_enabled {
+            let days = s.config.max_age_days
+            v.row("mf_age_presets", native.Style { gap: 6.0 }) { v =>
+                v.button("ma_1", "1d", .SetMaxAgeDays(1), seg_style(days == 1, look))
+                v.button("ma_3", "3d", .SetMaxAgeDays(3), seg_style(days == 3, look))
+                v.button("ma_7", "7d", .SetMaxAgeDays(7), seg_style(days == 7, look))
+                v.button("ma_14", "14d", .SetMaxAgeDays(14), seg_style(days == 14, look))
+                v.button("ma_30", "30d", .SetMaxAgeDays(30), seg_style(days == 30, look))
+            }
+        }
+        if s.config.swipe_limit_enabled || s.config.max_age_enabled {
+            v.row("mf_ovr_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
+                v.col("mfo_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                    v.text("mfo_lbl", "Break Rules for High Signals", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                    v.text("mfo_sub", "Let standout posts bypass the age window and hold the pause nudge.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+                }
+                v.switch("mindful_override_sw", s.config.high_signal_override, look.save) { on => .ToggleHighSignalOverride(on) }
+            }
+        }
+        v.row("mf_glow_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
+            v.col("mfg_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("mfg_lbl", "Confidence Glow", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("mfg_sub", "Subtle card glow grows brighter with higher taste confidence.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+            v.switch("mindful_glow_sw", s.config.prediction_glow_enabled, look.save) { on => .TogglePredictionGlow(on) }
         }
     }
 }

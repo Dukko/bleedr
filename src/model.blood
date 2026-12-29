@@ -146,6 +146,23 @@ pub struct Config {
     pub notify_interval_min: u64 = 30
     pub icloud_sync_enabled: bool = true
     pub config_updated_at: i64 = 0
+    pub swipe_limit_enabled: bool = true
+    pub swipe_limit_count: u64 = 20
+    pub max_age_enabled: bool = true
+    pub max_age_days: u64 = 7
+    pub high_signal_override: bool = true
+    pub prediction_glow_enabled: bool = true
+}
+
+@derive(Eq, std.Json)
+pub struct EntrySignal {
+    pub entry_id: u64 = 0
+    pub score: i64 = 0
+    pub confidence: i64 = 0
+    pub high_signal: bool = false
+    pub aged_exception: bool = false
+    pub age_days: u64 = 0
+    pub reason: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -372,6 +389,7 @@ pub struct TtrssItem {
     pub content: str = ""
     pub feed_id: i64 = 0
     pub feed_title: str = ""
+    pub updated: i64 = 0
     pub tags: Vec<str> = []
 }
 
@@ -825,6 +843,14 @@ pub struct State {
     pub icloud_status: str = ""
     pub icloud_error: str = ""
     pub icloud_last_sync_at: i64 = 0
+    pub raw_entries: Vec<Entry> = []
+    pub entry_signals: Vec<EntrySignal> = []
+    pub aged_out_count: u64 = 0
+    pub high_signal_rescued_count: u64 = 0
+    pub mindful_swipes_since_pause: u64 = 0
+    pub mindful_pause_open: bool = false
+    pub mindful_high_signal_bonus: u64 = 0
+    pub mindful_session_reads: Vec<str> = []
 }
 
 @derive(Eq)
@@ -1009,6 +1035,15 @@ pub enum Msg {
     ConfirmClearIcloudCredentials
     CancelClearIcloudCredentials
     IcloudCleared(bool, str)
+    ToggleSwipeLimit(bool)
+    SetSwipeLimitCount(u64)
+    ToggleMaxAge(bool)
+    SetMaxAgeDays(u64)
+    ToggleHighSignalOverride(bool)
+    TogglePredictionGlow(bool)
+    MindfulContinue
+    MindfulDoneForNow
+    ShowOlderEntries
 }
 
 pub fn trim_slash(raw: str) -> str {

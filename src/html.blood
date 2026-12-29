@@ -337,27 +337,23 @@ pub fn parse_blocks(html: str) -> Vec<Block> {
     blocks
 }
 
-pub fn format_date(iso: str) -> str {
-    if iso.len() < 10 || iso.byte(4) != '-' || iso.byte(7) != '-' { return "" }
-    let month_s: view str = iso[5..7]
-    let day_s: view str = iso[8..10]
-    let m = std.num.parse_u64(month_s) catch { _ => return "" }
-    let d = std.num.parse_u64(day_s) catch { _ => return "" }
-    let name = match m {
-        1 => "Jan"
-        2 => "Feb"
-        3 => "Mar"
-        4 => "Apr"
-        5 => "May"
-        6 => "Jun"
-        7 => "Jul"
-        8 => "Aug"
-        9 => "Sep"
-        10 => "Oct"
-        11 => "Nov"
-        12 => "Dec"
-        _ => return ""
+pub fn format_date(raw: str) -> str {
+    let iso = raw.trim().clone()
+    if iso.is_empty() { return "" }
+    if iso.len() >= 10 && iso.byte(4) == '-' && iso.byte(7) == '-' {
+        let month_s: view str = iso[5..7]
+        let day_s: view str = iso[8..10]
+        let m = std.num.parse_u64(month_s) catch { _ => return "" }
+        let d = std.num.parse_u64(day_s) catch { _ => return "" }
+        let name = month_short_name(m)
+        if name.is_empty() { return "" }
+        return "$name $d"
     }
+    let ms = parse_published_ms(iso)
+    if ms <= 0 { return "" }
+    let (_, m, d) = days_to_ymd(ms / MS_PER_DAY)
+    let name = month_short_name(m)
+    if name.is_empty() { return "" }
     "$name $d"
 }
 

@@ -399,6 +399,7 @@ pub fn parse_freshrss_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url
             author: item.author.clone()
+            published_at: if item.published > 0 { "${item.published}" } else { "" }
             content: html.clone()
             reading_time: estimate_mins(html)
             feed: FeedInfo { id: fid, title: ftitle }
@@ -501,6 +502,7 @@ pub fn parse_feedly_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url
             author: item.author.clone()
+            published_at: if item.published > 0 { "${item.published}" } else { "" }
             content: html.clone()
             reading_time: estimate_mins(html)
             tags: item.keywords.clone()
@@ -523,6 +525,7 @@ pub fn parse_nextcloud_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url: item.url.clone()
             author: item.author.clone()
+            published_at: if item.pubDate > 0 { "${item.pubDate}" } else { "" }
             content: item.body.clone()
             reading_time: estimate_mins(item.body)
             feed: FeedInfo { id: item.feedId, title: ftitle }
@@ -545,6 +548,7 @@ pub fn parse_ttrss_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url: item.link.clone()
             author: item.author.clone()
+            published_at: if item.updated > 0 { "${item.updated}" } else { "" }
             content: item.content.clone()
             reading_time: estimate_mins(item.content)
             tags: item.tags.clone()

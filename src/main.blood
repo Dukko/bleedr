@@ -39,6 +39,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if removed {
                     cmds.save("bleedr_usage", std.json.encode(s.usage_log))
                 }
+                if !s.entries.is_empty() {
+                    s.entry_signals = recompute_signals_keeping_age(s)
+                }
             }
             finish_boot_if_ready(mut s)
         }
@@ -217,6 +220,14 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .Refresh => refresh_stack(mut s, mut cmds)
         .LoadDemo => {
             s.demo_mode = true
+            s.raw_entries.clear()
+            s.entry_signals.clear()
+            s.aged_out_count = 0
+            s.high_signal_rescued_count = 0
+            s.mindful_pause_open = false
+            s.mindful_swipes_since_pause = 0
+            s.mindful_high_signal_bonus = 0
+            s.mindful_session_reads.clear()
             s.entries = demo_entries()
             s.total_unread = s.entries.len()
             Deck.reset(mut s.deck)
@@ -321,9 +332,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             if s.local_fetch_pending.is_empty() {
                 s.loading_entries = false
-                if s.config.sort_order is .ForYou && s.entries.len() > 1 {
-                    s.entries = sort_entries_for_you(s.entries, s, cmds.time())
-                }
+                s.raw_entries = s.entries.clone()
+                rebuild_deck_entries(mut s, cmds.time(), false)
                 s.card_shown_at = cmds.time()
                 s.last_checked_at = cmds.time()
                 let fresh = find_new_entries(s.entries, s.notif_known_ids)
@@ -1549,6 +1559,123 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.icloud_error = if !resp.error.is_empty() { resp.error } else { "Could not clear iCloud Keychain." }
             }
         }
+        .ToggleSwipeLimit(on) => {
+            s.config.swipe_limit_enabled = on
+            if !on { s.mindful_pause_open = false }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.haptic(.Light)
+        }
+        .SetSwipeLimitCount(n) => {
+            s.config.swipe_limit_count = if n < 5 { 5 } else { n }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.haptic(.Light)
+        }
+        .ToggleMaxAge(on) => {
+            s.config.max_age_enabled = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if !s.raw_entries.is_empty() {
+                rebuild_deck_entries(mut s, cmds.time(), true)
+                sync_badge(mut s, mut cmds)
+            }
+            cmds.haptic(.Light)
+        }
+        .SetMaxAgeDays(d) => {
+            s.config.max_age_days = if d < 1 { 1 } else { d }
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if !s.raw_entries.is_empty() {
+                rebuild_deck_entries(mut s, cmds.time(), true)
+                sync_badge(mut s, mut cmds)
+            }
+            cmds.haptic(.Light)
+        }
+        .ToggleHighSignalOverride(on) => {
+            s.config.high_signal_override = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if !s.raw_entries.is_empty() {
+                rebuild_deck_entries(mut s, cmds.time(), true)
+                sync_badge(mut s, mut cmds)
+            }
+            cmds.haptic(.Light)
+        }
+        .TogglePredictionGlow(on) => {
+            s.config.prediction_glow_enabled = on
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            cmds.haptic(.Light)
+        }
+        .MindfulContinue => {
+            s.mindful_pause_open = false
+            s.mindful_swipes_since_pause = 0
+            s.mindful_high_signal_bonus = 0
+            s.mindful_session_reads.clear()
+            s.card_shown_at = cmds.time()
+            cmds.haptic(.Light)
+        }
+        .MindfulDoneForNow => {
+            s.place = .Insights
+            show_toast(mut s, "Session paused — see what you read")
+            cmds.haptic(.Success)
+        }
+        .ShowOlderEntries => {
+            s.config.max_age_enabled = false
+            cmds.save("bleedr_config", std.json.encode(s.config))
+            if !s.raw_entries.is_empty() {
+                rebuild_deck_entries(mut s, cmds.time(), true)
+                sync_badge(mut s, mut cmds)
+            }
+            show_toast(mut s, "Showing all unread ages")
+            cmds.haptic(.Light)
+        }
+    }
+}
+
+priv fn recompute_signals_keeping_age(s: State) -> Vec<EntrySignal> {
+    let fresh = compute_entry_signals(s.entries, s, 0)
+    for i in 0..fresh.len() {
+        let prev = signal_for_entry(s.entry_signals, fresh[i].entry_id)
+        if prev.age_days > 0 || prev.aged_exception {
+            fresh[i].age_days = prev.age_days
+            fresh[i].aged_exception = prev.aged_exception
+        }
+    }
+    fresh
+}
+
+priv fn rebuild_deck_entries(mut s: State, now: i64, reset_deck: bool) {
+    let (filtered, sigs, aged_out, rescued) = apply_age_filter_and_signals(s.raw_entries, s, now)
+    let ordered = if s.config.sort_order is .ForYou && filtered.len() > 1 {
+        sort_entries_for_you(filtered, s, now)
+    } else {
+        move filtered
+    }
+    s.entries = move ordered
+    s.entry_signals = move sigs
+    s.aged_out_count = aged_out
+    s.high_signal_rescued_count = rescued
+    if reset_deck {
+        Deck.reset(mut s.deck)
+        reset_inline_reader(mut s)
+        s.undo_stack.clear()
+        s.mindful_pause_open = false
+    }
+}
+
+priv fn record_mindful_step(mut s: State, mut cmds: native.Cmds<Msg>, title: str, positive: bool) {
+    if s.demo_mode { return }
+    s.mindful_swipes_since_pause += 1
+    if positive && !title.trim().is_empty() && !s.mindful_session_reads.contains(title) && s.mindful_session_reads.len() < 5 {
+        s.mindful_session_reads.push(title.clone())
+    }
+    s.entry_signals = recompute_signals_keeping_age(s)
+    if s.config.swipe_limit_enabled && s.config.swipe_limit_count > 0 && s.mindful_swipes_since_pause >= s.config.swipe_limit_count && s.deck.top < s.entries.len() {
+        if should_trigger_mindful_pause(s) {
+            s.mindful_pause_open = true
+            cmds.haptic(.Light)
+        } else if s.config.high_signal_override {
+            s.mindful_high_signal_bonus += 1
+            if s.mindful_high_signal_bonus == 1 {
+                show_toast(mut s, "Pause held — high-signal post up next")
+            }
+        }
     }
 }
 
@@ -2299,20 +2426,24 @@ priv fn complete_swipe_left(mut s: State, mut cmds: native.Cmds<Msg>) {
 
 priv fn apply_loaded_entries(mut s: State, mut cmds: native.Cmds<Msg>, total: u64, move items: Vec<Entry>) {
     s.load_error = ""
+    let now = cmds.time()
     let fresh = find_new_entries(items, s.notif_known_ids)
     let was_seeded = s.notif_seeded
-    s.total_unread = if total >= items.len() { total } else { items.len() }
     s.notif_known_ids = merge_known_ids(s.notif_known_ids, items)
     s.notif_seeded = true
-    s.entries = if s.config.sort_order is .ForYou && items.len() > 1 {
-        sort_entries_for_you(items, s, cmds.time())
+    let item_len = items.len()
+    s.raw_entries = move items
+    rebuild_deck_entries(mut s, now, true)
+    s.total_unread = if s.aged_out_count > 0 {
+        s.entries.len()
+    } else if total >= item_len {
+        total
     } else {
-        move items
+        item_len
     }
-    Deck.reset(mut s.deck)
-    reset_inline_reader(mut s)
-    s.undo_stack.clear()
-    let now = cmds.time()
+    s.mindful_swipes_since_pause = 0
+    s.mindful_high_signal_bonus = 0
+    s.mindful_session_reads.clear()
     s.card_shown_at = now
     s.last_checked_at = now
     save_notif_seen(s, mut cmds)
@@ -2334,9 +2465,10 @@ priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action:
     s.card_shown_at = cmds.time()
     if !s.demo_mode {
         if s.total_unread > 0 { s.total_unread -= 1 }
-        mark_entry_read_for_source(mut s, mut cmds, entry)
+        mark_entry_read_for_source(mut s, mut cmds, entry.clone())
         sync_badge(mut s, mut cmds)
     }
+    record_mindful_step(mut s, mut cmds, entry.title, action is .Read)
     cmds.haptic(.Light)
 }
 
@@ -2371,11 +2503,12 @@ priv fn save_top_no_usage(mut s: State, mut cmds: native.Cmds<Msg>) {
     if !s.demo_mode {
         if s.total_unread > 0 { s.total_unread -= 1 }
         enqueue_save_job(mut s, mut cmds, entry.clone())
-        mark_entry_read_for_source(mut s, mut cmds, entry)
+        mark_entry_read_for_source(mut s, mut cmds, entry.clone())
         sync_badge(mut s, mut cmds)
     } else {
         show_toast(mut s, "Saved (demo mode)")
     }
+    record_mindful_step(mut s, mut cmds, entry.title, true)
     cmds.haptic(.Success)
 }
 
@@ -2489,6 +2622,8 @@ priv fn undo_last(mut s: State, mut cmds: native.Cmds<Msg>) {
     if last.action is .Skip && s.session_skipped > 0 { s.session_skipped -= 1 }
     if last.action is .Read && s.session_read > 0 { s.session_read -= 1 }
     if last.action is .Saved && s.session_saved > 0 { s.session_saved -= 1 }
+    if s.mindful_swipes_since_pause > 0 { s.mindful_swipes_since_pause -= 1 }
+    s.mindful_pause_open = false
     if last.prev_index < s.entries.len() {
         let entry = s.entries[last.prev_index].clone()
         record_usage(mut s, mut cmds, entry, "undo", 0, 0, 0)

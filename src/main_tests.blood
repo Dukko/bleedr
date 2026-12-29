@@ -1759,4 +1759,221 @@ test "settings footer displays app version and build label" {
     assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver/app_ver") == label
 }
 
+priv fn make_strong_taste_usage() -> Vec<UsageEvent> {
+    [
+        UsageEvent { id: 1, timestamp_ms: 1798400000000, action: "read_and_save", signal: 4, entry_id: 101, feed_title: "Systems Gems", domain: "sys.example", author: "Ada", tags: ["rust", "systems"] }
+        UsageEvent { id: 2, timestamp_ms: 1798400000000, action: "save", signal: 3, entry_id: 102, feed_title: "Systems Gems", domain: "sys.example", author: "Ada", tags: ["rust", "kernels"] }
+        UsageEvent { id: 3, timestamp_ms: 1798400000000, action: "read_and_save", signal: 4, entry_id: 103, feed_title: "Systems Gems", domain: "sys.example", author: "Ada", tags: ["systems"] }
+        UsageEvent { id: 4, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 201, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 5, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 202, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 6, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 203, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 7, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 204, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 8, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 205, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+    ]
+}
+
+test "mindful date parser handles iso, rfc2822, and unix timestamps" {
+    let iso = parse_published_ms("2026-12-24T10:00:00Z")
+    assert iso > 1798000000000
+    let rfc = parse_published_ms("Thu, 24 Dec 2026 10:00:00 +0000")
+    assert rfc == iso
+    let unix_s = parse_published_ms("1798106400")
+    assert unix_s == iso
+    let unix_ms = parse_published_ms("1798106400000")
+    assert unix_ms == iso
+    assert format_date("Thu, 24 Dec 2026 10:00:00 +0000") == "Dec 24"
+    assert format_date("1798106400") == "Dec 24"
+    assert parse_published_ms("") == 0
+}
+
+test "mindful prediction confidence distinguishes cold start, high signal, and low fit" {
+    let now: i64 = 1798490000000
+    let e_good = Entry {
+        id: 5001
+        title: "Rust Kernels and Systems Design"
+        url: "https://sys.example/rust-kernels"
+        author: "Ada"
+        tags: ["rust", "systems"]
+        feed: FeedInfo { id: 1, title: "Systems Gems" }
+    }
+    let e_bad = Entry {
+        id: 5002
+        title: "Celebrity Gossip Roundup"
+        url: "https://bait.example/gossip"
+        tags: ["gossip"]
+        feed: FeedInfo { id: 2, title: "Clickbait Daily" }
+    }
+
+    // Cold start returns neutral confidence
+    let cold_s = State {}
+    let cold_vec = build_taste_vector(cold_s, now)
+    let cold_sig = predict_entry_signal(e_good.clone(), cold_vec, [])
+    assert cold_sig.confidence == 0
+    assert !cold_sig.high_signal
+
+    // Strong taste history gives high positive confidence and negative low-fit confidence
+    let warm_s = State { usage_log: make_strong_taste_usage() }
+    let warm_vec = build_taste_vector(warm_s, now)
+    let warm_stats = compute_feed_stats(warm_s.usage_log)
+    let sig_good = predict_entry_signal(e_good, warm_vec, warm_stats)
+    let sig_bad = predict_entry_signal(e_bad, warm_vec, warm_stats)
+    assert sig_good.confidence >= 75
+    assert sig_good.high_signal
+    assert sig_bad.confidence <= -35
+    assert !sig_bad.high_signal
+}
+
+test "freshness window hides old posts unless high signal override rescues them" {
+    let now: i64 = parse_published_ms("2026-12-28T12:00:00Z")
+    let raw: Vec<Entry> = [
+        Entry {
+            id: 6001
+            title: "Fresh Post Today"
+            url: "https://neutral.example/fresh"
+            published_at: "2026-12-27T12:00:00Z"
+            feed: FeedInfo { id: 9, title: "Neutral Blog" }
+        }
+        Entry {
+            id: 6002
+            title: "Old Boring Gossip"
+            url: "https://bait.example/old-gossip"
+            published_at: "2026-12-10T12:00:00Z"
+            tags: ["gossip"]
+            feed: FeedInfo { id: 2, title: "Clickbait Daily" }
+        }
+        Entry {
+            id: 6003
+            title: "Old Rust Systems Deep Dive"
+            url: "https://sys.example/old-rust"
+            author: "Ada"
+            published_at: "2026-12-16T12:00:00Z"
+            tags: ["rust", "systems"]
+            feed: FeedInfo { id: 1, title: "Systems Gems" }
+        }
+        Entry {
+            id: 6004
+            title: "Dateless Evergreen Essay"
+            url: "https://neutral.example/evergreen"
+            published_at: ""
+            feed: FeedInfo { id: 9, title: "Neutral Blog" }
+        }
+    ]
+    let s_ovr = State {
+        usage_log: make_strong_taste_usage()
+        config: Config { max_age_enabled: true, max_age_days: 7, high_signal_override: true }
+    }
+    let (kept1, sigs1, aged1, rescued1) = apply_age_filter_and_signals(raw.clone(), s_ovr, now)
+    assert kept1.len() == 3
+    assert aged1 == 1
+    assert rescued1 == 1
+    assert signal_for_entry(sigs1, 6003).aged_exception
+    assert signal_for_entry(sigs1, 6003).age_days == 12
+
+    // Turning off high_signal_override hides the 12-day-old standout too
+    let s_strict = State {
+        usage_log: make_strong_taste_usage()
+        config: Config { max_age_enabled: true, max_age_days: 7, high_signal_override: false }
+    }
+    let (kept2, _, aged2, rescued2) = apply_age_filter_and_signals(raw, s_strict, now)
+    assert kept2.len() == 2
+    assert aged2 == 2
+    assert rescued2 == 0
+}
+
+test "mindful swipe limit holds pause for high signal post then reflects and continues" {
+    let entries: Vec<Entry> = [
+        Entry { id: 7001, title: "Neutral Post One", url: "https://n.test/1", feed: FeedInfo { id: 9, title: "Neutral" } }
+        Entry {
+            id: 7002
+            title: "Rust Systems Standout"
+            url: "https://sys.example/2"
+            author: "Ada"
+            tags: ["rust", "systems"]
+            feed: FeedInfo { id: 1, title: "Systems Gems" }
+        }
+        Entry { id: 7003, title: "Neutral Post Three", url: "https://n.test/3", feed: FeedInfo { id: 9, title: "Neutral" } }
+        Entry { id: 7004, title: "Neutral Post Four", url: "https://n.test/4", feed: FeedInfo { id: 9, title: "Neutral" } }
+    ]
+    let cfg = Config {
+        swipe_limit_enabled: true
+        swipe_limit_count: 1
+        high_signal_override: true
+        prediction_glow_enabled: true
+        ..sample_config_direct()
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: cfg
+        usage_log: make_strong_taste_usage()
+        raw_entries: entries.clone()
+        entries: entries.clone()
+        entry_signals: compute_entry_signals(entries.clone(), State { usage_log: make_strong_taste_usage() }, 0)
+        total_unread: 4
+        card_shown_at: 1000
+    }, draw, on)
+
+    // Swipe right on neutral post 1 -> hits limit 1, but post 2 is high signal so pause is HELD
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert !t.app.state.mindful_pause_open
+    assert t.app.state.mindful_high_signal_bonus == 1
+    assert t.has("root/main/tabs/stack/stack_page/deck/card_7002/card_clip/body/copy/meta_row/signal_exc_pill")
+
+    // Swipe right on post 2 -> post 3 is neutral, so gentle pause card opens with reflection list
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t.app.state.mindful_pause_open
+    assert t.has("root/main/tabs/stack/stack_page/pause_wrap/pause_card")
+    assert t.has("root/main/tabs/stack/stack_page/pause_wrap/pause_card/p_reflect/pr_item_0")
+
+    // Keep Reading resets stretch counter and resumes deck
+    t.tap("root/main/tabs/stack/stack_page/pause_wrap/pause_card/pause_continue")
+    assert !t.app.state.mindful_pause_open
+    assert t.app.state.mindful_swipes_since_pause == 0
+    assert t.has("root/main/tabs/stack/stack_page/deck/card_7003")
+
+    // Swipe left on post 3 -> triggers pause again; Done for Now moves to Insights
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    assert t.app.state.mindful_pause_open
+    t.tap("root/main/tabs/stack/stack_page/pause_wrap/pause_card/pause_done")
+    assert t.app.state.place is .Insights
+}
+
+test "mindful settings controls update config and legacy json gets mindful defaults" {
+    let legacy = "{\"miniflux_url\":\"https://mf.legacy\",\"miniflux_api_key\":\"k123\"}"
+    let cfg = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert cfg.swipe_limit_enabled
+    assert cfg.swipe_limit_count == 20
+    assert cfg.max_age_enabled
+    assert cfg.max_age_days == 7
+    assert cfg.high_signal_override
+    assert cfg.prediction_glow_enabled
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_lim_presets/ml_15")
+    assert t.app.state.config.swipe_limit_count == 15
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_age_presets/ma_3")
+    assert t.app.state.config.max_age_days == 3
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_ovr_row/mindful_override_sw", false)
+    assert !t.app.state.config.high_signal_override
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_glow_row/mindful_glow_sw", false)
+    assert !t.app.state.config.prediction_glow_enabled
+}
+
 
