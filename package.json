@@ -1,6 +1,6 @@
 {
   "name": "bleedr",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "index.js",
   "scripts": {
     "start": "expo start",
@@ -9,7 +9,9 @@
     "web": "blood-native web",
     "test": "blood-native test",
     "doctor": "blood-native doctor",
-    "collector": "node collector/server.mjs"
+    "collector": "node collector/server.mjs",
+    "version:check": "node scripts/bump-version.mjs check",
+    "version:bump": "node scripts/bump-version.mjs"
   },
   "dependencies": {
     "blood-native": "^0.2.1",

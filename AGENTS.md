@@ -121,3 +121,19 @@ test "the total counts notes" {
 ```
 
 `native.Test.open<State, Msg>(State {}, draw, on)` gives a phone you can `tap("page/save")`, `type_text(path, "milk")`, `wait(300.0)`, `reply("http", 200, body)`, `open_tab("tabs/home")`, `open_link(url)`, `leave()` and `come_back()`. `emit(module, event, body)` sends the event of a module, `view_event(path, event, json)` the event of a native view. Then read `t.text(path)`, `t.has(path)` and `t.app.state`. `t.sketch()` is the whole view tree as text: `assert t.sketch() == ""` fails and prints it.
+
+## Versioning & Releases
+
+The iOS app and MCP server (`cloudflare/` + `collector/`) stay on the same **lockstep SemVer** version. During TestFlight pre-launch, bump **patch** versions (`1.0.1`, `1.0.2`, ...) with monotonically increasing iOS build numbers.
+
+```sh
+npm run version:bump -- patch   # bumps all 8 targets + increments build number
+npm run version:check           # verifies zero version drift across all 8 targets
+```
+
+Release checklist:
+1. Run `npm run version:bump -- patch` (or `minor` / `major` / `build` / `set X.Y.Z [build]`).
+2. Add a section to `CHANGELOG.md` for the new version & build number.
+3. Verify `npm run version:check`, `npm test`, `npm --prefix cloudflare test`, and `node --check collector/server.mjs`.
+4. Commit and push to the active branch, then create and push an annotated tag: `git tag -a vX.Y.Z -m "Bleedr vX.Y.Z (build N)" && git push origin vX.Y.Z`.
+

@@ -1737,4 +1737,26 @@ test "legacy config json without icloud fields decodes with defaults" {
     assert cfg.config_updated_at == 0
 }
 
+test "settings footer displays app version and build label" {
+    let label = app_version_label()
+    assert label.starts_with("Bleedr v")
+    assert label.contains(APP_VERSION)
+    assert label.contains(APP_BUILD)
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+    }, draw, on)
+    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver/app_ver") == label
+}
+
 
