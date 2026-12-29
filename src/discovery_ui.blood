@@ -81,7 +81,7 @@ priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look:
                 draw_feeds_for_you_section(s, recs, mut v, look)
             }
             v.col("disc_right", native.Style { flex: 1.0, gap: 14.0 }) { v =>
-                draw_agent_picks_section(s, pending_agents, mut v, look)
+                draw_agent_picks_section(s, pending_agents, resolved.len(), mut v, look)
                 draw_cited_sources_section(cited, mut v, look)
                 if !noisy.is_empty() {
                     draw_noisy_feeds_card("hygiene_card", s, noisy, mut v, look)
@@ -89,7 +89,7 @@ priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look:
             }
         }
     } else {
-        draw_agent_picks_section(s, pending_agents, mut v, look)
+        draw_agent_picks_section(s, pending_agents, resolved.len(), mut v, look)
         draw_feeds_for_you_section(s, recs, mut v, look)
         draw_cited_sources_section(cited, mut v, look)
         if !noisy.is_empty() {
@@ -146,7 +146,7 @@ priv fn draw_topic_seed_card(s: State, cold_start: bool, signal_count: u64, mut 
     }
 }
 
-priv fn draw_agent_picks_section(s: State, picks: Vec<AgentSuggestion>, mut v: native.View<Msg>, look: Look) {
+priv fn draw_agent_picks_section(s: State, picks: Vec<AgentSuggestion>, signal_count: u64, mut v: native.View<Msg>, look: Look) {
     let mcp_configured = s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready()
     if picks.is_empty() && !mcp_configured { return }
     v.col("agent_card", native.Style {
@@ -167,12 +167,18 @@ priv fn draw_agent_picks_section(s: State, picks: Vec<AgentSuggestion>, mut v: n
                 }
             }
         }
-        if !s.suggestions_error.is_empty() {
-            v.text("ag_err", s.suggestions_error, native.Style { font_size: 12.0, color: look.muted })
-        }
         if picks.is_empty() {
-            v.text("ag_empty", "Connect Claude, Cursor, or another MCP client to call suggest_feeds or suggest_articles — curated web picks appear here automatically.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            if !s.suggestions_error.is_empty() {
+                v.text("ag_err", s.suggestions_error, native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            } else if signal_count < 5 {
+                v.text("ag_empty", "Still learning your taste ($signal_count signals so far). Keep swiping, then connect Claude, Cursor, or another MCP client to send picks here via suggest_feeds or suggest_articles.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            } else {
+                v.text("ag_empty", "No agent picks yet. Ask Claude, Cursor, or another connected MCP client to review your taste profile and drop picks here via suggest_feeds or suggest_articles.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+            }
         } else {
+            if !s.suggestions_error.is_empty() {
+                v.text("ag_err", s.suggestions_error, native.Style { font_size: 12.0, color: look.muted })
+            }
             for i in 0..picks.len() {
                 let item = picks[i].clone()
                 let is_article = item.kind == "article"

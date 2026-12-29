@@ -1214,6 +1214,15 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.loading_suggestions = false
             s.suggestions_loaded = true
             if !ok {
+                if status == 404 {
+                    s.agent_suggestions.clear()
+                    s.suggestions_error = if s.config.mcp_mode is .SelfHosted {
+                        "Update your self-hosted Bleedr MCP server to enable Agent Picks."
+                    } else {
+                        ""
+                    }
+                    return
+                }
                 s.suggestions_error = if status > 0 { "Couldn't load Agent Picks (HTTP $status)" } else { "Couldn't reach MCP endpoint for Agent Picks" }
                 return
             }

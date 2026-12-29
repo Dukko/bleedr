@@ -1283,6 +1283,53 @@ test "agent picks load from suggestions endpoint and report subscribe/dismiss fe
     assert saw_fb
 }
 
+test "agent picks 404 shows friendly empty state on cloud and update hint on self-hosted" {
+    let cloud_cfg = Config {
+        mcp_mode: .BleedrCloud
+        cloud_mcp_url: "https://bleedr.drukhal.dev/u/abc/mcp"
+        telemetry_enabled: true
+        ..sample_config_direct()
+    }
+    let tc = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        place: .Stack
+        config: cloud_cfg
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    tc.open_tab("root/main/tabs/discover")
+    tc.reply("http", 404, "{\"ok\":false,\"error\":\"Not found\"}")
+    assert tc.app.state.suggestions_error.is_empty()
+    assert tc.app.state.agent_suggestions.is_empty()
+    let empty_txt = tc.text("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_empty")
+    assert empty_txt.contains("Still learning your taste")
+
+    let ts = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        place: .Stack
+        config: sample_config_direct()
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    ts.open_tab("root/main/tabs/discover")
+    ts.reply("http", 404, "{\"ok\":false,\"error\":\"Not found\"}")
+    assert ts.app.state.suggestions_error.contains("Update your self-hosted Bleedr MCP server")
+    assert ts.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_err")
+    assert !ts.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_empty")
+}
+
 test "reader mark as read before 25% counts positive, teaches reading speed, and adapts next estimate" {
     let long_entry = Entry {
         id: 3001
