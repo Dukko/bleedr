@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.9"
+            build: "19"
+            date: "Dec 29, 2026"
+            headline: "Rich Substack & newsletter formatting"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Clean Substack Parsing"
+                    detail: "Preserves line and paragraph breaks from <br> tags, renders bold, italic, and inline code, turns *** dividers into rules, keeps nested quotes and bullets intact, targets Substack article bodies, and strips Subscribe boilerplate."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.8"
             build: "18"
             date: "Dec 29, 2026"

@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.9] - 2026-12-29 (Build 19)
+
+### Fixed
+- **Substack & Newsletter Formatting:** Preserves `<br>` line breaks and `<br><br>` paragraph breaks (with tight line spacing on iOS), renders inline `<strong>`/`<b>`, `<em>`/`<i>`, and `<code>` styles in both native iOS Reader and non-iOS views, turns `***`/`---`/`___` text dividers into horizontal rules, keeps nested `<p>` tags inside `<blockquote>` and `<li>` as quotes/bullets, italicizes `<figcaption>` captions, targets Substack's `body markup` / `available-content` containers during full-article extraction, and strips standalone Substack Subscribe widgets, buttons, and UFI chrome without dropping normal sentences or outbound links.
+
 ## [1.0.8] - 2026-12-29 (Build 18)
 
 ### Fixed

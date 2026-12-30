@@ -114,6 +114,9 @@ pub struct LinkPressPayload {
 pub struct SelectableRunDto {
     pub text: str
     pub url: str = ""
+    pub bold: bool = false
+    pub italic: bool = false
+    pub code: bool = false
 }
 
 @derive(std.Json)

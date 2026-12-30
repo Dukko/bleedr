@@ -303,9 +303,9 @@ priv fn draw_reader_toolbar(s: State, entry: Entry, is_inline: bool, mut v: nati
     }
 }
 
-priv fn block_has_links(b: Block) -> bool {
+priv fn block_has_rich_runs(b: Block) -> bool {
     for r in b.runs {
-        if !r.url.is_empty() { return true }
+        if !r.url.is_empty() || r.bold || r.italic || r.code { return true }
     }
     false
 }
@@ -339,7 +339,7 @@ priv fn block_to_dto(b: Block) -> SelectableBlockDto {
         }
     } else {
         for r in b.runs {
-            runs.push(SelectableRunDto { text: r.text.clone(), url: r.url.clone() })
+            runs.push(SelectableRunDto { text: r.text.clone(), url: r.url.clone(), bold: r.bold, italic: r.italic, code: r.code })
         }
     }
     SelectableBlockDto { kind, runs }
@@ -359,18 +359,25 @@ priv fn draw_selectable_plain(key: str, text: str, base_style: native.Style, mut
 }
 
 priv fn draw_rich_text(key: str, b: Block, base_style: native.Style, mut v: native.View<Msg>, look: Look) {
-    if !block_has_links(b) {
+    if !block_has_rich_runs(b) {
         draw_selectable_plain(key, b.text, base_style, mut v)
     } else {
         v.rich(key, base_style) { v =>
             v.set_bool(v.parent(), native.K_SELECTABLE, true)
             for ri in 0..b.runs.len() {
                 let r = b.runs[ri].clone()
+                let span_font: native.Font = if r.code { .Mono } else { base_style.font }
+                let span_weight: native.Weight = if r.bold { .Bold } else { base_style.weight }
+                let span_italic: bool = r.italic || base_style.italic
                 if r.url.is_empty() {
-                    v.raw("r_$ri", r.text)
+                    if !r.bold && !r.italic && !r.code {
+                        v.raw("r_$ri", r.text)
+                    } else {
+                        v.span("r_$ri", r.text, native.Style { font: span_font, weight: span_weight, italic: span_italic })
+                    }
                 } else {
                     let href = r.url.clone()
-                    v.native("r_$ri", "VirtualText", "{\"isPressable\":true}", native.Style { color: look.reader, line: .Under }) { v =>
+                    v.native("r_$ri", "VirtualText", "{\"isPressable\":true}", native.Style { font: span_font, weight: span_weight, italic: span_italic, color: look.reader, line: .Under }) { v =>
                         v.on_event("onTouchStart") { move e => .LinkTouchStart(move e.body) }
                         v.on_event("onTouchEnd") { move e => .LinkTouchEnd(href.clone(), move e.body) }
                         v.raw("t", r.text)

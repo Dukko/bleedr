@@ -2258,5 +2258,85 @@ test "rss media content and miniflux entry enclosures supply hero images" {
     assert t.has("root/reader/reader_scroll/enc_hero")
 }
 
+test "substack rss preserves br breaks, bold/italic/code, rules, and strips subscribe button" {
+    let rss = "<p class=\"button-wrapper\" data-component-name=\"ButtonCreateButton\"><a class=\"button primary\" href=\"https://importai.substack.com/subscribe?\"><span>Subscribe now</span></a></p><p><strong>AI Science startup converts a quantum conjecture into a theorem:<br></strong><em>&#8230;An evocative taste of the singularity&#8230;<br></em>Para 1<br>    Sentence 2<br><br><strong>What they did: </strong>Quote with <code>Lean</code> proof.<br><br>***<br><br>Next section</p>"
+    let blocks = parse_blocks(rss)
+    assert blocks.len() == 4
+    assert blocks[0].kind is .Paragraph
+    assert !blocks[0].text.contains("Subscribe")
+    assert blocks[0].runs.len() == 3
+    assert blocks[0].runs[0].bold
+    assert blocks[0].runs[0].text == "AI Science startup converts a quantum conjecture into a theorem:\n"
+    assert blocks[0].runs[1].italic
+    assert blocks[0].runs[1].text == "…An evocative taste of the singularity…\n"
+    assert !blocks[0].runs[2].bold && !blocks[0].runs[2].italic
+    assert blocks[0].runs[2].text == "Para 1\nSentence 2"
+    assert blocks[1].kind is .Paragraph
+    assert blocks[1].runs[0].bold
+    assert blocks[1].runs[0].text == "What they did: "
+    assert blocks[1].runs[1].text == "Quote with "
+    assert blocks[1].runs[2].code
+    assert blocks[1].runs[2].text == "Lean"
+    assert blocks[1].runs[3].text == " proof."
+    assert blocks[2].kind is .Rule
+    assert blocks[3].kind is .Paragraph
+    assert blocks[3].text == "Next section"
+}
+
+test "boilerplate cta filter strips standalone subscribe but preserves sentences and links" {
+    let html = "<p>Subscribe</p><p>If you'd like to support this, please subscribe.</p><p class=\"button-wrapper\"><a href=\"https://arxiv.org/abs/1234\">Read the paper</a></p><p>Share this post</p>"
+    let blocks = parse_blocks(html)
+    assert blocks.len() == 2
+    assert blocks[0].text == "If you'd like to support this, please subscribe."
+    assert blocks[1].text == "Read the paper"
+    assert blocks[1].runs.len() == 1
+    assert blocks[1].runs[0].url == "https://arxiv.org/abs/1234"
+}
+
+test "nested paragraphs in blockquote and li keep container kind and inline styles serialize" {
+    let html = "<blockquote><p>Quoted 1</p><p>Quoted 2</p></blockquote><ul><li><p>Item 1</p></li></ul><p>Use <code>foo()</code> now.</p>"
+    let blocks = parse_blocks(html)
+    assert blocks.len() == 4
+    assert blocks[0].kind is .Quote
+    assert blocks[0].text == "Quoted 1"
+    assert blocks[1].kind is .Quote
+    assert blocks[1].text == "Quoted 2"
+    assert blocks[2].kind is .Bullet
+    assert blocks[2].text == "Item 1"
+    assert blocks[3].runs[1].code
+    assert blocks[3].runs[1].text == "foo()"
+    let props = encode_selectable_props(
+        "serif",
+        18.0,
+        native.rgb(0x16090C),
+        native.rgb(0x666666),
+        native.rgb(0x882222),
+        [
+            SelectableBlockDto {
+                kind: "paragraph"
+                runs: [
+                    SelectableRunDto { text: "Bold", url: "", bold: true }
+                    SelectableRunDto { text: "Ital", url: "", italic: true }
+                    SelectableRunDto { text: "Code", url: "", code: true }
+                ]
+            }
+        ]
+    )
+    assert props.contains("\\\"bold\\\":true")
+    assert props.contains("\\\"italic\\\":true")
+    assert props.contains("\\\"code\\\":true")
+}
+
+test "extract_article_html targets substack body markup and strips header, widget, and ufi" {
+    let page = "<html><body><article class=\"typography newsletter-post post\"><div class=\"post-header\"><h1>Dup Header Title</h1></div><div class=\"available-content\"><div class=\"body markup\" dir=\"auto\"><p>Welcome to Import AI, a newsletter about AI research with enough real words in the article body to comfortably pass the extraction length check.</p><div class=\"subscribe-widget\" data-component-name=\"SubscribeWidget\"><div class=\"inner\"><form><button>Subscribe</button></form></div></div><p><strong>Key Finding:</strong> Quantum proof verified by Lean.</p></div></div><div class=\"post-ufi\"><div>79</div><div>56</div></div></article></body></html>"
+    let extracted = extract_article_html(page)
+    assert extracted.contains("Welcome to Import AI")
+    assert extracted.contains("Key Finding:")
+    assert !extracted.contains("Dup Header Title")
+    assert !extracted.contains("SubscribeWidget")
+    assert !extracted.contains("post-ufi")
+}
+
+
 
 

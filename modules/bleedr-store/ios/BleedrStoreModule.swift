@@ -245,6 +245,9 @@ public final class BleedrStoreModule: Module {
 private struct SelectableRunPayload: Decodable {
   let text: String
   let url: String
+  let bold: Bool?
+  let italic: Bool?
+  let code: Bool?
 }
 
 private struct SelectableBlockPayload: Decodable {
@@ -315,88 +318,145 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
     let blockCount = section.blocks.count
 
     for (idx, block) in section.blocks.enumerated() {
-      let font: UIFont
+      let blockFamily: String
+      let blockSize: CGFloat
+      let blockBold: Bool
+      let blockItalic: Bool
       let color: UIColor
       let lineHeight: CGFloat
       let isBullet = block.kind == "bullet"
       let spacingBefore: CGFloat = (block.kind == "heading" && idx > 0) ? 10.0 : 0.0
+      let endSpacing: CGFloat = (idx < blockCount - 1) ? 14.0 : 0.0
 
       switch block.kind {
       case "title":
-        font = Self.makeFont(family: "serif", size: 26.0, bold: true, italic: false)
+        blockFamily = "serif"
+        blockSize = 26.0
+        blockBold = true
+        blockItalic = false
         color = inkColor
         lineHeight = 33.0
       case "meta":
-        font = Self.makeFont(family: "sans", size: 13.0, bold: false, italic: false)
+        blockFamily = "sans"
+        blockSize = 13.0
+        blockBold = false
+        blockItalic = false
         color = mutedColor
         lineHeight = 18.0
       case "heading":
-        let sz = baseSize + 4.0
-        font = Self.makeFont(family: section.font, size: sz, bold: true, italic: false)
+        blockFamily = section.font
+        blockSize = baseSize + 4.0
+        blockBold = true
+        blockItalic = false
         color = inkColor
-        lineHeight = sz * 1.32
+        lineHeight = blockSize * 1.32
       case "quote":
-        let sz = max(baseSize - 0.5, 10.0)
-        font = Self.makeFont(family: section.font, size: sz, bold: false, italic: true)
+        blockFamily = section.font
+        blockSize = max(baseSize - 0.5, 10.0)
+        blockBold = false
+        blockItalic = true
         color = mutedColor
-        lineHeight = sz * 1.5
+        lineHeight = blockSize * 1.5
       case "code":
-        font = Self.makeFont(family: "mono", size: 13.0, bold: false, italic: false)
+        blockFamily = "mono"
+        blockSize = 13.0
+        blockBold = false
+        blockItalic = false
         color = inkColor
         lineHeight = 20.0
       case "bullet":
-        font = Self.makeFont(family: section.font, size: baseSize, bold: false, italic: false)
+        blockFamily = section.font
+        blockSize = baseSize
+        blockBold = false
+        blockItalic = false
         color = bodyInkColor
         lineHeight = baseSize * 1.52
       default:
-        font = Self.makeFont(family: section.font, size: baseSize, bold: false, italic: false)
+        blockFamily = section.font
+        blockSize = baseSize
+        blockBold = false
+        blockItalic = false
         color = bodyInkColor
         lineHeight = baseSize * 1.56
       }
 
-      let paragraphStyle = NSMutableParagraphStyle()
-      paragraphStyle.minimumLineHeight = lineHeight
-      paragraphStyle.maximumLineHeight = lineHeight
-      paragraphStyle.paragraphSpacingBefore = spacingBefore
-      paragraphStyle.paragraphSpacing = (idx < blockCount - 1) ? 14.0 : 0.0
-      if isBullet {
-        paragraphStyle.firstLineHeadIndent = 4.0
-        paragraphStyle.headIndent = 18.0
-      }
-
-      let baselineOffset = max(0.0, (lineHeight - font.lineHeight) / 4.0)
-      let baseAttrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: color,
-        .paragraphStyle: paragraphStyle,
-        .baselineOffset: baselineOffset
-      ]
+      let blockAttr = NSMutableAttributedString()
 
       if isBullet {
         let bulletFont = Self.makeFont(family: "sans", size: baseSize, bold: true, italic: false)
+        let bulletBaseline = max(0.0, (lineHeight - bulletFont.lineHeight) / 4.0)
         let bulletAttrs: [NSAttributedString.Key: Any] = [
           .font: bulletFont,
           .foregroundColor: linkColor,
-          .paragraphStyle: paragraphStyle,
-          .baselineOffset: baselineOffset
+          .baselineOffset: bulletBaseline
         ]
-        attributed.append(NSAttributedString(string: "• ", attributes: bulletAttrs))
+        blockAttr.append(NSAttributedString(string: "• ", attributes: bulletAttrs))
       }
 
+      var lastFont = Self.makeFont(family: blockFamily, size: blockSize, bold: blockBold, italic: blockItalic)
       for run in block.runs {
         if run.text.isEmpty { continue }
-        var attrs = baseAttrs
+        let isInlineCode = (run.code ?? false) && block.kind != "code"
+        let runBold = blockBold || (run.bold ?? false)
+        let runItalic = blockItalic || (run.italic ?? false)
+        let runFamily = isInlineCode ? "mono" : blockFamily
+        let runSize = isInlineCode ? max(baseSize - 2.0, 12.0) : blockSize
+        let runFont = Self.makeFont(family: runFamily, size: runSize, bold: runBold, italic: runItalic)
+        lastFont = runFont
+        let runBaseline = max(0.0, (lineHeight - runFont.lineHeight) / 4.0)
+        var attrs: [NSAttributedString.Key: Any] = [
+          .font: runFont,
+          .foregroundColor: color,
+          .baselineOffset: runBaseline
+        ]
+        if isInlineCode {
+          attrs[.backgroundColor] = mutedColor.withAlphaComponent(0.14)
+        }
         if !run.url.isEmpty, let parsedUrl = URL(string: run.url) {
           attrs[.link] = parsedUrl
           attrs[.foregroundColor] = linkColor
           attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
         }
-        attributed.append(NSAttributedString(string: run.text, attributes: attrs))
+        blockAttr.append(NSAttributedString(string: run.text, attributes: attrs))
       }
 
       if idx < blockCount - 1 {
-        attributed.append(NSAttributedString(string: "\n", attributes: baseAttrs))
+        let nlBaseline = max(0.0, (lineHeight - lastFont.lineHeight) / 4.0)
+        blockAttr.append(NSAttributedString(string: "\n", attributes: [
+          .font: lastFont,
+          .foregroundColor: color,
+          .baselineOffset: nlBaseline
+        ]))
       }
+
+      let nsStr = blockAttr.string as NSString
+      let totalLen = nsStr.length
+      if totalLen > 0 {
+        var lineRanges: [NSRange] = []
+        var cursor = 0
+        while cursor < totalLen {
+          let range = nsStr.lineRange(for: NSRange(location: cursor, length: 0))
+          lineRanges.append(range)
+          let next = range.location + range.length
+          if next <= cursor { break }
+          cursor = next
+        }
+        let lineCount = lineRanges.count
+        for (lineIdx, lineRange) in lineRanges.enumerated() {
+          let pStyle = NSMutableParagraphStyle()
+          pStyle.minimumLineHeight = lineHeight
+          pStyle.maximumLineHeight = lineHeight
+          pStyle.paragraphSpacingBefore = (lineIdx == 0) ? spacingBefore : 0.0
+          pStyle.paragraphSpacing = (lineIdx == lineCount - 1) ? endSpacing : 0.0
+          if isBullet {
+            pStyle.firstLineHeadIndent = (lineIdx == 0) ? 4.0 : 18.0
+            pStyle.headIndent = 18.0
+          }
+          blockAttr.addAttribute(.paragraphStyle, value: pStyle, range: lineRange)
+        }
+      }
+
+      attributed.append(blockAttr)
     }
 
     textView.tintColor = linkColor

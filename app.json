@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bleedr",
     "slug": "bleedr",
-    "version": "1.0.8",
+    "version": "1.0.9",
     "scheme": "bleedr",
     "platforms": [
       "ios",
@@ -13,7 +13,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.drukhal.bleedr",
-      "buildNumber": "18",
+      "buildNumber": "19",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
