@@ -13,13 +13,19 @@ pub enum FeedSource { Miniflux, FreshRss, Feedbin, Feedly, BazQux, TheOldReader,
 pub enum SaveMode { DirectKarakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden, MinifluxIntegration, LocalShare }
 
 @derive(Copy, Eq, std.Json)
-pub enum SortOrder { Newest, Oldest }
+pub enum SortOrder { Newest, Oldest, ForYou }
 
 @derive(Copy, Eq, std.Json)
 pub enum ReaderFont { Serif, Sans }
 
 @derive(Copy, Eq, std.Json)
-pub enum TabPlace { Stack, Insights, Settings }
+pub enum TabPlace { Stack, Discover, Insights, Settings }
+
+@derive(Copy, Eq, std.Json)
+pub enum FeedTier { ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
+
+@derive(Copy, Eq, std.Json)
+pub enum FeedFilter { All, ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
 
 @derive(Copy, Eq, std.Json)
 pub enum JobKind {
@@ -42,6 +48,19 @@ pub enum JobKind {
     ReadeckSave
     LinkwardenSave
     MinifluxSave
+    SubscribeMiniflux
+    SubscribeFeedbin
+    SubscribeGReader
+    SubscribeNextcloud
+    SubscribeFeedly
+    SubscribeTtrss
+    UnsubscribeMiniflux
+    UnsubscribeFeedbin
+    UnsubscribeGReader
+    UnsubscribeNextcloud
+    UnsubscribeFeedly
+    UnsubscribeTtrss
+    ReportSuggestionFeedback
     ReportUsage
 }
 
@@ -50,6 +69,76 @@ pub enum UndoAction { Skip, Read, Saved }
 
 @derive(Copy, Eq)
 pub enum SwipeOutcome { None, Left, Right, Up }
+
+@derive(Copy, Eq, std.Json)
+pub enum NotifPermission { Unknown, Granted, Denied, Unavailable }
+
+@derive(Eq, std.Json)
+pub struct NotifSeen {
+    pub seeded: bool = false
+    pub ids: Vec<u64> = []
+}
+
+@derive(std.Json)
+pub struct NotifStatusResp {
+    pub status: str = ""
+    pub canAskAgain: bool = true
+    pub backgroundAvailable: bool = false
+}
+
+@derive(std.Json)
+pub struct NotifTestResp {
+    pub ok: bool = false
+    pub status: str = ""
+}
+
+@derive(std.Json)
+pub struct TouchPoint {
+    pub pageX: f32 = 0.0
+    pub pageY: f32 = 0.0
+}
+
+@derive(std.Json)
+pub struct TouchPayload {
+    pub changedTouches: Vec<TouchPoint> = []
+    pub pageX: f32 = 0.0
+    pub pageY: f32 = 0.0
+}
+
+@derive(std.Json)
+pub struct LinkPressPayload {
+    pub url: str = ""
+}
+
+@derive(std.Json)
+pub struct SelectableRunDto {
+    pub text: str
+    pub url: str = ""
+    pub bold: bool = false
+    pub italic: bool = false
+    pub code: bool = false
+}
+
+@derive(std.Json)
+pub struct SelectableBlockDto {
+    pub kind: str
+    pub runs: Vec<SelectableRunDto> = []
+}
+
+@derive(std.Json)
+pub struct SelectableSectionDto {
+    pub font: str
+    pub size: f32
+    pub ink: u32
+    pub muted: u32
+    pub link: u32
+    pub blocks: Vec<SelectableBlockDto> = []
+}
+
+@derive(std.Json)
+pub struct SelectablePropsDto {
+    pub payload: str
+}
 
 @derive(Eq, std.Json)
 pub struct Config {
@@ -97,6 +186,96 @@ pub struct Config {
     pub sort_order: SortOrder = .Newest
     pub reader_font: ReaderFont = .Serif
     pub reader_size: f32 = 18.0
+    pub reader_wpm: u64 = 250
+    pub reader_wpm_samples: u64 = 0
+    pub show_discover_tab: bool = true
+    pub notifications_enabled: bool = false
+    pub badge_enabled: bool = true
+    pub notify_interval_min: u64 = 30
+    pub icloud_sync_enabled: bool = true
+    pub config_updated_at: i64 = 0
+    pub swipe_limit_enabled: bool = true
+    pub swipe_limit_count: u64 = 20
+    pub max_age_enabled: bool = true
+    pub max_age_days: u64 = 7
+    pub high_signal_override: bool = true
+    pub prediction_glow_enabled: bool = true
+    pub hemo_mode: bool = false
+    pub last_seen_version: str = ""
+    pub auto_fetch_full: bool = false
+}
+
+@derive(Eq, std.Json)
+pub struct EntrySignal {
+    pub entry_id: u64 = 0
+    pub score: i64 = 0
+    pub confidence: i64 = 0
+    pub high_signal: bool = false
+    pub aged_exception: bool = false
+    pub age_days: u64 = 0
+    pub reason: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct CloudCredentials {
+    pub updated_at: i64 = 0
+    pub feed_source: FeedSource = .Miniflux
+    pub miniflux_url: str = ""
+    pub miniflux_api_key: str = ""
+    pub freshrss_url: str = ""
+    pub freshrss_user: str = ""
+    pub freshrss_pass: str = ""
+    pub feedbin_email: str = ""
+    pub feedbin_pass: str = ""
+    pub feedly_token: str = ""
+    pub bazqux_user: str = ""
+    pub bazqux_pass: str = ""
+    pub oldreader_user: str = ""
+    pub oldreader_pass: str = ""
+    pub nextcloud_url: str = ""
+    pub nextcloud_user: str = ""
+    pub nextcloud_pass: str = ""
+    pub ttrss_url: str = ""
+    pub ttrss_user: str = ""
+    pub ttrss_pass: str = ""
+    pub local_feeds: Vec<str> = []
+    pub save_mode: SaveMode = .DirectKarakeep
+    pub karakeep_url: str = ""
+    pub karakeep_api_key: str = ""
+    pub readwise_token: str = ""
+    pub raindrop_token: str = ""
+    pub wallabag_url: str = ""
+    pub wallabag_client_id: str = ""
+    pub wallabag_client_secret: str = ""
+    pub wallabag_user: str = ""
+    pub wallabag_pass: str = ""
+    pub readeck_url: str = ""
+    pub readeck_api_key: str = ""
+    pub linkwarden_url: str = ""
+    pub linkwarden_api_key: str = ""
+    pub telemetry_url: str = ""
+    pub telemetry_token: str = ""
+    pub telemetry_enabled: bool = true
+    pub mcp_mode: McpMode = .BleedrCloud
+    pub cloud_mcp_base: str = "https://bleedr.drukhal.dev"
+    pub cloud_mcp_url: str = ""
+    pub cloud_mcp_token: str = ""
+}
+
+@derive(std.Json)
+pub struct IcloudLoadResp {
+    pub ok: bool = false
+    pub available: bool = false
+    pub found: bool = false
+    pub payload: str = ""
+    pub error: str = ""
+}
+
+@derive(std.Json)
+pub struct IcloudWriteResp {
+    pub ok: bool = false
+    pub available: bool = false
+    pub error: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -104,6 +283,13 @@ pub struct FeedInfo {
     pub id: u64 = 0
     pub title: str = ""
     pub site_url: str = ""
+    pub feed_url: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct Enclosure {
+    pub url: str = ""
+    pub mime_type: str = ""
 }
 
 @derive(Eq, std.Json)
@@ -120,7 +306,73 @@ pub struct Entry {
     pub reading_time: u64 = 0
     pub starred: bool = false
     pub tags: Vec<str> = []
+    pub enclosures: Vec<Enclosure> = []
     pub feed: FeedInfo = FeedInfo {}
+}
+
+pub fn media_proxy_base(cfg: Config) -> str {
+    if cfg.feed_source is .Miniflux && cfg.miniflux_ready() {
+        return trim_slash(cfg.miniflux_url)
+    }
+    ""
+}
+
+pub fn has_image_ext(url: str) -> bool {
+    let low = ascii_lower_str(url)
+    let path_end: u64 = low.len()
+    for i in 0..low.len() {
+        let b = low.byte(i)
+        if b == '?' || b == '#' {
+            path_end = i
+            break
+        }
+    }
+    let path_v: view str = low[0..path_end]
+    let path = path_v.to_owned()
+    path.ends_with(".jpg") || path.ends_with(".jpeg") || path.ends_with(".png") || path.ends_with(".webp") || path.ends_with(".gif") || path.ends_with(".avif")
+}
+
+pub fn entry_enclosure_image(entry: Entry, proxy_base: str) -> str {
+    for enc in entry.enclosures {
+        let mime = ascii_lower_str(enc.mime_type)
+        if mime.starts_with("image/") || has_image_ext(enc.url) {
+            let norm = normalize_image_url(enc.url, entry.url, proxy_base)
+            if !norm.is_empty() { return norm }
+        }
+    }
+    ""
+}
+
+pub fn origin_of(url: str) -> str {
+    let u = url.trim()
+    let scheme: str = if u.starts_with("https://") {
+        "https://"
+    } else if u.starts_with("http://") {
+        "http://"
+    } else {
+        return ""
+    }
+    let start = scheme.len()
+    let end = u.len()
+    for i in start..u.len() {
+        let b = u.byte(i)
+        if b == '/' || b == '?' || b == '#' {
+            end = i
+            break
+        }
+    }
+    if end <= start { return "" }
+    let host_v: view str = u[start..end]
+    let host = host_v.to_owned()
+    "$scheme$host"
+}
+
+pub fn same_root_domain(a: str, b: str) -> bool {
+    let da = ascii_lower_str(domain_of(a))
+    let db = ascii_lower_str(domain_of(b))
+    if da.is_empty() || db.is_empty() { return false }
+    if da == db { return true }
+    da.ends_with(".$db") || db.ends_with(".$da")
 }
 
 @derive(std.Json)
@@ -260,6 +512,7 @@ pub struct TtrssItem {
     pub content: str = ""
     pub feed_id: i64 = 0
     pub feed_title: str = ""
+    pub updated: i64 = 0
     pub tags: Vec<str> = []
 }
 
@@ -313,6 +566,11 @@ pub struct AppIconResp {
     pub error: str = ""
 }
 
+@derive(std.Json)
+pub struct KeyCommandEvent {
+    pub action: str = ""
+}
+
 @derive(Eq, std.Json)
 pub struct UsageEvent {
     pub id: u64 = 0
@@ -325,12 +583,197 @@ pub struct UsageEvent {
     pub domain: str = ""
     pub feed_id: u64 = 0
     pub feed_title: str = ""
+    pub feed_url: str = ""
     pub author: str = ""
     pub tags: Vec<str> = []
     pub reading_time: u64 = 0
     pub dwell_ms: i64 = 0
     pub read_pct: u64 = 0
     pub reported: bool = false
+}
+
+@derive(Eq, std.Json)
+pub struct CatalogFeed {
+    pub title: str = ""
+    pub url: str = ""
+    pub site_url: str = ""
+    pub domain: str = ""
+    pub description: str = ""
+    pub topics: Vec<str> = []
+    pub keywords: Vec<str> = []
+    pub style: str = "medium"
+    pub related_domains: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct CatalogResp {
+    pub ok: bool = false
+    pub feeds: Vec<CatalogFeed> = []
+}
+
+@derive(Eq, std.Json)
+pub struct TasteEntry {
+    pub key: str = ""
+    pub score: i64 = 0
+    pub updated_ms: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct TasteMemory {
+    pub last_event_id: u64 = 0
+    pub topics: Vec<TasteEntry> = []
+    pub domains: Vec<TasteEntry> = []
+    pub authors: Vec<TasteEntry> = []
+    pub pos_read_mins_sum: u64 = 0
+    pub pos_read_count: u64 = 0
+    pub neg_read_mins_sum: u64 = 0
+    pub neg_read_count: u64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct CitedSource {
+    pub domain: str = ""
+    pub sample_url: str = ""
+    pub feed_url: str = ""
+    pub cited_by_title: str = ""
+    pub count: u64 = 0
+    pub last_ms: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct DiscoveryStore {
+    pub taste: TasteMemory = TasteMemory {}
+    pub dismissed_feeds: Vec<str> = []
+    pub dismissed_hygiene: Vec<str> = []
+    pub starter_topics: Vec<str> = []
+    pub cited_sources: Vec<CitedSource> = []
+    pub subscribed_urls: Vec<str> = []
+    pub cached_catalog: Vec<CatalogFeed> = []
+    pub catalog_fetched_at: i64 = 0
+}
+
+@derive(Eq, std.Json)
+pub struct AgentSuggestion {
+    pub id: u64 = 0
+    pub kind: str = "feed"
+    pub title: str = ""
+    pub url: str = ""
+    pub site_url: str = ""
+    pub feed_title: str = ""
+    pub reason: str = ""
+    pub topics: Vec<str> = []
+    pub source_agent: str = ""
+    pub status: str = "pending"
+}
+
+@derive(std.Json)
+pub struct SuggestionsResp {
+    pub ok: bool = false
+    pub suggestions: Vec<AgentSuggestion> = []
+}
+
+@derive(Eq)
+pub struct FeedRec {
+    pub feed: CatalogFeed
+    pub score: i64 = 0
+    pub reason: str = ""
+    pub is_stretch: bool = false
+}
+
+@derive(Eq)
+pub struct NoisyFeed {
+    pub feed_title: str = ""
+    pub feed_url: str = ""
+    pub skipped: u64 = 0
+    pub read: u64 = 0
+    pub liked: u64 = 0
+    pub score: i64 = 0
+    pub reason: str = ""
+}
+
+@derive(Eq, std.Json)
+pub struct ManagedFeed {
+    pub id: u64 = 0
+    pub remote_id: str = ""
+    pub title: str = ""
+    pub feed_url: str = ""
+    pub site_url: str = ""
+}
+
+@derive(Eq)
+pub struct RankedFeed {
+    pub feed: ManagedFeed
+    pub tier: FeedTier = .NewOrQuiet
+    pub score: i64 = 0
+    pub liked: u64 = 0
+    pub read: u64 = 0
+    pub skipped: u64 = 0
+    pub skimmed: u64 = 0
+    pub engage_pct: u64 = 0
+    pub reason: str = ""
+}
+
+@derive(std.Json)
+pub struct MinifluxFeedItem {
+    pub id: u64 = 0
+    pub title: str = ""
+    pub site_url: str = ""
+    pub feed_url: str = ""
+}
+
+@derive(std.Json)
+pub struct FeedbinSubItem {
+    pub id: u64 = 0
+    pub feed_id: u64 = 0
+    pub title: str = ""
+    pub feed_url: str = ""
+    pub site_url: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderSubItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub url: str = ""
+    pub htmlUrl: str = ""
+}
+
+@derive(std.Json)
+pub struct GReaderSubListResp {
+    pub subscriptions: Vec<GReaderSubItem> = []
+}
+
+@derive(std.Json)
+pub struct NextcloudFeedItem {
+    pub id: u64 = 0
+    pub url: str = ""
+    pub title: str = ""
+    pub link: str = ""
+}
+
+@derive(std.Json)
+pub struct NextcloudFeedsResp {
+    pub feeds: Vec<NextcloudFeedItem> = []
+}
+
+@derive(std.Json)
+pub struct FeedlySubItem {
+    pub id: str = ""
+    pub title: str = ""
+    pub website: str = ""
+}
+
+@derive(std.Json)
+pub struct TtrssFeedItem {
+    pub id: i64 = 0
+    pub title: str = ""
+    pub feed_url: str = ""
+}
+
+@derive(std.Json)
+pub struct TtrssFeedsResp {
+    pub status: i64 = 0
+    pub content: Vec<TtrssFeedItem> = []
 }
 
 @derive(Eq)
@@ -427,11 +870,23 @@ pub struct State {
     pub reader_resumed_at: i64 = 0
     pub reader_est_ms: i64 = 12000
     pub reader_now: i64 = 0
+    pub inline_entry_id: u64 = 0
+    pub inline_engaged: bool = false
+    pub inline_read_accum_ms: i64 = 0
+    pub inline_read_resumed_at: i64 = 0
+    pub inline_read_est_ms: i64 = 12000
+    pub inline_read_now: i64 = 0
     pub loading_entries: bool = false
     pub fetch_seq: u64 = 0
     pub load_error: str = ""
     pub fetching_full_id: u64 = 0
+    pub fetching_full_url: str = ""
+    pub fetching_full_auto: bool = false
+    pub full_fetched_ids: Vec<u64> = []
     pub full_error: str = ""
+    pub link_touch_active: bool = false
+    pub link_touch_x: f32 = 0.0
+    pub link_touch_y: f32 = 0.0
     pub testing_miniflux: bool = false
     pub testing_karakeep: bool = false
     pub testing_source: bool = false
@@ -461,6 +916,72 @@ pub struct State {
     pub app_icon_seq: u64 = 0
     pub toast: str = ""
     pub toast_seq: u64 = 0
+    pub notif_seen_loaded: bool = false
+    pub notif_seeded: bool = false
+    pub notif_known_ids: Vec<u64> = []
+    pub notif_permission: NotifPermission = .Unknown
+    pub notif_status_loaded: bool = false
+    pub notif_bg_available: bool = false
+    pub notif_requesting: bool = false
+    pub notif_request_seq: u64 = 0
+    pub notif_testing: bool = false
+    pub notif_test_seq: u64 = 0
+    pub last_badge_sent: i64 = -1
+    pub last_checked_at: i64 = 0
+    pub auto_checking: bool = false
+    pub auto_check_seq: u64 = 0
+    pub discovery_loaded: bool = false
+    pub discovery: DiscoveryStore = DiscoveryStore {}
+    pub discover_sheet_open: bool = false
+    pub loading_catalog: bool = false
+    pub catalog_seq: u64 = 0
+    pub agent_suggestions: Vec<AgentSuggestion> = []
+    pub loading_suggestions: bool = false
+    pub suggestions_seq: u64 = 0
+    pub suggestions_loaded: bool = false
+    pub suggestions_error: str = ""
+    pub preview_open: bool = false
+    pub preview_title: str = ""
+    pub preview_url: str = ""
+    pub preview_site_url: str = ""
+    pub preview_reason: str = ""
+    pub preview_loading: bool = false
+    pub preview_probing_domain: str = ""
+    pub preview_error: str = ""
+    pub preview_entries: Vec<Entry> = []
+    pub preview_seq: u64 = 0
+    pub preview_suggestion_id: u64 = 0
+    pub manage_feeds_open: bool = false
+    pub managed_feeds: Vec<ManagedFeed> = []
+    pub loading_managed_feeds: bool = false
+    pub managed_feeds_loaded: bool = false
+    pub managed_feeds_seq: u64 = 0
+    pub managed_feeds_error: str = ""
+    pub manage_feed_input: str = ""
+    pub manage_feed_filter: FeedFilter = .All
+    pub pending_remove_feed: ManagedFeed = ManagedFeed {}
+    pub icloud_available: bool = true
+    pub icloud_boot_checked: bool = false
+    pub icloud_loading: bool = false
+    pub icloud_saving: bool = false
+    pub icloud_clearing: bool = false
+    pub icloud_manual_sync: bool = false
+    pub icloud_seq: u64 = 0
+    pub icloud_save_seq: u64 = 0
+    pub icloud_clear_seq: u64 = 0
+    pub icloud_status: str = ""
+    pub icloud_error: str = ""
+    pub icloud_last_sync_at: i64 = 0
+    pub raw_entries: Vec<Entry> = []
+    pub entry_signals: Vec<EntrySignal> = []
+    pub aged_out_count: u64 = 0
+    pub high_signal_rescued_count: u64 = 0
+    pub mindful_swipes_since_pause: u64 = 0
+    pub mindful_pause_open: bool = false
+    pub mindful_high_signal_bonus: u64 = 0
+    pub mindful_session_reads: Vec<str> = []
+    pub changelog_open: bool = false
+    pub whats_new_open: bool = false
 }
 
 @derive(Eq)
@@ -468,22 +989,34 @@ pub enum Msg {
     LoadedConfig(bool, str)
     LoadedUsage(bool, str)
     LoadedSeen(bool, str)
+    LoadedNotifSeen(bool, str)
+    NotifStatusLoaded(bool, str)
+    NotifPermissionReply(bool, str)
+    NotifTestReply(bool, str)
     ShowTab(TabPlace)
     OpenTopReader
     CloseReader
     ReaderTick
     OpenUrl(str)
+    LinkTouchStart(str)
+    LinkTouchEnd(str, str)
+    SelectableLinkPress(str)
     ShareUrl(str)
     CardDrag(native.Drag)
     SwipeLeft
     SwipeRight
     Undo
     ReaderMarkRead
+    ReaderConfirmRead
     ReaderSave
+    ResetReaderPace
     Refresh
     LoadDemo
     ExitDemo
     EntriesLoaded(bool, u32, str)
+    AutoCheckEntries
+    AutoEntriesLoaded(bool, u32, str)
+    NotificationTapped(str)
     LocalFeedLoaded(u64, bool, u32, str)
     FreshRssLoggedIn(bool, u32, str)
     FreshRssTokenLoaded(bool, u32, str)
@@ -548,6 +1081,12 @@ pub enum Msg {
     SetTelemetryUrl(str)
     SetTelemetryToken(str)
     ToggleTelemetry(bool)
+    ToggleNotifications(bool)
+    ToggleBadge(bool)
+    SetNotifyInterval(u64)
+    RequestNotifPermission
+    OpenSystemSettings
+    SendTestNotification
     SetMcpMode(McpMode)
     SetCloudMcpBase(str)
     ProvisionCloudMcp
@@ -585,6 +1124,67 @@ pub enum Msg {
     AppIconChanged(bool, str)
     OpenLink(str)
     HideToast
+    EngageInlineReader(u64)
+    InlineReadTick
+    InlineMarkRead
+    InlineConfirmRead
+    InlineSave
+    KeyCommand(bool, str)
+    LoadedDiscovery(bool, str)
+    ToggleShowDiscoverTab(bool)
+    ToggleAutoFetchFull(bool)
+    OpenDiscover
+    CloseDiscoverSheet
+    RefreshDiscover
+    ToggleStarterTopic(str)
+    CatalogLoaded(bool, u32, str)
+    SuggestionsLoaded(bool, u32, str)
+    OpenFeedPreview(str, str, str, str, u64)
+    ProbeCitedSource(str, str, str)
+    CitedProbeLoaded(bool, u32, str)
+    FeedPreviewLoaded(bool, u32, str)
+    CloseFeedPreview
+    OpenPreviewEntry(u64)
+    SubscribeFeed(str, str, u64)
+    DismissFeedRec(str, u64)
+    AcceptArticleSuggestion(u64)
+    SaveArticleSuggestion(u64)
+    DismissNoisyFeed(str)
+    UnsubscribeLocalFeed(str)
+    CycleSortOrder
+    OpenManageFeeds
+    CloseManageFeeds
+    RefreshManagedFeeds
+    ManagedFeedsLoaded(bool, u32, str)
+    SetManageFeedInput(str)
+    AddManagedFeed
+    SetManageFeedFilter(FeedFilter)
+    AskRemoveManagedFeed(u64, str, str, str)
+    ConfirmRemoveManagedFeed
+    CancelRemoveManagedFeed
+    ToggleIcloudSync(bool)
+    SyncIcloudNow
+    IcloudLoaded(bool, str)
+    IcloudSaved(bool, str)
+    AskClearIcloudCredentials
+    ConfirmClearIcloudCredentials
+    CancelClearIcloudCredentials
+    IcloudCleared(bool, str)
+    ToggleSwipeLimit(bool)
+    SetSwipeLimitCount(u64)
+    ToggleMaxAge(bool)
+    SetMaxAgeDays(u64)
+    ToggleHighSignalOverride(bool)
+    TogglePredictionGlow(bool)
+    MindfulContinue
+    MindfulDoneForNow
+    ShowOlderEntries
+    ToggleHemoMode(bool)
+    OpenChangelog
+    CloseChangelog
+    OpenWhatsNew
+    DismissWhatsNew
+    OpenChangelogFromSplash
 }
 
 pub fn trim_slash(raw: str) -> str {
@@ -877,6 +1477,19 @@ pub fn save_stamp_label(mode: SaveMode) -> str {
     }
 }
 
+pub fn save_action_label(mode: SaveMode) -> str {
+    match mode {
+        .DirectKarakeep => "Send to Karakeep"
+        .Readwise => "Send to Readwise"
+        .Raindrop => "Save to Raindrop"
+        .Wallabag => "Save to Wallabag"
+        .Readeck => "Save to Readeck"
+        .Linkwarden => "Save to Linkwarden"
+        .MinifluxIntegration => "Save via Miniflux"
+        .LocalShare => "Share Article"
+    }
+}
+
 pub fn feed_label(entry: Entry) -> str {
     let title = entry.feed.title.trim()
     if !title.is_empty() { return title.clone() }
@@ -892,6 +1505,72 @@ pub fn telemetry_health_url(raw: str) -> str {
         return "${prefix}/health"
     }
     base
+}
+
+pub fn telemetry_suggestions_url(raw: str) -> str {
+    let base = trim_slash(raw)
+    if base.ends_with("/mcp") {
+        let prefix: view str = base[0..(base.len() - 4)]
+        return "${prefix}/suggestions"
+    }
+    if base.ends_with("/events") {
+        let prefix: view str = base[0..(base.len() - 7)]
+        return "${prefix}/suggestions"
+    }
+    "$base/suggestions"
+}
+
+pub fn telemetry_suggestion_feedback_url(raw: str, suggestion_id: u64) -> str {
+    "${telemetry_suggestions_url(raw)}/$suggestion_id/feedback"
+}
+
+pub fn sort_order_label(order: SortOrder) -> str {
+    match order {
+        .Newest => "Newest"
+        .Oldest => "Oldest"
+        .ForYou => "For You"
+    }
+}
+
+pub fn miniflux_subscribe_json(feed_url: str) -> str {
+    let u = native.quoted(feed_url)
+    "{\"feed_url\":$u}"
+}
+
+pub fn feedbin_subscribe_json(feed_url: str) -> str {
+    let u = native.quoted(feed_url)
+    "{\"feed_url\":$u}"
+}
+
+pub fn nextcloud_subscribe_json(feed_url: str) -> str {
+    let u = native.quoted(feed_url)
+    "{\"url\":$u,\"folderId\":0}"
+}
+
+pub fn feedly_subscribe_json(feed_url: str) -> str {
+    let id = native.quoted("feed/$feed_url")
+    "{\"id\":$id}"
+}
+
+pub fn ttrss_get_feeds_json(sid: str) -> str {
+    let s = native.quoted(sid)
+    "{\"sid\":$s,\"op\":\"getFeeds\",\"cat_id\":-3}"
+}
+
+pub fn ttrss_subscribe_json(sid: str, feed_url: str) -> str {
+    let s = native.quoted(sid)
+    let u = native.quoted(feed_url)
+    "{\"sid\":$s,\"op\":\"subscribeToFeed\",\"feed_url\":$u}"
+}
+
+pub fn ttrss_unsubscribe_json(sid: str, feed_id: u64) -> str {
+    let s = native.quoted(sid)
+    "{\"sid\":$s,\"op\":\"unsubscribeFeed\",\"feed_id\":$feed_id}"
+}
+
+pub fn suggestion_feedback_json(status: str) -> str {
+    let s = native.quoted(status)
+    "{\"status\":$s}"
 }
 
 pub fn is_mcp_endpoint(raw: str) -> bool {
@@ -943,9 +1622,164 @@ pub fn active_read_ms(s: State, now: i64) -> i64 {
     s.reader_accum_ms + extra
 }
 
+pub fn active_inline_read_ms(s: State, now: i64) -> i64 {
+    let extra: i64 = if s.inline_read_resumed_at > 0 && now > s.inline_read_resumed_at { now - s.inline_read_resumed_at } else { 0 }
+    s.inline_read_accum_ms + extra
+}
+
 pub fn calc_read_pct(read_ms: i64, est_ms: i64) -> u64 {
     if read_ms <= 0 { return 0 }
     let denom: i64 = if est_ms < 1000 { 1000 } else { est_ms }
     let pct = (read_ms * 100) / denom
     if pct <= 0 { 0 } else if pct >= 100 { 100 } else { pct.to_u64() }
+}
+
+pub fn cloud_credentials_from_config(c: Config) -> CloudCredentials {
+    let feeds: Vec<str> = []
+    for u in c.local_feeds {
+        feeds.push(u.clone())
+    }
+    CloudCredentials {
+        updated_at: c.config_updated_at
+        feed_source: c.feed_source
+        miniflux_url: c.miniflux_url.clone()
+        miniflux_api_key: c.miniflux_api_key.clone()
+        freshrss_url: c.freshrss_url.clone()
+        freshrss_user: c.freshrss_user.clone()
+        freshrss_pass: c.freshrss_pass.clone()
+        feedbin_email: c.feedbin_email.clone()
+        feedbin_pass: c.feedbin_pass.clone()
+        feedly_token: c.feedly_token.clone()
+        bazqux_user: c.bazqux_user.clone()
+        bazqux_pass: c.bazqux_pass.clone()
+        oldreader_user: c.oldreader_user.clone()
+        oldreader_pass: c.oldreader_pass.clone()
+        nextcloud_url: c.nextcloud_url.clone()
+        nextcloud_user: c.nextcloud_user.clone()
+        nextcloud_pass: c.nextcloud_pass.clone()
+        ttrss_url: c.ttrss_url.clone()
+        ttrss_user: c.ttrss_user.clone()
+        ttrss_pass: c.ttrss_pass.clone()
+        local_feeds: move feeds
+        save_mode: c.save_mode
+        karakeep_url: c.karakeep_url.clone()
+        karakeep_api_key: c.karakeep_api_key.clone()
+        readwise_token: c.readwise_token.clone()
+        raindrop_token: c.raindrop_token.clone()
+        wallabag_url: c.wallabag_url.clone()
+        wallabag_client_id: c.wallabag_client_id.clone()
+        wallabag_client_secret: c.wallabag_client_secret.clone()
+        wallabag_user: c.wallabag_user.clone()
+        wallabag_pass: c.wallabag_pass.clone()
+        readeck_url: c.readeck_url.clone()
+        readeck_api_key: c.readeck_api_key.clone()
+        linkwarden_url: c.linkwarden_url.clone()
+        linkwarden_api_key: c.linkwarden_api_key.clone()
+        telemetry_url: c.telemetry_url.clone()
+        telemetry_token: c.telemetry_token.clone()
+        telemetry_enabled: c.telemetry_enabled
+        mcp_mode: c.mcp_mode
+        cloud_mcp_base: c.cloud_mcp_base.clone()
+        cloud_mcp_url: c.cloud_mcp_url.clone()
+        cloud_mcp_token: c.cloud_mcp_token.clone()
+    }
+}
+
+pub fn cloud_credentials_has_any(cc: CloudCredentials) -> bool {
+    !cc.miniflux_url.trim().is_empty()
+        || !cc.miniflux_api_key.trim().is_empty()
+        || !cc.freshrss_url.trim().is_empty()
+        || !cc.freshrss_user.trim().is_empty()
+        || !cc.freshrss_pass.trim().is_empty()
+        || !cc.feedbin_email.trim().is_empty()
+        || !cc.feedbin_pass.trim().is_empty()
+        || !cc.feedly_token.trim().is_empty()
+        || !cc.bazqux_user.trim().is_empty()
+        || !cc.bazqux_pass.trim().is_empty()
+        || !cc.oldreader_user.trim().is_empty()
+        || !cc.oldreader_pass.trim().is_empty()
+        || !cc.nextcloud_url.trim().is_empty()
+        || !cc.nextcloud_user.trim().is_empty()
+        || !cc.nextcloud_pass.trim().is_empty()
+        || !cc.ttrss_url.trim().is_empty()
+        || !cc.ttrss_user.trim().is_empty()
+        || !cc.ttrss_pass.trim().is_empty()
+        || !cc.local_feeds.is_empty()
+        || !cc.karakeep_url.trim().is_empty()
+        || !cc.karakeep_api_key.trim().is_empty()
+        || !cc.readwise_token.trim().is_empty()
+        || !cc.raindrop_token.trim().is_empty()
+        || !cc.wallabag_url.trim().is_empty()
+        || !cc.wallabag_client_id.trim().is_empty()
+        || !cc.wallabag_client_secret.trim().is_empty()
+        || !cc.wallabag_user.trim().is_empty()
+        || !cc.wallabag_pass.trim().is_empty()
+        || !cc.readeck_url.trim().is_empty()
+        || !cc.readeck_api_key.trim().is_empty()
+        || !cc.linkwarden_url.trim().is_empty()
+        || !cc.linkwarden_api_key.trim().is_empty()
+        || !cc.telemetry_url.trim().is_empty()
+        || !cc.telemetry_token.trim().is_empty()
+        || !cc.cloud_mcp_url.trim().is_empty()
+        || !cc.cloud_mcp_token.trim().is_empty()
+}
+
+pub fn config_has_credentials(c: Config) -> bool {
+    cloud_credentials_has_any(cloud_credentials_from_config(c))
+}
+
+pub fn apply_cloud_credentials(mut c: Config, cc: CloudCredentials) -> bool {
+    let before = cloud_credentials_from_config(c)
+    let after_cmp = CloudCredentials { updated_at: before.updated_at, ..cc.clone() }
+    let changed = before != after_cmp
+
+    let feeds: Vec<str> = []
+    for u in cc.local_feeds {
+        feeds.push(u.clone())
+    }
+    c.feed_source = cc.feed_source
+    c.miniflux_url = cc.miniflux_url.clone()
+    c.miniflux_api_key = cc.miniflux_api_key.clone()
+    c.freshrss_url = cc.freshrss_url.clone()
+    c.freshrss_user = cc.freshrss_user.clone()
+    c.freshrss_pass = cc.freshrss_pass.clone()
+    c.feedbin_email = cc.feedbin_email.clone()
+    c.feedbin_pass = cc.feedbin_pass.clone()
+    c.feedly_token = cc.feedly_token.clone()
+    c.bazqux_user = cc.bazqux_user.clone()
+    c.bazqux_pass = cc.bazqux_pass.clone()
+    c.oldreader_user = cc.oldreader_user.clone()
+    c.oldreader_pass = cc.oldreader_pass.clone()
+    c.nextcloud_url = cc.nextcloud_url.clone()
+    c.nextcloud_user = cc.nextcloud_user.clone()
+    c.nextcloud_pass = cc.nextcloud_pass.clone()
+    c.ttrss_url = cc.ttrss_url.clone()
+    c.ttrss_user = cc.ttrss_user.clone()
+    c.ttrss_pass = cc.ttrss_pass.clone()
+    c.local_feeds = move feeds
+    c.save_mode = cc.save_mode
+    c.karakeep_url = cc.karakeep_url.clone()
+    c.karakeep_api_key = cc.karakeep_api_key.clone()
+    c.readwise_token = cc.readwise_token.clone()
+    c.raindrop_token = cc.raindrop_token.clone()
+    c.wallabag_url = cc.wallabag_url.clone()
+    c.wallabag_client_id = cc.wallabag_client_id.clone()
+    c.wallabag_client_secret = cc.wallabag_client_secret.clone()
+    c.wallabag_user = cc.wallabag_user.clone()
+    c.wallabag_pass = cc.wallabag_pass.clone()
+    c.readeck_url = cc.readeck_url.clone()
+    c.readeck_api_key = cc.readeck_api_key.clone()
+    c.linkwarden_url = cc.linkwarden_url.clone()
+    c.linkwarden_api_key = cc.linkwarden_api_key.clone()
+    c.telemetry_url = cc.telemetry_url.clone()
+    c.telemetry_token = cc.telemetry_token.clone()
+    c.telemetry_enabled = cc.telemetry_enabled
+    c.mcp_mode = cc.mcp_mode
+    let base = trim_slash(cc.cloud_mcp_base)
+    c.cloud_mcp_base = if base.is_empty() { CLOUD_MCP_BASE_URL } else { base }
+    c.cloud_mcp_url = cc.cloud_mcp_url.clone()
+    c.cloud_mcp_token = cc.cloud_mcp_token.clone()
+    c.config_updated_at = cc.updated_at
+
+    changed
 }

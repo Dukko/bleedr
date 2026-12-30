@@ -1,0 +1,804 @@
+namespace app
+
+priv const DAY_MS: i64 = 86400000
+priv const MAX_TASTE_ENTRIES: u64 = 60
+priv const MAX_CITED_SOURCES: u64 = 40
+
+priv fn is_kw_char(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-'
+}
+
+priv fn kw_lower(b: u8) -> u8 {
+    if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+}
+
+priv fn is_stopword(w: str) -> bool {
+    w == "the" || w == "and" || w == "for" || w == "that" || w == "this" || w == "with" ||
+    w == "from" || w == "your" || w == "about" || w == "into" || w == "what" || w == "when" ||
+    w == "where" || w == "which" || w == "while" || w == "have" || w == "has" || w == "had" ||
+    w == "are" || w == "was" || w == "were" || w == "been" || w == "being" || w == "will" ||
+    w == "would" || w == "could" || w == "should" || w == "can" || w == "may" || w == "not" ||
+    w == "but" || w == "all" || w == "any" || w == "more" || w == "most" || w == "some" ||
+    w == "than" || w == "then" || w == "them" || w == "they" || w == "their" || w == "there" ||
+    w == "these" || w == "those" || w == "you" || w == "our" || w == "out" || w == "over" ||
+    w == "under" || w == "after" || w == "before" || w == "just" || w == "like" || w == "make" ||
+    w == "made" || w == "new" || w == "now" || w == "how" || w == "why" || w == "who" ||
+    w == "use" || w == "using" || w == "used" || w == "way" || w == "one" || w == "two" ||
+    w == "part" || w == "post" || w == "blog" || w == "read" || w == "get" || w == "got" ||
+    w == "did" || w == "does" || w == "don" || w == "too" || w == "very" || w == "really" ||
+    w == "still" || w == "first" || w == "last" || w == "next" || w == "year" || w == "years" ||
+    w == "week" || w == "day" || w == "days" || w == "time" || w == "here" || w == "its" ||
+    w == "also" || w == "only" || w == "even" || w == "back" || w == "good" || w == "best" ||
+    w == "own" || w == "off" || w == "via" || w == "com" || w == "org" || w == "net" ||
+    w == "www" || w == "http" || w == "https" || w == "feed" || w == "rss" || w == "atom" ||
+    w == "news" || w == "daily" || w == "weekly" || w == "journal" || w == "notes"
+}
+
+pub fn tokenize_keywords(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = text.len()
+    let i: u64 = 0
+    while i < n && out.len() < 16 {
+        while i < n && !is_kw_char(text.byte(i)) { i += 1 }
+        if i >= n { break }
+        let start = i
+        while i < n && is_kw_char(text.byte(i)) { i += 1 }
+        let len = i - start
+        if len < 3 || len > 24 { continue }
+        let buf = std.bytes.Bytes.new()
+        let k = start
+        while k < i {
+            let b = kw_lower(text.byte(k))
+            buf.push_byte(b)
+            k += 1
+        }
+        let raw = buf.to_str() catch { _ => "" }
+        let trimmed = raw.trim().clone()
+        if trimmed.len() < 3 || trimmed.starts_with("-") || trimmed.ends_with("-") { continue }
+        if is_stopword(trimmed) { continue }
+        let all_digits = true
+        for d in 0..trimmed.len() {
+            let db = trimmed.byte(d)
+            if db < '0' || db > '9' { all_digits = false; break }
+        }
+        if all_digits { continue }
+        if !out.contains(trimmed) { out.push(trimmed) }
+    }
+    out
+}
+
+pub fn norm_domain(raw: str) -> str {
+    let d = ascii_lower_str(raw.trim().clone())
+    if d.starts_with("www.") && d.len() > 4 {
+        let v: view str = d[4..d.len()]
+        return v.to_owned()
+    }
+    d
+}
+
+pub fn is_blocked_cited_domain(dom: str, source_dom: str) -> bool {
+    let d = norm_domain(dom)
+    if d.is_empty() || !d.contains(".") { return true }
+    let s = norm_domain(source_dom)
+    if !s.is_empty() && (d == s || d.ends_with(".$s")) { return true }
+    if d.starts_with("cdn.") || d.starts_with("static.") || d.starts_with("images.") || d.starts_with("img.") || d.starts_with("assets.") || d.starts_with("fonts.") { return true }
+    d == "x.com" || d == "twitter.com" || d == "mobile.twitter.com" || d == "t.co" ||
+    d == "facebook.com" || d == "fb.com" || d == "instagram.com" || d == "threads.net" ||
+    d == "linkedin.com" || d == "lnkd.in" || d == "tiktok.com" || d == "youtube.com" ||
+    d == "youtu.be" || d == "vimeo.com" || d == "reddit.com" || d == "old.reddit.com" ||
+    d == "news.ycombinator.com" || d == "lobste.rs" || d == "wikipedia.org" ||
+    d == "en.wikipedia.org" || d == "wikimedia.org" || d == "amazon.com" || d == "amzn.to" ||
+    d == "bit.ly" || d == "tinyurl.com" || d == "ow.ly" || d == "google.com" ||
+    d == "docs.google.com" || d == "drive.google.com" || d == "maps.google.com" ||
+    d == "fonts.googleapis.com" || d == "apple.com" || d == "apps.apple.com" ||
+    d == "play.google.com" || d == "spotify.com" || d == "imgur.com" || d == "giphy.com" ||
+    d == "discord.gg" || d == "discord.com" || d == "slack.com" || d == "example.org" ||
+    d == "example.com" || d.ends_with(".example.org") || d == "localhost"
+}
+
+priv fn find_sub_ci(hay: str, needle: str, from: u64) -> i64 {
+    let hlen = hay.len()
+    let nlen = needle.len()
+    if nlen == 0 || from + nlen > hlen { return -1 }
+    let i = from
+    while i + nlen <= hlen {
+        let ok = true
+        let j: u64 = 0
+        while j < nlen {
+            if kw_lower(hay.byte(i + j)) != kw_lower(needle.byte(j)) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok { return i.to_i64() }
+        i += 1
+    }
+    -1
+}
+
+priv fn scan_href_in_tag(html: str, start: u64, end: u64) -> str {
+    let i = start
+    while i < end {
+        while i < end && (html.byte(i) == ' ' || html.byte(i) == '\t' || html.byte(i) == '\n' || html.byte(i) == '\r') { i += 1 }
+        if i >= end || html.byte(i) == '/' { break }
+        let ns = i
+        while i < end && html.byte(i) != '=' && html.byte(i) != ' ' && html.byte(i) != '\t' && html.byte(i) != '\n' && html.byte(i) != '/' { i += 1 }
+        let ne = i
+        while i < end && (html.byte(i) == ' ' || html.byte(i) == '\t' || html.byte(i) == '\n' || html.byte(i) == '\r') { i += 1 }
+        if i >= end || html.byte(i) != '=' { continue }
+        i += 1
+        while i < end && (html.byte(i) == ' ' || html.byte(i) == '\t' || html.byte(i) == '\n' || html.byte(i) == '\r') { i += 1 }
+        let vs = i
+        let ve = i
+        if i < end && (html.byte(i) == '"' || html.byte(i) == '\'') {
+            let q = html.byte(i)
+            i += 1
+            vs = i
+            while i < end && html.byte(i) != q { i += 1 }
+            ve = i
+            if i < end { i += 1 }
+        } else {
+            while i < end && html.byte(i) != ' ' && html.byte(i) != '\t' && html.byte(i) != '\n' && html.byte(i) != '>' { i += 1 }
+            ve = i
+        }
+        let is_href = ne - ns == 4 &&
+            kw_lower(html.byte(ns)) == 'h' &&
+            kw_lower(html.byte(ns + 1)) == 'r' &&
+            kw_lower(html.byte(ns + 2)) == 'e' &&
+            kw_lower(html.byte(ns + 3)) == 'f'
+        if is_href && ve > vs {
+            let v: view str = html[vs..ve]
+            return decode_entities(v.to_owned()).trim().clone()
+        }
+    }
+    ""
+}
+
+pub fn extract_outbound_links(html: str, source_domain: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let seen_doms: Vec<str> = []
+    let pos: u64 = 0
+    while pos < html.len() && out.len() < 5 {
+        let hit = find_sub_ci(html, "<a ", pos)
+        let hit_tab = find_sub_ci(html, "<a\n", pos)
+        let best = hit
+        if hit_tab >= 0 && (best < 0 || hit_tab < best) { best = hit_tab }
+        if best < 0 { break }
+        let start = best.to_u64() + 2
+        let end = start
+        while end < html.len() && html.byte(end) != '>' { end += 1 }
+        let href = scan_href_in_tag(html, start, end)
+        if href.starts_with("https://") || href.starts_with("http://") {
+            let dom = norm_domain(domain_of(href))
+            if !is_blocked_cited_domain(dom, source_domain) && !seen_doms.contains(dom) {
+                seen_doms.push(dom.clone())
+                let site = "https://$dom"
+                out.push((dom, site))
+            }
+        }
+        pos = if end < html.len() { end + 1 } else { html.len() }
+    }
+    out
+}
+
+pub fn mine_cited_links(mut cited: Vec<CitedSource>, entry: Entry, now: i64) {
+    if entry.content.is_empty() { return }
+    let src_dom = norm_domain(domain_of(entry.url))
+    let links = extract_outbound_links(entry.content, src_dom)
+    if links.is_empty() { return }
+    for pair in links {
+        let dom = pair.0.clone()
+        let sample_url = pair.1.clone()
+        let idx: i64 = -1
+        for i in 0..cited.len() {
+            if norm_domain(cited[i].domain) == dom {
+                idx = i.to_i64()
+                break
+            }
+        }
+        if idx >= 0 {
+            let at = idx.to_u64()
+            cited[at].count += 1
+            cited[at].last_ms = now
+            if cited[at].cited_by_title.is_empty() {
+                cited[at].cited_by_title = entry.title.clone()
+            }
+        } else {
+            cited.push(CitedSource {
+                domain: dom
+                sample_url
+                cited_by_title: entry.title.clone()
+                count: 1
+                last_ms: now
+            })
+        }
+    }
+    sort_and_trim_cited(mut cited)
+}
+
+priv fn sort_and_trim_cited(mut cited: Vec<CitedSource>) {
+    let n = cited.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i + 1
+        while j < n {
+            let swap = cited[j].count > cited[i].count || (cited[j].count == cited[i].count && cited[j].last_ms > cited[i].last_ms)
+            if swap {
+                let tmp = cited[i].clone()
+                cited[i] = cited[j].clone()
+                cited[j] = move tmp
+            }
+            j += 1
+        }
+        i += 1
+    }
+    if cited.len() > MAX_CITED_SOURCES {
+        let kept: Vec<CitedSource> = []
+        for k in 0..MAX_CITED_SOURCES { kept.push(cited[k].clone()) }
+        cited = move kept
+    }
+}
+
+pub fn decay_weight_pct(age_ms: i64) -> i64 {
+    if age_ms <= 7 * DAY_MS { return 100 }
+    if age_ms <= 21 * DAY_MS { return 75 }
+    if age_ms <= 45 * DAY_MS { return 50 }
+    if age_ms <= 90 * DAY_MS { return 30 }
+    15
+}
+
+priv fn abs_i64(x: i64) -> i64 {
+    if x < 0 { -x } else { x }
+}
+
+priv fn bump_taste_entry(mut list: Vec<TasteEntry>, key: str, delta: i64, now: i64) {
+    if key.is_empty() || delta == 0 { return }
+    let norm = ascii_lower_str(key.trim().clone())
+    if norm.is_empty() { return }
+    for i in 0..list.len() {
+        if list[i].key == norm {
+            list[i].score += delta
+            list[i].updated_ms = now
+            return
+        }
+    }
+    list.push(TasteEntry { key: norm, score: delta, updated_ms: now })
+}
+
+priv fn prune_taste_entries(mut list: Vec<TasteEntry>) {
+    if list.len() <= MAX_TASTE_ENTRIES { return }
+    let n = list.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i + 1
+        while j < n {
+            if abs_i64(list[j].score) > abs_i64(list[i].score) {
+                let tmp = list[i].clone()
+                list[i] = list[j].clone()
+                list[j] = move tmp
+            }
+            j += 1
+        }
+        i += 1
+    }
+    let kept: Vec<TasteEntry> = []
+    for k in 0..MAX_TASTE_ENTRIES { kept.push(list[k].clone()) }
+    list = move kept
+}
+
+pub fn absorb_usage_into_memory(mut mem: TasteMemory, ev: UsageEvent, now: i64) {
+    if ev.id > mem.last_event_id { mem.last_event_id = ev.id }
+    if ev.signal == 0 || ev.action == "undo" { return }
+    let ts = if ev.timestamp_ms > 0 { ev.timestamp_ms } else { now }
+    for t in ev.tags {
+        bump_taste_entry(mut mem.topics, t, ev.signal * 10, ts)
+    }
+    let title_kws = tokenize_keywords(ev.title)
+    for kw in title_kws {
+        bump_taste_entry(mut mem.topics, kw, ev.signal * 5, ts)
+    }
+    let feed_kws = tokenize_keywords(ev.feed_title)
+    for kw in feed_kws {
+        bump_taste_entry(mut mem.topics, kw, ev.signal * 3, ts)
+    }
+    if !ev.domain.is_empty() {
+        bump_taste_entry(mut mem.domains, norm_domain(ev.domain), ev.signal * 8, ts)
+    }
+    if !ev.author.trim().is_empty() {
+        bump_taste_entry(mut mem.authors, ev.author, ev.signal * 8, ts)
+    }
+    if ev.reading_time > 0 {
+        if ev.signal > 0 {
+            mem.pos_read_mins_sum += ev.reading_time
+            mem.pos_read_count += 1
+        } else {
+            mem.neg_read_mins_sum += ev.reading_time
+            mem.neg_read_count += 1
+        }
+    }
+    prune_taste_entries(mut mem.topics)
+    prune_taste_entries(mut mem.domains)
+    prune_taste_entries(mut mem.authors)
+}
+
+@derive(Eq)
+pub struct TasteVector {
+    pub topics: Vec<(str, i64)> = []
+    pub domains: Vec<(str, i64)> = []
+    pub authors: Vec<(str, i64)> = []
+    pub preferred_style: str = "balanced"
+    pub signal_count: u64 = 0
+}
+
+priv fn add_weight(mut list: Vec<(str, i64)>, key: str, delta: i64) {
+    if key.is_empty() || delta == 0 { return }
+    let norm = ascii_lower_str(key.trim().clone())
+    if norm.is_empty() { return }
+    for i in 0..list.len() {
+        if list[i].0 == norm {
+            list[i].1 += delta
+            return
+        }
+    }
+    list.push((norm, delta))
+}
+
+priv fn lookup_weight(list: Vec<(str, i64)>, key: str) -> i64 {
+    let norm = ascii_lower_str(key.trim().clone())
+    for pair in list {
+        if pair.0 == norm { return pair.1 }
+    }
+    0
+}
+
+priv fn sort_weights_desc(mut list: Vec<(str, i64)>) {
+    let n = list.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i + 1
+        while j < n {
+            if list[j].1 > list[i].1 {
+                let tmp = list[i].clone()
+                list[i] = list[j].clone()
+                list[j] = move tmp
+            }
+            j += 1
+        }
+        i += 1
+    }
+}
+
+pub fn build_taste_vector(s: State, now: i64) -> TasteVector {
+    let resolved = resolve_usage_events(s.usage_log)
+    let topics: Vec<(str, i64)> = []
+    let domains: Vec<(str, i64)> = []
+    let authors: Vec<(str, i64)> = []
+    let pos_mins_sum: u64 = 0
+    let pos_mins_n: u64 = 0
+
+    // Include decayed long-term taste memory for signals that may have aged out of usage_log
+    let min_live_id: u64 = if resolved.is_empty() { 0 } else { resolved[0].id }
+    if s.discovery.taste.last_event_id > 0 && (resolved.is_empty() || min_live_id > 1) {
+        let mem_scale: i64 = if resolved.is_empty() { 100 } else { 35 }
+        for e in s.discovery.taste.topics {
+            let age: i64 = if now > e.updated_ms && e.updated_ms > 0 { now - e.updated_ms } else { 0 }
+            let d = (e.score * decay_weight_pct(age) * mem_scale) / 10000
+            add_weight(mut topics, e.key, d)
+        }
+        for e in s.discovery.taste.domains {
+            let age: i64 = if now > e.updated_ms && e.updated_ms > 0 { now - e.updated_ms } else { 0 }
+            let d = (e.score * decay_weight_pct(age) * mem_scale) / 10000
+            add_weight(mut domains, e.key, d)
+        }
+        for e in s.discovery.taste.authors {
+            let age: i64 = if now > e.updated_ms && e.updated_ms > 0 { now - e.updated_ms } else { 0 }
+            let d = (e.score * decay_weight_pct(age) * mem_scale) / 10000
+            add_weight(mut authors, e.key, d)
+        }
+        pos_mins_sum += s.discovery.taste.pos_read_mins_sum
+        pos_mins_n += s.discovery.taste.pos_read_count
+    }
+
+    for ev in resolved {
+        if ev.signal == 0 { continue }
+        let age: i64 = if now > ev.timestamp_ms && ev.timestamp_ms > 0 { now - ev.timestamp_ms } else { 0 }
+        let decay = decay_weight_pct(age)
+        let w_tag = (ev.signal * 10 * decay) / 100
+        let w_dom = (ev.signal * 8 * decay) / 100
+        let w_kw = (ev.signal * 5 * decay) / 100
+        for t in ev.tags {
+            add_weight(mut topics, t, w_tag)
+        }
+        for kw in tokenize_keywords(ev.title) {
+            add_weight(mut topics, kw, w_kw)
+        }
+        for kw in tokenize_keywords(ev.feed_title) {
+            add_weight(mut topics, kw, (ev.signal * 3 * decay) / 100)
+        }
+        if !ev.domain.is_empty() {
+            add_weight(mut domains, norm_domain(ev.domain), w_dom)
+        }
+        if !ev.author.trim().is_empty() {
+            add_weight(mut authors, ev.author, w_dom)
+        }
+        if ev.signal > 0 && ev.reading_time > 0 {
+            pos_mins_sum += ev.reading_time
+            pos_mins_n += 1
+        }
+    }
+
+    // Starter topic pills (always honored, crucial on cold start)
+    for st in s.discovery.starter_topics {
+        add_weight(mut topics, st, 24)
+    }
+
+    // Cold-start seeding from already-subscribed feeds/entries when < 10 signals
+    if resolved.len() < 10 {
+        for e in s.entries {
+            let d = norm_domain(domain_of(e.url))
+            if !d.is_empty() { add_weight(mut domains, d, 3) }
+            for t in e.tags { add_weight(mut topics, t, 4) }
+            for kw in tokenize_keywords(e.feed.title) { add_weight(mut topics, kw, 2) }
+        }
+        for u in s.config.local_feeds {
+            let d = norm_domain(domain_of(u))
+            if !d.is_empty() { add_weight(mut domains, d, 3) }
+        }
+    }
+
+    sort_weights_desc(mut topics)
+    sort_weights_desc(mut domains)
+    sort_weights_desc(mut authors)
+
+    let style = if pos_mins_n >= 2 {
+        let avg = pos_mins_sum / pos_mins_n
+        if avg <= 3 { "short" } else if avg >= 8 { "long" } else { "medium" }
+    } else {
+        "balanced"
+    }
+
+    TasteVector {
+        topics
+        domains
+        authors
+        preferred_style: style
+        signal_count: resolved.len()
+    }
+}
+
+pub fn starter_topic_options() -> Vec<str> {
+    ["systems", "ai", "programming", "security", "design", "science", "indie-web", "hardware", "business", "books"]
+}
+
+pub fn is_feed_subscribed(s: State, feed_url: str, dom: str, title: str) -> bool {
+    let target_u = trim_slash(ascii_lower_str(feed_url))
+    let target_d = norm_domain(dom)
+    let target_t = ascii_lower_str(title.trim().clone())
+    for u in s.config.local_feeds {
+        if !target_u.is_empty() && trim_slash(ascii_lower_str(u)) == target_u { return true }
+        if !target_d.is_empty() && norm_domain(domain_of(u)) == target_d { return true }
+    }
+    for u in s.discovery.subscribed_urls {
+        if !target_u.is_empty() && trim_slash(ascii_lower_str(u)) == target_u { return true }
+        if !target_d.is_empty() && norm_domain(domain_of(u)) == target_d { return true }
+    }
+    for e in s.entries {
+        if !target_u.is_empty() && !e.feed.feed_url.is_empty() && trim_slash(ascii_lower_str(e.feed.feed_url)) == target_u { return true }
+        if !target_t.is_empty() && ascii_lower_str(e.feed.title.trim().clone()) == target_t { return true }
+    }
+    for ev in s.usage_log {
+        if !target_u.is_empty() && !ev.feed_url.is_empty() && trim_slash(ascii_lower_str(ev.feed_url)) == target_u { return true }
+        if !target_t.is_empty() && ascii_lower_str(ev.feed_title.trim().clone()) == target_t { return true }
+    }
+    false
+}
+
+pub fn is_feed_dismissed(s: State, feed_url: str, dom: str) -> bool {
+    let u = trim_slash(ascii_lower_str(feed_url))
+    let d = norm_domain(dom)
+    for item in s.discovery.dismissed_feeds {
+        let low = trim_slash(ascii_lower_str(item))
+        if (!u.is_empty() && low == u) || (!d.is_empty() && low == d) { return true }
+    }
+    false
+}
+
+pub fn active_catalog(s: State) -> Vec<CatalogFeed> {
+    if !s.discovery.cached_catalog.is_empty() {
+        return s.discovery.cached_catalog.clone()
+    }
+    bundled_catalog()
+}
+
+pub fn rank_feed_recommendations(s: State, now: i64, limit: u64) -> Vec<FeedRec> {
+    let vec = build_taste_vector(s, now)
+    let catalog = active_catalog(s)
+    let regular: Vec<FeedRec> = []
+    let stretch: Vec<FeedRec> = []
+
+    for f in catalog {
+        if is_feed_subscribed(s, f.url, f.domain, f.title) { continue }
+        if is_feed_dismissed(s, f.url, f.domain) { continue }
+
+        let score: i64 = 0
+        let matched_topics: Vec<str> = []
+        let matched_domains: Vec<str> = []
+        let neg_hit = false
+
+        for t in f.topics {
+            let w = lookup_weight(vec.topics, t)
+            if w > 0 {
+                score += w * 2
+                if matched_topics.len() < 2 { matched_topics.push("#$t") }
+            } else if w < 0 {
+                score += w
+                neg_hit = true
+            }
+        }
+        for kw in f.keywords {
+            let w = lookup_weight(vec.topics, kw)
+            if w > 0 {
+                score += w
+                if matched_topics.len() < 2 && !matched_topics.contains("#$kw") { matched_topics.push("#$kw") }
+            } else if w < 0 {
+                score += w / 2
+            }
+        }
+        for rd in f.related_domains {
+            let w = lookup_weight(vec.domains, rd)
+            if w > 0 {
+                score += w + 6
+                if matched_domains.len() < 1 { matched_domains.push(norm_domain(rd)) }
+            }
+        }
+        let own_w = lookup_weight(vec.domains, f.domain)
+        if own_w < 0 { score += own_w * 2; neg_hit = true }
+
+        let style_fit = vec.preferred_style == "balanced" || vec.preferred_style == f.style
+        if style_fit && vec.preferred_style != "balanced" { score += 5 }
+
+        let reason = if !matched_topics.is_empty() && !matched_domains.is_empty() {
+            "Matches ${std.text.join(matched_topics, ", ")} & reads like ${matched_domains[0]}"
+        } else if !matched_topics.is_empty() {
+            if style_fit && vec.preferred_style != "balanced" {
+                "Matches ${std.text.join(matched_topics, ", ")} · fits your ${f.style} reads"
+            } else {
+                "Matches your interest in ${std.text.join(matched_topics, ", ")}"
+            }
+        } else if !matched_domains.is_empty() {
+            "Adjacent to articles you liked on ${matched_domains[0]}"
+        } else if style_fit && vec.preferred_style != "balanced" {
+            "High-signal ${f.style}-form read outside your usual feeds"
+        } else {
+            "Widely respected pick to broaden your stack"
+        }
+
+        if !neg_hit && matched_topics.len() == 1 && matched_domains.is_empty() && score <= 45 {
+            stretch.push(FeedRec { feed: f.clone(), score, reason: "Adjacent pick · $reason", is_stretch: true })
+        } else if !neg_hit && matched_topics.is_empty() && matched_domains.is_empty() {
+            stretch.push(FeedRec { feed: f.clone(), score: score + 1, reason: "Stretch pick · $reason", is_stretch: true })
+        } else {
+            regular.push(FeedRec { feed: f.clone(), score, reason, is_stretch: false })
+        }
+    }
+
+    sort_feed_recs(mut regular)
+    sort_feed_recs(mut stretch)
+
+    // Interleave ~20% (1 in 5) stretch/adjacent picks to prevent echo chambers
+    let out: Vec<FeedRec> = []
+    let ri: u64 = 0
+    let si: u64 = 0
+    while out.len() < limit && (ri < regular.len() || si < stretch.len()) {
+        let slot = out.len()
+        let pick_stretch = (slot % 5 == 4) && si < stretch.len()
+        if pick_stretch || (ri >= regular.len() && si < stretch.len()) {
+            out.push(stretch[si].clone())
+            si += 1
+        } else if ri < regular.len() {
+            out.push(regular[ri].clone())
+            ri += 1
+        }
+    }
+    out
+}
+
+priv fn sort_feed_recs(mut recs: Vec<FeedRec>) {
+    let n = recs.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i + 1
+        while j < n {
+            if recs[j].score > recs[i].score {
+                let tmp = recs[i].clone()
+                recs[i] = recs[j].clone()
+                recs[j] = move tmp
+            }
+            j += 1
+        }
+        i += 1
+    }
+}
+
+pub fn score_entry_for_you(entry: Entry, vec: TasteVector, feed_stats: Vec<FeedStat>, recency_rank: u64, total: u64) -> i64 {
+    let score: i64 = 0
+    let fl = feed_label(entry)
+    let known_feed = false
+    for f in feed_stats {
+        if f.feed_title == fl {
+            score += f.score * 6
+            known_feed = true
+            break
+        }
+    }
+    if !known_feed {
+        // Exploration bonus so fresh/unseen feeds aren't buried
+        score += 12
+    }
+    for t in entry.tags {
+        score += lookup_weight(vec.topics, t)
+    }
+    for kw in tokenize_keywords(entry.title) {
+        score += lookup_weight(vec.topics, kw) / 2
+    }
+    let dom = norm_domain(domain_of(entry.url))
+    if !dom.is_empty() {
+        score += lookup_weight(vec.domains, dom)
+    }
+    if !entry.author.trim().is_empty() {
+        score += lookup_weight(vec.authors, entry.author)
+    }
+    if vec.preferred_style == "short" && entry.reading_time > 0 && entry.reading_time <= 3 {
+        score += 6
+    } else if vec.preferred_style == "long" && entry.reading_time >= 7 {
+        score += 6
+    } else if vec.preferred_style == "medium" && entry.reading_time >= 4 && entry.reading_time <= 8 {
+        score += 4
+    }
+    if total > 1 && recency_rank < total {
+        let bonus = ((total - recency_rank) * 10) / total
+        score += bonus.to_i64()
+    }
+    score
+}
+
+pub fn sort_entries_for_you(entries: Vec<Entry>, s: State, now: i64) -> Vec<Entry> {
+    if entries.len() <= 1 { return entries.clone() }
+    let vec = build_taste_vector(s, now)
+    let fstats = compute_feed_stats(s.usage_log)
+    let total = entries.len()
+    let scores: Vec<i64> = []
+    for i in 0..total {
+        scores.push(score_entry_for_you(entries[i], vec, fstats, i, total))
+    }
+    let out = entries.clone()
+    let i: u64 = 0
+    while i < total {
+        let j = i + 1
+        while j < total {
+            if scores[j] > scores[i] {
+                let ts = scores[i]
+                scores[i] = scores[j]
+                scores[j] = ts
+                let te = out[i].clone()
+                out[i] = out[j].clone()
+                out[j] = move te
+            }
+            j += 1
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn compute_noisy_feeds(events: Vec<UsageEvent>, dismissed: Vec<str>) -> Vec<NoisyFeed> {
+    let resolved = resolve_usage_events(events)
+    let stats = compute_feed_stats(resolved.clone())
+    let out: Vec<NoisyFeed> = []
+    for f in stats {
+        let low_name = ascii_lower_str(f.feed_title.trim().clone())
+        if dismissed.contains(low_name) || dismissed.contains(f.feed_title) { continue }
+        let triaged = f.liked + f.read + f.skipped
+        let engage_pct: u64 = if triaged > 0 { ((f.liked + f.read) * 100) / triaged } else { 0 }
+        let pure_skip = f.skipped >= 5 && f.liked == 0 && f.read == 0
+        let low_engage = f.skipped >= 8 && f.score <= -5 && engage_pct < 15
+        if !pure_skip && !low_engage { continue }
+        let f_url = ""
+        for ev in resolved {
+            if ev.feed_title == f.feed_title && !ev.feed_url.is_empty() {
+                f_url = ev.feed_url.clone()
+                break
+            }
+        }
+        let reason = if pure_skip {
+            "${f.skipped} skipped, 0 read or saved (score ${f.score})"
+        } else {
+            "${f.skipped} of $triaged skipped ($engage_pct% engaged, score ${f.score})"
+        }
+        out.push(NoisyFeed {
+            feed_title: f.feed_title.clone()
+            feed_url: f_url
+            skipped: f.skipped
+            read: f.read
+            liked: f.liked
+            score: f.score
+            reason
+        })
+    }
+    // Sort worst score first
+    let n = out.len()
+    let i: u64 = 0
+    while i < n {
+        let j = i + 1
+        while j < n {
+            if out[j].score < out[i].score {
+                let tmp = out[i].clone()
+                out[i] = out[j].clone()
+                out[j] = move tmp
+            }
+            j += 1
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn cfeed(title: str, url: str, site_url: str, domain: str, description: str, topics: Vec<str>, keywords: Vec<str>, style: str, related_domains: Vec<str>) -> CatalogFeed {
+    CatalogFeed {
+        title: title.clone()
+        url: url.clone()
+        site_url: site_url.clone()
+        domain: domain.clone()
+        description: description.clone()
+        topics: topics.clone()
+        keywords: keywords.clone()
+        style: style.clone()
+        related_domains: related_domains.clone()
+    }
+}
+
+pub fn bundled_catalog() -> Vec<CatalogFeed> {
+    [
+        cfeed("Julia Evans", "https://jvns.ca/atom.xml", "https://jvns.ca", "jvns.ca", "Clear, joyful deep dives into Linux, networking, git, and debugging.", ["systems", "programming"], ["linux", "networking", "debugging", "git", "containers"], "medium", ["danluu.com", "rachelbythebay.com"]),
+        cfeed("Simon Willison", "https://simonwillison.net/atom/everything/", "https://simonwillison.net", "simonwillison.net", "Practical experiments with LLMs, SQLite, Python, and web engineering.", ["ai", "programming"], ["llm", "sqlite", "python", "agents", "tools"], "short", ["news.ycombinator.com", "openai.com"]),
+        cfeed("Dan Luu", "https://danluu.com/atom.xml", "https://danluu.com", "danluu.com", "Empirical essays on computer hardware, performance, and engineering culture.", ["systems", "hardware"], ["performance", "latency", "cpu", "compilers", "engineering"], "long", ["jvns.ca", "fabiensanglard.net"]),
+        cfeed("Rachel by the Bay", "https://rachelbythebay.com/w/atom.xml", "https://rachelbythebay.com/w/", "rachelbythebay.com", "War stories from decades of Unix, production systems, and debugging.", ["systems", "programming"], ["unix", "ops", "debugging", "kernel", "servers"], "medium", ["jvns.ca", "danluu.com"]),
+        cfeed("Fasterthanlime", "https://fasterthanli.me/index.xml", "https://fasterthanli.me", "fasterthanli.me", "Illustrated deep dives into Rust, async runtimes, ELF binaries, and HTTP.", ["systems", "programming"], ["rust", "async", "linux", "http", "compilers"], "long", ["matklad.github.io", "jvns.ca"]),
+        cfeed("Matklad", "https://matklad.github.io/feed.xml", "https://matklad.github.io", "matklad.github.io", "Crisp notes on Rust, Zig, compilers, rust-analyzer, and software architecture.", ["programming", "systems"], ["rust", "zig", "compilers", "architecture", "ide"], "medium", ["fasterthanli.me", "antirez.com"]),
+        cfeed("Fabien Sanglard", "https://fabiensanglard.net/rss.xml", "https://fabiensanglard.net", "fabiensanglard.net", "Code archaeology of classic game engines, GPUs, and retro hardware.", ["systems", "hardware"], ["graphics", "engines", "retro", "gpu", "game"], "long", ["danluu.com", "antirez.com"]),
+        cfeed("Antirez", "https://antirez.com/rss", "https://antirez.com", "antirez.com", "Essays from the creator of Redis on C, LLMs, distributed systems, and craft.", ["systems", "ai", "programming"], ["redis", "c", "llm", "algorithms", "databases"], "medium", ["simonwillison.net", "matklad.github.io"]),
+        cfeed("Cloudflare Blog", "https://blog.cloudflare.com/rss/", "https://blog.cloudflare.com", "blog.cloudflare.com", "Internet infrastructure, BGP, QUIC, cryptography, and Workers engineering.", ["systems", "security"], ["networking", "quic", "dns", "workers", "cryptography"], "medium", ["krebsonsecurity.com", "schneier.com"]),
+        cfeed("Lobste.rs", "https://lobste.rs/rss", "https://lobste.rs", "lobste.rs", "Focused computing links on programming, compilers, databases, and unix.", ["programming", "systems"], ["compilers", "databases", "rust", "unix", "security"], "short", ["jvns.ca", "matklad.github.io"]),
+        cfeed("Oxide Computer RFD", "https://oxide.computer/blog/rss.xml", "https://oxide.computer/blog", "oxide.computer", "Hardware-software co-design, rack-scale engineering, and Rust firmware.", ["hardware", "systems"], ["rust", "firmware", "servers", "rack", "silicon"], "long", ["danluu.com", "fasterthanli.me"]),
+        cfeed("Krebs on Security", "https://krebsonsecurity.com/feed/", "https://krebsonsecurity.com", "krebsonsecurity.com", "Investigative reporting on cybercrime, breaches, and internet security.", ["security"], ["cybercrime", "breaches", "fraud", "ransomware", "privacy"], "medium", ["schneier.com", "blog.cloudflare.com"]),
+        cfeed("Schneier on Security", "https://www.schneier.com/feed/atom/", "https://www.schneier.com", "schneier.com", "Cryptography, threat modeling, security policy, and AI safety analysis.", ["security", "ai"], ["cryptography", "privacy", "policy", "threat", "security"], "short", ["krebsonsecurity.com", "mollywhite.net"]),
+        cfeed("Xe Iaso", "https://xeiaso.net/blog.rss", "https://xeiaso.net", "xeiaso.net", "Thoughtful writing on NixOS, self-hosting, Go, Rust, and indie infrastructure.", ["systems", "indie-web"], ["nixos", "self-hosted", "go", "rust", "homelab"], "medium", ["jvns.ca", "lowtechmagazine.com"]),
+        cfeed("Hillel Wayne", "https://www.hillelwayne.com/post/index.xml", "https://www.hillelwayne.com", "hillelwayne.com", "Formal methods, software history, alloys, and why programs fail.", ["programming", "science"], ["formal", "testing", "history", "algorithms", "design"], "medium", ["matklad.github.io", "danluu.com"]),
+        cfeed("Ben Kuhn", "https://www.benkuhn.net/rss/", "https://www.benkuhn.net", "benkuhn.net", "Reflective essays on engineering judgment, productivity, and tech startups.", ["business", "programming"], ["startups", "career", "judgment", "productivity", "ai"], "medium", ["paulgraham.com", "danluu.com"]),
+        cfeed("One Useful Thing", "https://www.oneusefulthing.org/feed", "https://www.oneusefulthing.org", "oneusefulthing.org", "Ethan Mollick on how generative AI changes work, science, and education.", ["ai", "business"], ["llm", "research", "productivity", "education", "models"], "medium", ["simonwillison.net", "interconnected.org"]),
+        cfeed("Interconnected", "https://interconnected.org/home/feed", "https://interconnected.org", "interconnected.org", "Matt Webb on playful software, AI interfaces, hardware, and weird futures.", ["ai", "design", "indie-web"], ["interfaces", "gadgets", "creativity", "agents", "web"], "short", ["daringfireball.net", "kottke.org"]),
+        cfeed("Import AI", "https://importai.substack.com/feed", "https://importai.substack.com", "importai.substack.com", "Weekly digest of AI research papers, benchmarks, compute, and policy.", ["ai", "science"], ["research", "papers", "benchmarks", "policy", "compute"], "long", ["simonwillison.net", "quantamagazine.org"]),
+        cfeed("Daring Fireball", "https://daringfireball.net/feeds/main", "https://daringfireball.net", "daringfireball.net", "Sharp commentary on Apple platforms, software craft, and design details.", ["design", "business"], ["apple", "ios", "macos", "ui", "software"], "short", ["sixcolors.com", "interconnected.org"]),
+        cfeed("Six Colors", "https://feedpress.me/sixcolors", "https://sixcolors.com", "sixcolors.com", "Independent reporting and reviews on Apple, iPad, Mac, and creator tools.", ["design", "hardware"], ["apple", "ipad", "mac", "reviews", "audio"], "short", ["daringfireball.net", "arstechnica.com"]),
+        cfeed("Smashing Magazine", "https://www.smashingmagazine.com/feed/", "https://www.smashingmagazine.com", "smashingmagazine.com", "Practical guides on UI design, accessibility, typography, and frontend craft.", ["design", "programming"], ["css", "accessibility", "typography", "ux", "layout"], "long", ["css-tricks.com", "alistapart.com"]),
+        cfeed("CSS-Tricks", "https://css-tricks.com/feed/", "https://css-tricks.com", "css-tricks.com", "Techniques, layout patterns, and modern web platform capabilities.", ["design", "programming"], ["css", "html", "layout", "frontend", "web"], "medium", ["smashingmagazine.com", "jvns.ca"]),
+        cfeed("A List Apart", "https://alistapart.com/main/feed/", "https://alistapart.com", "alistapart.com", "Essays on web standards, editorial design, content strategy, and UX.", ["design", "indie-web"], ["ux", "standards", "content", "accessibility", "editorial"], "long", ["smashingmagazine.com", "interconnected.org"]),
+        cfeed("Quanta Magazine", "https://api.quantamagazine.org/feed/", "https://www.quantamagazine.org", "quantamagazine.org", "Award-winning journalism on math, physics, biology, and computer science.", ["science"], ["math", "physics", "biology", "quantum", "algorithms"], "long", ["arstechnica.com", "worksinprogress.co"]),
+        cfeed("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "https://arstechnica.com", "arstechnica.com", "In-depth reporting on science, hardware, policy, security, and space.", ["science", "hardware", "security"], ["space", "chip", "policy", "science", "reviews"], "medium", ["quantamagazine.org", "hackaday.com"]),
+        cfeed("Low-Tech Magazine", "https://solar.lowtechmagazine.com/posts/index.xml", "https://solar.lowtechmagazine.com", "solar.lowtechmagazine.com", "Solar-powered web magazine exploring sustainable, resilient older tech.", ["indie-web", "hardware", "science"], ["energy", "solar", "history", "sustainability", "design"], "long", ["kottke.org", "worksinprogress.co"]),
+        cfeed("Hackaday", "https://hackaday.com/blog/feed/", "https://hackaday.com", "hackaday.com", "Daily electronics builds, microcontrollers, 3D printing, and reverse engineering.", ["hardware", "systems"], ["electronics", "pcb", "esp32", "retro", "robotics"], "short", ["fabiensanglard.net", "arstechnica.com"]),
+        cfeed("Works in Progress", "https://worksinprogress.co/feed", "https://worksinprogress.co", "worksinprogress.co", "Deep essays on science, infrastructure, housing, medicine, and progress.", ["science", "business"], ["infrastructure", "medicine", "history", "economics", "progress"], "long", ["quantamagazine.org", "marginalrevolution.com"]),
+        cfeed("Marginal Revolution", "https://marginalrevolution.com/feed", "https://marginalrevolution.com", "marginalrevolution.com", "Economics, books, culture, and policy observations multiple times a day.", ["business", "books"], ["economics", "policy", "books", "markets", "science"], "short", ["worksinprogress.co", "astralcodexten.com"]),
+        cfeed("Astral Codex Ten", "https://www.astralcodexten.com/feed", "https://www.astralcodexten.com", "astralcodexten.com", "Long-form essays spanning psychiatry, science, AI, history, and book reviews.", ["science", "books", "ai"], ["books", "psychology", "statistics", "policy", "history"], "long", ["worksinprogress.co", "marginalrevolution.com"]),
+        cfeed("Stratechery", "https://stratechery.com/feed/", "https://stratechery.com", "stratechery.com", "Strategic analysis of tech business models, platforms, and media.", ["business"], ["strategy", "platforms", "semiconductors", "media", "markets"], "long", ["daringfireball.net", "paulgraham.com"]),
+        cfeed("Paul Graham Essays", "http://www.aaronsw.com/2002/feeds/pgessays.rss", "https://paulgraham.com", "paulgraham.com", "Classic and new essays on startups, writing, software, and ambition.", ["business", "programming"], ["startups", "writing", "lisp", "founders", "ideas"], "long", ["benkuhn.net", "stratechery.com"]),
+        cfeed("Kottke.org", "https://feeds.kottke.org/main", "https://kottke.org", "kottke.org", "Curated wonders across design, science, books, film, and the open web.", ["indie-web", "design", "books"], ["culture", "art", "science", "books", "web"], "short", ["interconnected.org", "daringfireball.net"]),
+        cfeed("Citation Needed (Molly White)", "https://www.citationneeded.news/rss/", "https://www.citationneeded.news", "citationneeded.news", "Critical reporting on crypto, tech power, Wikipedia, and open-web governance.", ["indie-web", "security", "business"], ["open-web", "wikipedia", "privacy", "tech", "regulation"], "medium", ["schneier.com", "krebsonsecurity.com"]),
+        cfeed("Standard Ebooks OPDS", "https://standardebooks.org/feeds/opds/new-releases", "https://standardebooks.org", "standardebooks.org", "Lovingly formatted public-domain ebooks as an OPDS 1.2 catalog feed.", ["books", "indie-web"], ["ebooks", "classics", "literature", "fiction", "opds"], "long", ["kottke.org", "gutenberg.org"]),
+        cfeed("Literary Hub", "https://lithub.com/feed/", "https://lithub.com", "lithub.com", "Daily essays, book excerpts, criticism, and conversations on literature.", ["books", "design"], ["literature", "essays", "fiction", "reading", "culture"], "medium", ["standardebooks.org", "marginalrevolution.com"]),
+        cfeed("The Browser", "https://thebrowser.com/feed/", "https://thebrowser.com", "thebrowser.com", "Thoughtfully curated long-form writing from across the internet.", ["books", "science", "indie-web"], ["essays", "journalism", "history", "ideas", "culture"], "long", ["kottke.org", "worksinprogress.co"]),
+        cfeed("This Week in the IndieWeb", "https://indieweb.org/This_Week_in_the_IndieWeb/feed.xml", "https://indieweb.org", "indieweb.org", "Weekly roundup of independent blogs, RSS tooling, and open web protocols.", ["indie-web"], ["rss", "protocols", "blogs", "activitypub", "microformats"], "short", ["xeiaso.net", "interconnected.org"]),
+        cfeed("Austin Kleon", "https://austinkleon.com/feed/", "https://austinkleon.com", "austinkleon.com", "Creative notebooks, reading lists, and visual essays on making things.", ["books", "design", "indie-web"], ["creativity", "books", "art", "writing", "notebooks"], "short", ["kottke.org", "interconnected.org"]),
+    ]
+}

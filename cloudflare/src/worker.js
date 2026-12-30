@@ -1,4 +1,5 @@
 import { APPLE_ROOT_CA_G3_SHA256, JwsVerificationError, sha256Hex, verifyStoreKitJws } from './apple-jws.js'
+import { CURATED_CATALOG } from './catalog.js'
 import { landingHtml, privacyHtml, supportHtml } from './pages.js'
 import { computeStats, generateProfile, MCP_RESOURCES, MCP_TOOLS, mcpToolResult } from './taste.js'
 
@@ -44,6 +45,27 @@ export async function deriveToken(secret, userId, version) {
   return `bdr_${bytesToBase64Url(new Uint8Array(mac)).slice(0, 32)}`
 }
 
+function unauthorizedResponse() {
+  return new Response(JSON.stringify({ ok: false, error: 'Unauthorized' }), {
+    status: 401,
+    headers: {
+      'Content-Type': 'application/json',
+      'WWW-Authenticate': 'Bearer',
+      ...CORS_HEADERS,
+    },
+  })
+}
+
+export function extractBearerToken(header) {
+  const trimmed = String(header ?? '').trim()
+  const match = trimmed.match(/^Bearer\s+(\S+)$/i)
+  return match ? match[1] : ''
+}
+
+export function redactPath(pathname) {
+  return String(pathname ?? '').replace(/^\/u\/[^/]+/, '/u/[REDACTED]')
+}
+
 async function resolveAuth(request, pathname, env) {
   let token = ''
   let subpath = pathname
@@ -55,13 +77,14 @@ async function resolveAuth(request, pathname, env) {
     token = decodeURIComponent(rest.slice(0, slash)).trim()
     subpath = rest.slice(slash)
   } else {
-    const header = request.headers.get('Authorization') ?? ''
-    if (header.startsWith('Bearer ')) {
-      token = header.slice(7).trim()
-    }
+    token = extractBearerToken(request.headers.get('Authorization'))
   }
 
-  if (!token) return { error: jsonResponse({ ok: false, error: 'Unauthorized' }, 401) }
+  if (subpath.length > 1 && subpath.endsWith('/')) {
+    subpath = subpath.replace(/\/+$/, '') || '/'
+  }
+
+  if (!token) return { error: unauthorizedResponse() }
 
   if (env.API_TOKEN && constantTimeEqual(token, String(env.API_TOKEN).trim())) {
     return { userId: 'owner', subpath }
@@ -72,7 +95,7 @@ async function resolveAuth(request, pathname, env) {
   const tokenHash = await sha256Hex(token)
   const row = await env.DB.prepare('SELECT user_id FROM users WHERE token_hash = ?').bind(tokenHash).first()
   if (!row || !row.user_id) {
-    return { error: jsonResponse({ ok: false, error: 'Unauthorized' }, 401) }
+    return { error: unauthorizedResponse() }
   }
 
   return { userId: String(row.user_id), subpath }
@@ -151,6 +174,103 @@ async function loadUserEvents(db, userId, limit = 2000) {
   return events
 }
 
+const VALID_SUGGESTION_STATUSES = new Set(['pending', 'subscribed', 'saved', 'accepted', 'dismissed'])
+
+function parseTopics(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw.map((t) => String(t ?? '').trim()).filter(Boolean).slice(0, 8)
+}
+
+function formatSuggestionRow(row) {
+  let topics = []
+  try {
+    topics = JSON.parse(row.topics_json || '[]')
+    if (!Array.isArray(topics)) topics = []
+  } catch {}
+  return {
+    id: Number(row.id),
+    kind: String(row.kind || 'feed'),
+    title: String(row.title || ''),
+    url: String(row.url || ''),
+    site_url: String(row.site_url || ''),
+    feed_title: String(row.feed_title || ''),
+    reason: String(row.reason || ''),
+    topics,
+    source_agent: String(row.source_agent || ''),
+    status: String(row.status || 'pending'),
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || ''),
+  }
+}
+
+async function upsertSuggestions(db, userId, items, kind, defaultAgent = '') {
+  const nowIso = new Date().toISOString()
+  let added = 0
+  const maxItems = 100
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
+    const url = String(raw.url ?? '').trim()
+    if (!url || (!url.startsWith('https://') && !url.startsWith('http://'))) continue
+    const title = String(raw.title ?? raw.feed_title ?? url).trim()
+    const siteUrl = String(raw.site_url ?? '').trim()
+    const feedTitle = String(raw.feed_title ?? (kind === 'feed' ? title : '')).trim()
+    const reason = String(raw.reason ?? '').trim()
+    const topicsJson = JSON.stringify(parseTopics(raw.topics))
+    const sourceAgent = String(raw.source_agent ?? defaultAgent ?? '').trim()
+    const itemKind = raw.kind === 'article' ? 'article' : raw.kind === 'feed' ? 'feed' : kind
+
+    const result = await db
+      .prepare(
+        'INSERT OR IGNORE INTO suggestions (user_id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .bind(userId, itemKind, title, url, siteUrl, feedTitle, reason, topicsJson, sourceAgent, 'pending', nowIso, nowIso)
+      .run()
+    if (Number(result?.meta?.changes ?? 0) > 0) added++
+  }
+
+  await db
+    .prepare(
+      'DELETE FROM suggestions WHERE user_id = ? AND id NOT IN (SELECT id FROM suggestions WHERE user_id = ? ORDER BY id DESC LIMIT ?)'
+    )
+    .bind(userId, userId, maxItems)
+    .run()
+
+  return { added }
+}
+
+async function listSuggestions(db, userId, { status = '', limit = 50 } = {}) {
+  const safeLimit = Math.min(Math.max(Math.floor(Number(limit) || 50), 1), 200)
+  const cleanStatus = String(status || '').trim()
+  const stmt = cleanStatus && VALID_SUGGESTION_STATUSES.has(cleanStatus)
+    ? db
+        .prepare(
+          'SELECT id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at FROM suggestions WHERE user_id = ? AND status = ? ORDER BY id DESC LIMIT ?'
+        )
+        .bind(userId, cleanStatus, safeLimit)
+    : db
+        .prepare(
+          'SELECT id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at FROM suggestions WHERE user_id = ? ORDER BY id DESC LIMIT ?'
+        )
+        .bind(userId, safeLimit)
+  const result = await stmt.all()
+  const rows = Array.isArray(result?.results) ? result.results : []
+  return rows.map(formatSuggestionRow)
+}
+
+async function updateSuggestionFeedback(db, userId, suggestionId, status) {
+  const clean = String(status || '').trim()
+  if (!VALID_SUGGESTION_STATUSES.has(clean)) return { ok: false, error: 'Invalid status' }
+  const idNum = Math.floor(Number(suggestionId))
+  if (!Number.isFinite(idNum) || idNum <= 0) return { ok: false, error: 'Invalid suggestion id' }
+  const nowIso = new Date().toISOString()
+  const res = await db
+    .prepare('UPDATE suggestions SET status = ?, updated_at = ? WHERE user_id = ? AND id = ?')
+    .bind(clean, nowIso, userId, idNum)
+    .run()
+  const updated = Number(res?.meta?.changes ?? 0) > 0
+  return { ok: updated, id: idNum, status: clean }
+}
+
 async function callMcpTool(db, userId, name, args, maxEvents) {
   if (name === 'record_reading_event') {
     const rawEvent = args?.event && typeof args.event === 'object' ? args.event : args
@@ -190,6 +310,25 @@ async function callMcpTool(db, userId, name, args, maxEvents) {
     const events = await loadUserEvents(db, userId, maxEvents)
     return mcpToolResult(computeStats(events))
   }
+  if (name === 'suggest_feeds') {
+    const feeds = Array.isArray(args?.feeds) ? args.feeds : []
+    if (feeds.length === 0) return mcpToolResult('Provide a non-empty feeds array', true)
+    const { added } = await upsertSuggestions(db, userId, feeds, 'feed', args?.source_agent ?? '')
+    return mcpToolResult({ ok: true, added })
+  }
+  if (name === 'suggest_articles') {
+    const articles = Array.isArray(args?.articles) ? args.articles : []
+    if (articles.length === 0) return mcpToolResult('Provide a non-empty articles array', true)
+    const { added } = await upsertSuggestions(db, userId, articles, 'article', args?.source_agent ?? '')
+    return mcpToolResult({ ok: true, added })
+  }
+  if (name === 'get_discovery_feedback') {
+    const suggestions = await listSuggestions(db, userId, {
+      status: args?.status ?? '',
+      limit: args?.limit ?? 50,
+    })
+    return mcpToolResult({ total: suggestions.length, suggestions })
+  }
   return null
 }
 
@@ -208,7 +347,7 @@ async function handleJsonRpc(msg, db, userId, maxEvents) {
       result: {
         protocolVersion: params?.protocolVersion ?? '2025-03-26',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'bleedr-mcp', version: '1.0.0' },
+        serverInfo: { name: 'bleedr-mcp', version: '1.0.9' },
       },
     }
   }
@@ -368,6 +507,17 @@ export default {
       })
     }
 
+    if ((pathname === '/catalog.json' || pathname === '/v1/catalog.json') && request.method === 'GET') {
+      return new Response(JSON.stringify({ ok: true, version: 1, feeds: CURATED_CATALOG }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=86400',
+          ...CORS_HEADERS,
+        },
+      })
+    }
+
     if ((pathname === '/health' || pathname === '/healthz') && request.method === 'GET') {
       return jsonResponse({
         ok: true,
@@ -455,6 +605,46 @@ export default {
         }
         const { accepted, total } = await insertEvents(env.DB, userId, valid, maxEvents)
         return jsonResponse({ ok: true, accepted, total }, 201)
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' }, 400)
+      }
+    }
+
+    if (subpath === '/suggestions' && request.method === 'GET') {
+      const statusFilter = url.searchParams.get('status') ?? 'pending'
+      const limit = Number(url.searchParams.get('limit') ?? 50)
+      const suggestions = await listSuggestions(env.DB, userId, {
+        status: statusFilter === 'all' ? '' : statusFilter,
+        limit,
+      })
+      return jsonResponse({ ok: true, suggestions })
+    }
+
+    if (subpath === '/suggestions' && request.method === 'POST') {
+      try {
+        const parsedBody = await request.json()
+        const list = Array.isArray(parsedBody?.suggestions)
+          ? parsedBody.suggestions
+          : Array.isArray(parsedBody?.feeds)
+            ? parsedBody.feeds.map((f) => ({ ...f, kind: 'feed' }))
+            : Array.isArray(parsedBody?.articles)
+              ? parsedBody.articles.map((a) => ({ ...a, kind: 'article' }))
+              : Array.isArray(parsedBody)
+                ? parsedBody
+                : [parsedBody]
+        const { added } = await upsertSuggestions(env.DB, userId, list, 'feed', parsedBody?.source_agent ?? '')
+        return jsonResponse({ ok: true, added }, 201)
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' }, 400)
+      }
+    }
+
+    const fbMatch = subpath.match(/^\/suggestions\/(\d+)\/feedback$/)
+    if (fbMatch && request.method === 'POST') {
+      try {
+        const parsedBody = await request.json()
+        const res = await updateSuggestionFeedback(env.DB, userId, fbMatch[1], parsedBody?.status ?? '')
+        return jsonResponse(res, res.ok ? 200 : 400)
       } catch (err) {
         return jsonResponse({ ok: false, error: err instanceof Error ? err.message : 'Invalid JSON' }, 400)
       }

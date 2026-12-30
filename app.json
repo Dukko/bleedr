@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bleedr",
     "slug": "bleedr",
-    "version": "1.0.0",
+    "version": "1.0.9",
     "scheme": "bleedr",
     "platforms": [
       "ios",
@@ -13,8 +13,8 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.drukhal.bleedr",
-      "buildNumber": "3",
-      "supportsTablet": false,
+      "buildNumber": "19",
+      "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSAppTransportSecurity": {
@@ -50,7 +50,17 @@
             "backgroundColor": "#0E0F12"
           }
         }
-      ]
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#DC2626",
+          "defaultChannel": "bleedr-queue",
+          "enableRemoteNotifications": false
+        }
+      ],
+      "expo-background-task"
     ]
   }
 }

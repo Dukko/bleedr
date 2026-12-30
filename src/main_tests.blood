@@ -245,12 +245,25 @@ test "url helpers trim trailing slashes and extract domains" {
     assert karakeep_bookmark_json("https://a.com", "Hello \"World\"") == "{\"type\":\"link\",\"url\":\"https://a.com\",\"title\":\"Hello \\\"World\\\"\"}"
 }
 
-test "only three tabs exist without saved tab" {
+test "discover tab shows alongside stack, insights, settings and can be toggled to sheet mode" {
     let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
     assert t.has("root/main/tabs/stack")
+    assert t.has("root/main/tabs/discover")
     assert t.has("root/main/tabs/insights")
     assert t.has("root/main/tabs/settings")
     assert !t.has("root/main/tabs/saved")
+
+    t.open_tab("root/main/tabs/settings")
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/disc_tab_row/show_discover_sw", false)
+    assert !t.app.state.config.show_discover_tab
+    assert !t.has("root/main/tabs/discover")
+
+    t.open_tab("root/main/tabs/insights")
+    t.tap("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/disc_cta/open_disc_btn")
+    assert t.app.state.discover_sheet_open
+    assert t.has("root/discover_sheet")
+    t.back()
+    assert !t.app.state.discover_sheet_open
 }
 
 test "swipe left records skip not read and marks read in miniflux" {
@@ -786,3 +799,1544 @@ test "responsive duo helpers compute gutters and breakpoints" {
     assert page_left(duo_land, 600.0, 18.0) == 175.5
     assert page_right(duo_land, 600.0, 18.0) == 175.5
 }
+
+test "ipad breakpoint helpers distinguish compact, medium, and tablet split widths" {
+    assert !is_tablet_split(native.Env { width: 393.0, height: 852.0 })
+    assert !is_tablet_split(native.Env { width: 669.0, height: 951.0 })
+    assert !is_tablet_split(native.Env { width: 819.0, height: 1180.0 })
+    assert is_tablet_split(native.Env { width: 820.0, height: 1180.0 })
+    assert deck_pane_width(native.Env { width: 820.0, height: 1180.0 }) == 390.0
+    assert deck_pane_width(native.Env { width: 1020.0, height: 768.0 }) == 420.0
+    assert deck_pane_width(native.Env { width: 1366.0, height: 1024.0 }) == 420.0
+
+    assert save_action_label(.DirectKarakeep) == "Send to Karakeep"
+    assert save_action_label(.Readwise) == "Send to Readwise"
+    assert save_action_label(.Raindrop) == "Save to Raindrop"
+    assert save_action_label(.Wallabag) == "Save to Wallabag"
+    assert save_action_label(.Readeck) == "Save to Readeck"
+    assert save_action_label(.Linkwarden) == "Save to Linkwarden"
+    assert save_action_label(.MinifluxIntegration) == "Save via Miniflux"
+    assert save_action_label(.LocalShare) == "Share Article"
+}
+
+test "ipad split view renders side-by-side deck and inline reader and preserves swipe telemetry" {
+    let ipad = native.Env { width: 1180.0, height: 820.0 }
+    let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    assert t.has("root/main/tabs/stack/stack_page/split_row/deck_pane/dock/btn_save")
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001")
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_head/ih_expand")
+    assert !t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001/toolbar/expand")
+    t.wait(5000.0)
+    assert !t.app.state.inline_engaged
+    t.tap("root/main/tabs/stack/stack_page/split_row/deck_pane/dock/btn_read")
+    assert t.app.state.usage_log[0].action == "skip"
+    assert t.app.state.session_read == 0
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2002")
+
+    let t2 = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001/inline_body")
+    assert t2.app.state.inline_engaged
+    assert t2.app.state.inline_entry_id == 2001
+    t2.wait(4000.0)
+    t2.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_footer/ir_read")
+    assert t2.app.state.session_read == 1
+    assert t2.app.state.usage_log[0].action == "read"
+    assert t2.app.state.usage_log[0].read_pct >= 25
+    assert !t2.app.state.inline_engaged
+
+    let t3 = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    t3.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_head/ih_left/ih_pill")
+    assert t3.app.state.inline_engaged
+    assert t3.app.state.inline_entry_id == 2001
+    t3.wait(2500.0)
+    t3.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_head/ih_expand")
+    assert t3.app.state.reader_open
+    assert !t3.app.state.inline_engaged
+    assert t3.app.state.reader_accum_ms >= 2500
+}
+
+test "ipad insights and settings use 2-column layouts and keyboard shortcuts dispatch actions" {
+    let ipad = native.Env { width: 1180.0, height: 820.0 }
+    let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"tab_insights\"}")
+    assert t.app.state.place is .Insights
+    assert t.has("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_cols/ins_left")
+    assert t.has("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_cols/ins_right")
+
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"tab_settings\"}")
+    assert t.app.state.place is .Settings
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/set_cols/set_left")
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/set_cols/set_right")
+
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"tab_stack\"}")
+    assert t.app.state.place is .Stack
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"reader\"}")
+    assert t.app.state.reader_open
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"close\"}")
+    assert !t.app.state.reader_open
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"save\"}")
+    assert t.app.state.session_saved == 1
+    assert t.app.state.deck.top == 1
+    t.emit("BleedrStore", "keyCommand", "{\"action\":\"undo\"}")
+    assert t.app.state.session_saved == 0
+    assert t.app.state.deck.top == 0
+}
+
+test "app icon badge updates on load, swipe, undo, demo mode, and badge toggle" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Granted
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        config: sample_config_direct()
+        loading_entries: true
+        fetch_seq: 1
+    }, draw, on)
+    let payload = r#"{"total":5,"entries":[{"id":2001,"feed_id":10,"title":"First","url":"https://a.test/1","feed":{"id":10,"title":"Feed A"}},{"id":2002,"feed_id":11,"title":"Second","url":"https://b.test/2","feed":{"id":11,"title":"Feed B"}},{"id":2003,"feed_id":12,"title":"Third","url":"https://c.test/3","feed":{"id":12,"title":"Feed C"}}]}"#
+    t.reply("http", 200, payload)
+    assert t.app.state.total_unread == 5
+    assert t.called("notifications", "setBadge") == "[5]"
+    assert t.called("notifications", "syncBackground").contains("\"minifluxUrl\":\"https://miniflux.test\"")
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    assert t.app.state.total_unread == 4
+    assert t.called("notifications", "setBadge") == "[4]"
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t.app.state.total_unread == 3
+    assert t.called("notifications", "setBadge") == "[3]"
+
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_undo")
+    assert t.app.state.total_unread == 4
+    assert t.called("notifications", "setBadge") == "[4]"
+
+    t.open_tab("root/main/tabs/settings")
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_badge_row/badge_on", false)
+    assert !t.app.state.config.badge_enabled
+    assert t.called("notifications", "setBadge") == "[0]"
+
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_badge_row/badge_on", true)
+    assert t.called("notifications", "setBadge") == "[4]"
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_act/demo_btn")
+    assert t.app.state.demo_mode
+    assert t.called("notifications", "setBadge") == "[0]"
+}
+
+test "auto check notifies on new queue items without disrupting current card or duplicating alerts" {
+    let cfg = Config {
+        feed_source: .Miniflux
+        miniflux_url: "https://miniflux.test"
+        miniflux_api_key: "mf-secret"
+        notifications_enabled: true
+        badge_enabled: true
+        notify_interval_min: 15
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Granted
+        notif_seeded: true
+        notif_known_ids: [2001, 2002]
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        config: cfg
+        entries: real_entries()
+        total_unread: 2
+        card_shown_at: 1000
+    }, draw, on)
+    t.wait(900000.0)
+    assert t.app.state.auto_checking
+    let with_new = r#"{"total":3,"entries":[{"id":2003,"feed_id":12,"title":"Fresh Dispatch","url":"https://wire.test/3","feed":{"id":12,"title":"Wire Feed"}},{"id":2001,"feed_id":10,"title":"Systems Programming in 2027","url":"https://systems.real.net/post-1","feed":{"id":10,"title":"Systems Journal"}},{"id":2002,"feed_id":11,"title":"Second Real Article","url":"https://design.real.net/post-2","feed":{"id":11,"title":"Design Notes"}}]}"#
+    t.reply("http", 200, with_new)
+    assert !t.app.state.auto_checking
+    assert t.app.state.deck.top == 0
+    assert t.app.state.entries.len() == 3
+    assert t.app.state.total_unread == 3
+    assert t.called("notifications", "setBadge") == "[3]"
+    let notify_args = t.called("notifications", "notifyNew")
+    assert notify_args == "[1,\"Fresh Dispatch\",\"Wire Feed\",3]"
+    assert find_new_entries(t.app.state.entries, t.app.state.notif_known_ids).is_empty()
+}
+
+test "tapping a notification opens stack, clears delivered alerts, and refreshes queue" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Granted
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    t.emit("notifications", "tap", "{\"type\":\"new_entries\",\"count\":2}")
+    assert t.app.state.place is .Stack
+    assert t.app.state.loading_entries
+    assert t.called("notifications", "clearDelivered") == "[]"
+}
+
+test "notification settings toggle requests permission, sets interval, and sends test alert" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        notif_permission: .Unknown
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+        total_unread: 7
+    }, draw, on)
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_alert_row/notif_on", true)
+    assert t.app.state.config.notifications_enabled
+    assert t.app.state.notif_requesting
+    assert t.called("notifications", "request") == "[]"
+    t.reply("notifications", 200, "{\"status\":\"granted\",\"canAskAgain\":true,\"backgroundAvailable\":true}")
+    assert t.app.state.notif_permission is .Granted
+    assert t.app.state.notif_bg_available
+    assert t.called("notifications", "setBadge") == "[7]"
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/notif_freq/nf_row/iv_15")
+    assert t.app.state.config.notify_interval_min == 15
+    assert t.called("notifications", "syncBackground").contains("\"intervalMinutes\":15")
+
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_notif/test_notif")
+    assert t.app.state.notif_testing
+    assert t.called("notifications", "sendTest") == "[7]"
+    t.reply("notifications", 200, "{\"ok\":true,\"status\":\"granted\"}")
+    assert !t.app.state.notif_testing
+    assert t.app.state.toast == "Test notification sent"
+}
+
+test "legacy config json without notification fields decodes with defaults" {
+    let legacy = r#"{"feed_source":"Miniflux","miniflux_url":"https://rss.test","miniflux_api_key":"k","save_mode":"DirectKarakeep","telemetry_enabled":true,"sort_order":"Newest","reader_font":"Serif","reader_size":18.0}"#
+    let decoded = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert decoded.miniflux_url == "https://rss.test"
+    assert !decoded.notifications_enabled
+    assert decoded.badge_enabled
+    assert decoded.notify_interval_min == 30
+    assert decoded.reader_wpm == 250
+    assert decoded.reader_wpm_samples == 0
+    assert decoded.show_discover_tab
+}
+
+test "discovery engine tokenizes tagless headlines, decays taste, preserves memory, and recommends with reasons" {
+    let kws = tokenize_keywords("Building a Rust Async Kernel Debugger in 2027")
+    assert kws.contains("rust")
+    assert kws.contains("async")
+    assert kws.contains("kernel")
+    assert !kws.contains("the")
+
+    assert decay_weight_pct(2 * 86400000) == 100
+    assert decay_weight_pct(14 * 86400000) == 75
+    assert decay_weight_pct(35 * 86400000) == 50
+    assert decay_weight_pct(120 * 86400000) == 15
+
+    let mem = TasteMemory {}
+    let tagless_ev = UsageEvent {
+        id: 10
+        timestamp_ms: 100000
+        action: "read_and_save"
+        signal: 4
+        entry_id: 901
+        title: "Rust Async Linux Debugging Deep Dive"
+        url: "https://danluu.com/debug"
+        domain: "danluu.com"
+        feed_title: "Systems Blog"
+        reading_time: 10
+    }
+    absorb_usage_into_memory(mut mem, tagless_ev, 100000)
+    assert mem.pos_read_count == 1
+    assert !mem.topics.is_empty()
+    assert !mem.domains.is_empty()
+
+    let st = State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        discovery: DiscoveryStore { taste: mem }
+    }
+    let recs = rank_feed_recommendations(st, 100000, 10)
+    assert recs.len() >= 5
+    assert !recs[0].reason.is_empty()
+    let saw_stretch = false
+    for r in recs {
+        if r.is_stretch { saw_stretch = true }
+    }
+    assert saw_stretch
+
+    // Dismissal removes feed from recommendations
+    let first_url = recs[0].feed.url.clone()
+    let st2 = State {
+        discovery: DiscoveryStore { dismissed_feeds: [first_url.clone()], ..st.discovery.clone() }
+        ..st
+    }
+    let recs2 = rank_feed_recommendations(st2, 100000, 10)
+    for r in recs2 {
+        assert r.feed.url != first_url
+    }
+}
+
+test "citation mining extracts outbound indie links, skips social sites, probes RSS, and previews in Reader" {
+    let entry = Entry {
+        id: 5001
+        title: "Great Essay"
+        url: "https://source.example.net/post"
+        content: "<p>Check <a href=\"https://jvns.ca/blog/strace\">Julia</a> and <a href=\"https://x.com/foo\">X</a> and <a href=\"https://source.example.net/self\">self</a>.</p>"
+    }
+    let cited: Vec<CitedSource> = []
+    mine_cited_links(mut cited, entry, 50000)
+    assert cited.len() == 1
+    assert cited[0].domain == "jvns.ca"
+
+    let html = "<html><head><link rel=\"alternate\" type=\"application/atom+xml\" href=\"/atom.xml\"></head></html>"
+    assert extract_rss_feed_link(html, "https://jvns.ca") == "https://jvns.ca/atom.xml"
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .LocalFeeds }
+        discovery: DiscoveryStore { cited_sources: cited, catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/cited_card/ct_0/ct_btns/ct_find")
+    assert t.app.state.preview_open
+    assert t.called("http", "fetch").contains("https://jvns.ca")
+    t.reply("http", 200, html)
+    assert t.app.state.preview_url == "https://jvns.ca/atom.xml"
+    t.reply("http", 200, "<feed><title>Julia Evans</title><entry><id>1</id><title>Strace Tips</title><link rel=\"alternate\" href=\"https://jvns.ca/strace\"/><summary>How strace works.</summary></entry></feed>")
+    assert t.app.state.preview_entries.len() == 1
+    assert t.has("root/feed_preview/fp_scroll/fp_list/pe_0")
+    t.tap("root/feed_preview/fp_scroll/fp_list/pe_0")
+    assert t.app.state.reader_open
+    assert t.app.state.reader_entry.title == "Strace Tips"
+}
+
+test "multi-source subscribe handles local feeds, miniflux, feedbin, nextcloud, and fallback copy" {
+    let t_loc = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .LocalFeeds }
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_loc.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    assert !t_loc.app.state.config.local_feeds.is_empty()
+
+    let t_mf = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: sample_config_direct()
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_mf.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    let saw_sub = false
+    for j in t_mf.app.state.jobs {
+        if j.kind is .SubscribeMiniflux { saw_sub = true }
+    }
+    assert saw_sub
+    assert t_mf.called("http", "fetch").contains("/v1/feeds")
+
+    let t_fb = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .Feedbin, feedbin_email: "u", feedbin_pass: "p" }
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_fb.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    assert t_fb.called("http", "fetch").contains("subscriptions.json")
+
+    let t_fl = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        place: .Discover
+        config: Config { feed_source: .Feedly, feedly_token: "tok" }
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t_fl.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_sub")
+    assert t_fl.called("http", "fetch").contains("cloud.feedly.com/v3/subscriptions")
+}
+
+test "for you sort ranks preferred feed ahead and noisy feed hygiene explains skip streak" {
+    let e_noise = Entry { id: 1, title: "Clickbait", url: "https://noise.test/1", feed: FeedInfo { id: 1, title: "Noise Feed" } }
+    let e_love = Entry { id: 2, title: "Rust Kernel Essay", url: "https://sys.test/2", tags: ["systems"], feed: FeedInfo { id: 2, title: "Systems Feed" } }
+    let log: Vec<UsageEvent> = [
+        UsageEvent { id: 1, action: "skip", signal: -1, entry_id: 11, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 2, action: "skip", signal: -1, entry_id: 12, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 3, action: "skip", signal: -1, entry_id: 13, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 4, action: "skip", signal: -1, entry_id: 14, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 5, action: "skip", signal: -1, entry_id: 15, feed_title: "Noise Feed", feed_url: "https://noise.test/rss" }
+        UsageEvent { id: 6, action: "read_and_save", signal: 4, entry_id: 16, feed_title: "Systems Feed", tags: ["systems"] }
+    ]
+    let noisy = compute_noisy_feeds(log.clone(), [])
+    assert noisy.len() == 1
+    assert noisy[0].feed_title == "Noise Feed"
+    assert noisy[0].reason.contains("5 skipped, 0 read or saved")
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: sample_config_direct()
+        entries: [e_noise, e_love]
+        total_unread: 2
+        usage_log: log
+    }, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/header/header_top/header_actions/sort_pill")
+    assert t.app.state.config.sort_order is .ForYou
+    assert t.app.state.entries[0].id == 2
+
+    t.open_tab("root/main/tabs/insights")
+    assert t.has("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_hygiene")
+    t.tap("root/main/tabs/insights/insights_nav/insights_home/insights_scroll/ins_hygiene/nf_0/nf_btns/nf_keep")
+    assert t.app.state.discovery.dismissed_hygiene.contains("noise feed")
+}
+
+test "agent picks load from suggestions endpoint and report subscribe/dismiss feedback" {
+    assert telemetry_suggestions_url("https://mcp.test/u/abc/mcp") == "https://mcp.test/u/abc/suggestions"
+    assert telemetry_suggestions_url("https://mcp.test/events/") == "https://mcp.test/suggestions"
+    assert telemetry_suggestion_feedback_url("https://mcp.test/u/abc/mcp", 7) == "https://mcp.test/u/abc/suggestions/7/feedback"
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        place: .Stack
+        config: sample_config_direct()
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    t.open_tab("root/main/tabs/discover")
+    assert t.app.state.loading_suggestions
+    let sug_req = t.called("http", "fetch")
+    assert sug_req.contains("https://data.test/suggestions")
+    t.reply("http", 200, r#"{"ok":true,"suggestions":[{"id":42,"kind":"feed","title":"Agent Found Blog","url":"https://agent.blog/feed.xml","reason":"Matches your Rust reads","source_agent":"Claude","status":"pending"}]}"#)
+    assert t.app.state.agent_suggestions.len() == 1
+    assert t.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ap_42")
+    t.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ap_42/ap_btns/ap_dis")
+    assert t.app.state.agent_suggestions[0].status == "dismissed"
+    let saw_fb = false
+    for j in t.app.state.jobs {
+        if j.kind is .ReportSuggestionFeedback && j.entry_id == 42 && j.payload == "dismissed" {
+            saw_fb = true
+        }
+    }
+    assert saw_fb
+}
+
+test "agent picks 404 shows friendly empty state on cloud and update hint on self-hosted" {
+    let cloud_cfg = Config {
+        mcp_mode: .BleedrCloud
+        cloud_mcp_url: "https://bleedr.drukhal.dev/u/abc/mcp"
+        telemetry_enabled: true
+        ..sample_config_direct()
+    }
+    let tc = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        place: .Stack
+        config: cloud_cfg
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    tc.open_tab("root/main/tabs/discover")
+    tc.reply("http", 404, "{\"ok\":false,\"error\":\"Not found\"}")
+    assert tc.app.state.suggestions_error.is_empty()
+    assert tc.app.state.agent_suggestions.is_empty()
+    let empty_txt = tc.text("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_empty")
+    assert empty_txt.contains("Still learning your taste")
+
+    let ts = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        pro_unlocked: true
+        place: .Stack
+        config: sample_config_direct()
+        discovery: DiscoveryStore { catalog_fetched_at: 9999999999999 }
+    }, draw, on)
+    ts.open_tab("root/main/tabs/discover")
+    ts.reply("http", 404, "{\"ok\":false,\"error\":\"Not found\"}")
+    assert ts.app.state.suggestions_error.contains("Update your self-hosted Bleedr MCP server")
+    assert ts.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_err")
+    assert !ts.has("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/agent_card/ag_empty")
+}
+
+test "feed tier classification and auto-sort rank all five buckets accurately" {
+    let (t_keep, pct_keep, r_keep) = classify_feed_tier(10, 2, 2, 0)
+    assert t_keep is .MustKeep && pct_keep == 100 && r_keep.contains("100% engaged")
+
+    let (t_go, pct_go, r_go) = classify_feed_tier(-5, 0, 0, 5)
+    assert t_go is .ReadyToGo && pct_go == 0 && r_go.contains("5 skipped, 0 read or saved")
+
+    let (t_go2, pct_go2, _) = classify_feed_tier(-4, 0, 1, 5)
+    assert t_go2 is .ReadyToGo && pct_go2 == 16
+
+    let (t_fence, _, r_fence) = classify_feed_tier(0, 0, 1, 2)
+    assert t_fence is .OnTheFence && r_fence.contains("Mixed signals")
+
+    let (t_worth, _, _) = classify_feed_tier(3, 1, 0, 0)
+    assert t_worth is .WorthKeeping
+
+    let (t_new, _, r_new) = classify_feed_tier(0, 0, 0, 0)
+    assert t_new is .NewOrQuiet && r_new == "No swipes yet"
+}
+
+test "remote feed list parsers decode miniflux, feedbin, greader, nextcloud, feedly, and ttrss" {
+    let mf = parse_miniflux_feeds(r#"[{"id":7,"title":"Julia Evans","site_url":"https://jvns.ca","feed_url":"https://jvns.ca/atom.xml"}]"#)
+    assert mf.len() == 1 && mf[0].id == 7 && mf[0].title == "Julia Evans" && mf[0].feed_url == "https://jvns.ca/atom.xml"
+
+    let fb = parse_feedbin_subscriptions(r#"[{"id":99,"feed_id":12,"title":"Dan Luu","feed_url":"https://danluu.com/atom.xml","site_url":"https://danluu.com"}]"#)
+    assert fb.len() == 1 && fb[0].id == 12 && fb[0].remote_id == "99"
+
+    let gr = parse_greader_subscriptions(r#"{"subscriptions":[{"id":"feed/https://a.test/rss","title":"Alpha","url":"https://a.test/rss","htmlUrl":"https://a.test"}]}"#)
+    assert gr.len() == 1 && gr[0].remote_id == "feed/https://a.test/rss" && gr[0].title == "Alpha"
+
+    let nc = parse_nextcloud_feeds(r#"{"feeds":[{"id":5,"url":"https://nc.test/rss","title":"NC Feed","link":"https://nc.test"}]}"#)
+    assert nc.len() == 1 && nc[0].id == 5 && nc[0].title == "NC Feed"
+
+    let fl = parse_feedly_subscriptions(r#"[{"id":"feed/https://fl.test/atom.xml","title":"FL Feed","website":"https://fl.test"}]"#)
+    assert fl.len() == 1 && fl[0].remote_id == "feed/https://fl.test/atom.xml" && fl[0].feed_url == "https://fl.test/atom.xml"
+
+    let tt = parse_ttrss_feeds(r#"{"status":0,"content":[{"id":-4,"title":"All Articles","feed_url":""},{"id":8,"title":"TT Feed","feed_url":"https://tt.test/rss"}]}"#)
+    assert tt.len() == 1 && tt[0].id == 8 && tt[0].title == "TT Feed"
+}
+
+test "manage feeds sheet auto-sorts local feeds, filters tiers, adds feed URL, and removes feed" {
+    let cfg = Config {
+        feed_source: .LocalFeeds
+        local_feeds: [
+            "https://keep.test/rss.xml"
+            "https://drop.test/rss.xml"
+            "https://fresh.test/rss.xml"
+        ]
+    }
+    let log: Vec<UsageEvent> = [
+        UsageEvent { id: 1, action: "read_and_save", signal: 4, entry_id: 1, feed_title: "Keep Weekly", feed_url: "https://keep.test/rss.xml", domain: "keep.test" }
+        UsageEvent { id: 2, action: "save", signal: 3, entry_id: 2, feed_title: "Keep Weekly", feed_url: "https://keep.test/rss.xml", domain: "keep.test" }
+        UsageEvent { id: 3, action: "skip", signal: -1, entry_id: 3, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 4, action: "skip", signal: -1, entry_id: 4, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 5, action: "skip", signal: -1, entry_id: 5, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 6, action: "skip", signal: -1, entry_id: 6, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+        UsageEvent { id: 7, action: "skip", signal: -1, entry_id: 7, feed_title: "Drop Daily", feed_url: "https://drop.test/rss.xml", domain: "drop.test" }
+    ]
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: cfg
+        usage_log: log
+    }, draw, on)
+    t.open_tab("root/main/tabs/settings")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/open_manage_feeds")
+    assert t.app.state.manage_feeds_open
+    assert t.has("root/manage_feeds/mf_scroll/tier_ready")
+    assert t.has("root/manage_feeds/mf_scroll/tier_keep")
+    assert t.has("root/manage_feeds/mf_scroll/tier_new")
+
+    // Filter to Must Keep hides Ready to Go
+    t.tap("root/manage_feeds/mf_scroll/mf_filters/fl_keep")
+    assert t.has("root/manage_feeds/mf_scroll/tier_keep")
+    assert !t.has("root/manage_feeds/mf_scroll/tier_ready")
+
+    // Reset filter and add a new feed without scheme (auto-prefixed https://)
+    t.tap("root/manage_feeds/mf_scroll/mf_filters/fl_all")
+    t.type_text("root/manage_feeds/mf_scroll/mf_add_card/mf_add_row/mf_add_input", "jvns.ca/atom.xml")
+    t.tap("root/manage_feeds/mf_scroll/mf_add_card/mf_add_row/mf_add_btn")
+    assert t.app.state.config.local_feeds.contains("https://jvns.ca/atom.xml")
+    assert t.app.state.manage_feed_input.is_empty()
+
+    // Tap Remove stages confirmation target; replying choice 1 ("Remove") removes from local_feeds
+    t.tap("root/manage_feeds/mf_scroll/tier_ready/row_0/rt/rm")
+    assert t.app.state.pending_remove_feed.feed_url == "https://drop.test/rss.xml"
+    t.reply("alert", 1, "")
+    assert !t.app.state.config.local_feeds.contains("https://drop.test/rss.xml")
+}
+
+test "manage feeds fetches remote miniflux and feedbin feeds and enqueues unsubscribe jobs" {
+    let t_mf = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: sample_config_direct()
+    }, draw, on)
+    t_mf.open_tab("root/main/tabs/settings")
+    t_mf.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/open_manage_feeds")
+    assert t_mf.app.state.loading_managed_feeds
+    assert t_mf.called("http", "fetch").contains("https://miniflux.test/v1/feeds")
+    t_mf.reply("http", 200, r#"[{"id":42,"title":"Old Feed","site_url":"https://old.test","feed_url":"https://old.test/rss"}]"#)
+    assert t_mf.app.state.managed_feeds.len() == 1
+    t_mf.tap("root/manage_feeds/mf_scroll/tier_new/row_0/rt/rm")
+    assert t_mf.app.state.pending_remove_feed.id == 42
+    t_mf.reply("alert", 1, "")
+    let del_mf = t_mf.called("http", "fetch")
+    assert del_mf.contains("DELETE") && del_mf.contains("/v1/feeds/42")
+
+    let t_fb = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: Config { feed_source: .Feedbin, feedbin_email: "u", feedbin_pass: "p" }
+    }, draw, on)
+    t_fb.open_tab("root/main/tabs/settings")
+    t_fb.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mf/open_manage_feeds")
+    assert t_fb.called("http", "fetch").contains("api.feedbin.com/v2/subscriptions.json")
+    t_fb.reply("http", 200, r#"[{"id":888,"feed_id":15,"title":"FB Feed","feed_url":"https://fb.test/rss","site_url":"https://fb.test"}]"#)
+    t_fb.tap("root/manage_feeds/mf_scroll/tier_new/row_0/rt/rm")
+    assert t_fb.app.state.pending_remove_feed.remote_id == "888"
+    t_fb.reply("alert", 1, "")
+    let del_fb = t_fb.called("http", "fetch")
+    assert del_fb.contains("DELETE") && del_fb.contains("subscriptions/888.json")
+}
+
+test "reader mark as read before 25% counts positive, teaches reading speed, and adapts next estimate" {
+    let long_entry = Entry {
+        id: 3001
+        feed_id: 10
+        title: "Deep Dive on Fast Readers"
+        url: "https://systems.real.net/fast-read"
+        reading_time: 2
+        tags: ["systems"]
+        feed: FeedInfo { id: 10, title: "Systems Journal" }
+        content: "<p>Short summary.</p>"
+    }
+    let next_entry = Entry {
+        id: 3002
+        feed_id: 10
+        title: "Second Essay"
+        url: "https://systems.real.net/second-essay"
+        reading_time: 2
+        tags: ["systems"]
+        feed: FeedInfo { id: 10, title: "Systems Journal" }
+        content: "<p>Another summary.</p>"
+    }
+    let st = State {
+        entries: [long_entry, next_entry]
+        total_unread: 2
+        ..loaded_state(sample_config_direct())
+    }
+    let t = native.Test.open<State, Msg>(st, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_reader")
+    assert t.app.state.reader_open
+    assert t.app.state.reader_est_ms == 120000
+    assert t.has("root/reader/reader_footer/r_confirm_read")
+    assert t.has("root/reader/reader_footer/r_read")
+
+    // Fast reader finishes a 2-min (500-word) article in 20s (<25% of 120s) and taps Mark Read
+    t.wait(20000.0)
+    t.tap("root/reader/reader_footer/r_confirm_read")
+    assert !t.app.state.reader_open
+    assert t.app.state.deck.top == 1
+    assert t.app.state.session_read == 1
+    assert t.app.state.session_skipped == 0
+    assert t.app.state.usage_log.len() == 1
+    assert t.app.state.usage_log[0].action == "read"
+    assert t.app.state.usage_log[0].signal == 2
+    assert t.app.state.usage_log[0].read_pct == 100
+    assert t.app.state.config.reader_wpm > 250
+    assert t.app.state.config.reader_wpm_samples == 1
+
+    let saw_mark_read = false
+    for j in t.app.state.jobs {
+        if j.kind is .MarkRead && j.entry_id == 3001 { saw_mark_read = true }
+    }
+    assert saw_mark_read
+
+    // Next 2-min article now uses the faster calibrated estimate (< 120000 ms)
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_reader")
+    assert t.app.state.reader_open
+    assert t.app.state.reader_est_ms < 120000
+
+    // Resetting reading pace in Settings restores default 250 wpm
+    t.back()
+    t.open_tab("root/main/tabs/settings")
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/pace_row/pace_reset")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/pace_row/pace_reset")
+    assert t.app.state.config.reader_wpm == 250
+    assert t.app.state.config.reader_wpm_samples == 0
+}
+
+test "mark read calibration ignores instant clicks, adapts slower pace, and works in iPad inline reader" {
+    let e = Entry { id: 4001, reading_time: 2, content: "<p>Summary.</p>" }
+    // Instant tap (<1500ms) does not corrupt pace
+    let (w0, s0, cal0) = learn_reader_wpm(250, 0, e.clone(), 400)
+    assert !cal0 && w0 == 250 && s0 == 0
+    // Slower reader (500 words in 240s = 125 wpm) pulls estimate downward safely
+    let (w1, s1, cal1) = learn_reader_wpm(250, 0, e.clone(), 240000)
+    assert cal1 && w1 < 250 && w1 >= MIN_READER_WPM && s1 == 1
+    assert estimate_read_ms_with_wpm(e.clone(), w1) > 120000
+
+    // iPad inline reader Mark Read button works under 25% and calibrates pace
+    let ipad = native.Env { width: 1180.0, height: 820.0 }
+    let t = native.Test.open_in<State, Msg>(loaded_state(sample_config_direct()), ipad, draw, on)
+    assert t.has("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_footer/ir_confirm_read")
+    t.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_reader_2001/inline_body")
+    t.wait(2000.0)
+    t.tap("root/main/tabs/stack/stack_page/split_row/inline_pane/inline_footer/ir_confirm_read")
+    assert t.app.state.session_read == 1
+    assert t.app.state.deck.top == 1
+    assert t.app.state.usage_log[0].action == "read"
+    assert t.app.state.usage_log[0].signal == 2
+    assert t.app.state.config.reader_wpm > 250
+    assert t.app.state.config.reader_wpm_samples == 1
+}
+
+test "icloud keychain pulls credentials on fresh device and starts stack load" {
+    let t = native.Test.open<State, Msg>(State {
+        pro_checked: true
+        pro_product_loaded: true
+        notif_status_loaded: true
+        notif_seen_loaded: true
+        discovery_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    t.reply("storage", 200, "")
+    assert t.app.state.config_loaded
+    assert t.app.state.icloud_loading
+    assert !t.called("icloud", "loadCredentials").is_empty()
+
+    let cc = CloudCredentials {
+        updated_at: 5000
+        feed_source: .Miniflux
+        miniflux_url: "https://mf.icloud.test"
+        miniflux_api_key: "mf-icloud-key"
+        save_mode: .DirectKarakeep
+        karakeep_url: "https://kk.icloud.test"
+        karakeep_api_key: "kk-icloud-key"
+    }
+    let resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: true
+        payload: std.json.encode(cc)
+    })
+    t.reply("icloud", 200, resp)
+    assert !t.app.state.icloud_loading
+    assert t.app.state.config.miniflux_url == "https://mf.icloud.test"
+    assert t.app.state.config.miniflux_api_key == "mf-icloud-key"
+    assert t.app.state.config.karakeep_url == "https://kk.icloud.test"
+    assert t.app.state.config.config_updated_at == 5000
+    assert t.app.state.loading_entries
+    assert t.app.state.icloud_last_sync_at > 0
+}
+
+test "icloud keychain seeds empty cloud and refuses stale overwrite" {
+    let local_cfg = Config {
+        config_updated_at: 2000
+        ..sample_config_direct()
+    }
+    let t = native.Test.open<State, Msg>(State {
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        config: local_cfg.clone()
+    }, draw, on)
+    t.reply("storage", 200, std.json.encode(local_cfg))
+    assert t.app.state.icloud_loading
+    let empty_resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: false
+        payload: ""
+    })
+    t.reply("icloud", 200, empty_resp)
+    assert t.app.state.icloud_saving
+    let save_call = t.called("icloud", "saveCredentials")
+    assert save_call.contains("mf-secret")
+    t.reply("icloud", 200, std.json.encode(IcloudWriteResp { ok: true, available: true }))
+    assert !t.app.state.icloud_saving
+    assert t.app.state.icloud_last_sync_at > 0
+
+    // Manual sync receiving stale cloud data keeps newer local config and pushes local back
+    t.open_tab("root/main/tabs/settings")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_act_row/icloud_sync_now")
+    assert t.app.state.icloud_loading
+    let stale_cc = CloudCredentials {
+        updated_at: 1000
+        feed_source: .Miniflux
+        miniflux_url: "https://old.test"
+        miniflux_api_key: "old-key"
+    }
+    let stale_resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: true
+        payload: std.json.encode(stale_cc)
+    })
+    t.reply("icloud", 200, stale_resp)
+    assert t.app.state.config.miniflux_api_key == "mf-secret"
+    assert t.app.state.icloud_saving
+}
+
+test "icloud keychain applies newer remote credentials while preserving device prefs" {
+    let local_cfg = Config {
+        config_updated_at: 1000
+        reader_size: 22.0
+        notifications_enabled: true
+        ..sample_config_direct()
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: local_cfg
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_act_row/icloud_sync_now")
+    let newer_cc = CloudCredentials {
+        updated_at: 3000
+        feed_source: .Miniflux
+        miniflux_url: "https://miniflux.test"
+        miniflux_api_key: "mf-rotated-key"
+        save_mode: .DirectKarakeep
+        karakeep_url: "https://karakeep.test"
+        karakeep_api_key: "kk-secret"
+        telemetry_url: "https://data.test/events"
+        telemetry_token: "tel-secret"
+        telemetry_enabled: true
+        mcp_mode: .SelfHosted
+    }
+    let resp = std.json.encode(IcloudLoadResp {
+        ok: true
+        available: true
+        found: true
+        payload: std.json.encode(newer_cc)
+    })
+    t.reply("icloud", 200, resp)
+    assert t.app.state.config.miniflux_api_key == "mf-rotated-key"
+    assert t.app.state.config.config_updated_at == 3000
+    assert t.app.state.config.reader_size == 22.0
+    assert t.app.state.config.notifications_enabled
+}
+
+test "icloud keychain toggle off pauses sync and clear asks confirmation" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_act_row/icloud_clear")
+    t.reply("alert", 1, "")
+    assert t.app.state.icloud_clearing
+    assert !t.called("icloud", "clearCredentials").is_empty()
+    t.reply("icloud", 200, std.json.encode(IcloudWriteResp { ok: true, available: true }))
+    assert !t.app.state.icloud_clearing
+    assert t.app.state.icloud_status.contains("Removed")
+
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_icloud/icloud_sw_row/icloud_sync_sw", false)
+    assert !t.app.state.config.icloud_sync_enabled
+    assert t.app.state.icloud_status.contains("Paused")
+}
+
+test "legacy config json without icloud fields decodes with defaults" {
+    let legacy = "{\"miniflux_url\":\"https://mf.legacy\",\"miniflux_api_key\":\"k123\"}"
+    let cfg = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert cfg.miniflux_url == "https://mf.legacy"
+    assert cfg.icloud_sync_enabled
+    assert cfg.config_updated_at == 0
+}
+
+test "settings footer displays app version and build label" {
+    let label = app_version_label()
+    assert label.starts_with("Bleedr v")
+    assert label.contains(APP_VERSION)
+    assert label.contains(APP_BUILD)
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+    }, draw, on)
+    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/app_ver") == label
+}
+
+priv fn make_strong_taste_usage() -> Vec<UsageEvent> {
+    [
+        UsageEvent { id: 1, timestamp_ms: 1798400000000, action: "read_and_save", signal: 4, entry_id: 101, feed_title: "Systems Gems", domain: "sys.example", author: "Ada", tags: ["rust", "systems"] }
+        UsageEvent { id: 2, timestamp_ms: 1798400000000, action: "save", signal: 3, entry_id: 102, feed_title: "Systems Gems", domain: "sys.example", author: "Ada", tags: ["rust", "kernels"] }
+        UsageEvent { id: 3, timestamp_ms: 1798400000000, action: "read_and_save", signal: 4, entry_id: 103, feed_title: "Systems Gems", domain: "sys.example", author: "Ada", tags: ["systems"] }
+        UsageEvent { id: 4, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 201, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 5, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 202, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 6, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 203, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 7, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 204, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+        UsageEvent { id: 8, timestamp_ms: 1798400000000, action: "skip", signal: -1, entry_id: 205, feed_title: "Clickbait Daily", domain: "bait.example", tags: ["gossip"] }
+    ]
+}
+
+test "mindful date parser handles iso, rfc2822, and unix timestamps" {
+    let iso = parse_published_ms("2026-12-24T10:00:00Z")
+    assert iso > 1798000000000
+    let rfc = parse_published_ms("Thu, 24 Dec 2026 10:00:00 +0000")
+    assert rfc == iso
+    let unix_s = parse_published_ms("1798106400")
+    assert unix_s == iso
+    let unix_ms = parse_published_ms("1798106400000")
+    assert unix_ms == iso
+    assert format_date("Thu, 24 Dec 2026 10:00:00 +0000") == "Dec 24"
+    assert format_date("1798106400") == "Dec 24"
+    assert parse_published_ms("") == 0
+}
+
+test "mindful prediction confidence distinguishes cold start, high signal, and low fit" {
+    let now: i64 = 1798490000000
+    let e_good = Entry {
+        id: 5001
+        title: "Rust Kernels and Systems Design"
+        url: "https://sys.example/rust-kernels"
+        author: "Ada"
+        tags: ["rust", "systems"]
+        feed: FeedInfo { id: 1, title: "Systems Gems" }
+    }
+    let e_bad = Entry {
+        id: 5002
+        title: "Celebrity Gossip Roundup"
+        url: "https://bait.example/gossip"
+        tags: ["gossip"]
+        feed: FeedInfo { id: 2, title: "Clickbait Daily" }
+    }
+
+    // Cold start returns neutral confidence
+    let cold_s = State {}
+    let cold_vec = build_taste_vector(cold_s, now)
+    let cold_sig = predict_entry_signal(e_good.clone(), cold_vec, [])
+    assert cold_sig.confidence == 0
+    assert !cold_sig.high_signal
+
+    // Strong taste history gives high positive confidence and negative low-fit confidence
+    let warm_s = State { usage_log: make_strong_taste_usage() }
+    let warm_vec = build_taste_vector(warm_s, now)
+    let warm_stats = compute_feed_stats(warm_s.usage_log)
+    let sig_good = predict_entry_signal(e_good, warm_vec, warm_stats)
+    let sig_bad = predict_entry_signal(e_bad, warm_vec, warm_stats)
+    assert sig_good.confidence >= 75
+    assert sig_good.high_signal
+    assert sig_bad.confidence <= -35
+    assert !sig_bad.high_signal
+}
+
+test "freshness window hides old posts unless high signal override rescues them" {
+    let now: i64 = parse_published_ms("2026-12-28T12:00:00Z")
+    let raw: Vec<Entry> = [
+        Entry {
+            id: 6001
+            title: "Fresh Post Today"
+            url: "https://neutral.example/fresh"
+            published_at: "2026-12-27T12:00:00Z"
+            feed: FeedInfo { id: 9, title: "Neutral Blog" }
+        }
+        Entry {
+            id: 6002
+            title: "Old Boring Gossip"
+            url: "https://bait.example/old-gossip"
+            published_at: "2026-12-10T12:00:00Z"
+            tags: ["gossip"]
+            feed: FeedInfo { id: 2, title: "Clickbait Daily" }
+        }
+        Entry {
+            id: 6003
+            title: "Old Rust Systems Deep Dive"
+            url: "https://sys.example/old-rust"
+            author: "Ada"
+            published_at: "2026-12-16T12:00:00Z"
+            tags: ["rust", "systems"]
+            feed: FeedInfo { id: 1, title: "Systems Gems" }
+        }
+        Entry {
+            id: 6004
+            title: "Dateless Evergreen Essay"
+            url: "https://neutral.example/evergreen"
+            published_at: ""
+            feed: FeedInfo { id: 9, title: "Neutral Blog" }
+        }
+    ]
+    let s_ovr = State {
+        usage_log: make_strong_taste_usage()
+        config: Config { max_age_enabled: true, max_age_days: 7, high_signal_override: true }
+    }
+    let (kept1, sigs1, aged1, rescued1) = apply_age_filter_and_signals(raw.clone(), s_ovr, now)
+    assert kept1.len() == 3
+    assert aged1 == 1
+    assert rescued1 == 1
+    assert signal_for_entry(sigs1, 6003).aged_exception
+    assert signal_for_entry(sigs1, 6003).age_days == 12
+
+    // Turning off high_signal_override hides the 12-day-old standout too
+    let s_strict = State {
+        usage_log: make_strong_taste_usage()
+        config: Config { max_age_enabled: true, max_age_days: 7, high_signal_override: false }
+    }
+    let (kept2, _, aged2, rescued2) = apply_age_filter_and_signals(raw, s_strict, now)
+    assert kept2.len() == 2
+    assert aged2 == 2
+    assert rescued2 == 0
+}
+
+test "mindful swipe limit holds pause for high signal post then reflects and continues" {
+    let entries: Vec<Entry> = [
+        Entry { id: 7001, title: "Neutral Post One", url: "https://n.test/1", feed: FeedInfo { id: 9, title: "Neutral" } }
+        Entry {
+            id: 7002
+            title: "Rust Systems Standout"
+            url: "https://sys.example/2"
+            author: "Ada"
+            tags: ["rust", "systems"]
+            feed: FeedInfo { id: 1, title: "Systems Gems" }
+        }
+        Entry { id: 7003, title: "Neutral Post Three", url: "https://n.test/3", feed: FeedInfo { id: 9, title: "Neutral" } }
+        Entry { id: 7004, title: "Neutral Post Four", url: "https://n.test/4", feed: FeedInfo { id: 9, title: "Neutral" } }
+    ]
+    let cfg = Config {
+        swipe_limit_enabled: true
+        swipe_limit_count: 1
+        high_signal_override: true
+        prediction_glow_enabled: true
+        ..sample_config_direct()
+    }
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        config: cfg
+        usage_log: make_strong_taste_usage()
+        raw_entries: entries.clone()
+        entries: entries.clone()
+        entry_signals: compute_entry_signals(entries.clone(), State { usage_log: make_strong_taste_usage() }, 0)
+        total_unread: 4
+        card_shown_at: 1000
+    }, draw, on)
+
+    // Swipe right on neutral post 1 -> hits limit 1, but post 2 is high signal so pause is HELD
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert !t.app.state.mindful_pause_open
+    assert t.app.state.mindful_high_signal_bonus == 1
+    assert t.has("root/main/tabs/stack/stack_page/deck/card_7002/card_clip/body/copy/meta_row/signal_exc_pill")
+
+    // Swipe right on post 2 -> post 3 is neutral, so gentle pause card opens with reflection list
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t.app.state.mindful_pause_open
+    assert t.has("root/main/tabs/stack/stack_page/pause_wrap/pause_card")
+    assert t.has("root/main/tabs/stack/stack_page/pause_wrap/pause_card/p_reflect/pr_item_0")
+
+    // Keep Reading resets stretch counter and resumes deck
+    t.tap("root/main/tabs/stack/stack_page/pause_wrap/pause_card/pause_continue")
+    assert !t.app.state.mindful_pause_open
+    assert t.app.state.mindful_swipes_since_pause == 0
+    assert t.has("root/main/tabs/stack/stack_page/deck/card_7003")
+
+    // Swipe left on post 3 -> triggers pause again; Done for Now moves to Insights
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_read")
+    assert t.app.state.mindful_pause_open
+    t.tap("root/main/tabs/stack/stack_page/pause_wrap/pause_card/pause_done")
+    assert t.app.state.place is .Insights
+}
+
+test "mindful settings controls update config and legacy json gets mindful defaults" {
+    let legacy = "{\"miniflux_url\":\"https://mf.legacy\",\"miniflux_api_key\":\"k123\"}"
+    let cfg = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert cfg.swipe_limit_enabled
+    assert cfg.swipe_limit_count == 20
+    assert cfg.max_age_enabled
+    assert cfg.max_age_days == 7
+    assert cfg.high_signal_override
+    assert cfg.prediction_glow_enabled
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_lim_presets/ml_15")
+    assert t.app.state.config.swipe_limit_count == 15
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_age_presets/ma_3")
+    assert t.app.state.config.max_age_days == 3
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_ovr_row/mindful_override_sw", false)
+    assert !t.app.state.config.high_signal_override
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_mindful/mf_glow_row/mindful_glow_sw", false)
+    assert !t.app.state.config.prediction_glow_enabled
+}
+
+test "changelog sheet opens from settings version footer and previews whats new splash" {
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+    }, draw, on)
+    assert t.has("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver")
+    t.tap("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver")
+    assert t.app.state.changelog_open
+    assert t.has("root/changelog/cl_scroll/cl_rel_0")
+    assert t.text("root/changelog/cl_scroll/cl_rel_0/cl_head/cl_vt/ver") == "v$APP_VERSION"
+
+    t.tap("root/changelog/cl_scroll/cl_preview_splash")
+    assert !t.app.state.changelog_open
+    assert t.app.state.whats_new_open
+    assert t.has("root/whats_new/wn_scroll/wn_list")
+    t.tap("root/whats_new/wn_scroll/wn_actions/wn_continue")
+    assert !t.app.state.whats_new_open
+    assert t.app.state.config.last_seen_version == APP_VERSION
+}
+
+test "whats new splash auto-opens on version upgrade and skips fresh installs" {
+    // 1. Fresh install skips splash and stamps current version quietly
+    let fresh = native.Test.open<State, Msg>(State {
+        pro_checked: true
+        pro_product_loaded: true
+        notif_status_loaded: true
+        notif_seen_loaded: true
+        discovery_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    fresh.reply("storage", 200, "")
+    assert !fresh.app.state.whats_new_open
+    assert fresh.app.state.config.last_seen_version == APP_VERSION
+
+    // 2. Upgrading user with older last_seen_version sees splash, can open changelog
+    let old_cfg = Config {
+        last_seen_version: "1.0.2"
+        ..sample_config_direct()
+    }
+    let up = native.Test.open<State, Msg>(State {
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    up.reply("storage", 200, std.json.encode(old_cfg))
+    assert up.app.state.whats_new_open
+    assert up.has("root/whats_new/wn_scroll/wn_actions/wn_changelog")
+    up.tap("root/whats_new/wn_scroll/wn_actions/wn_changelog")
+    assert !up.app.state.whats_new_open
+    assert up.app.state.changelog_open
+    assert up.app.state.config.last_seen_version == APP_VERSION
+
+    // 3. Returning user already on current version does NOT see splash again
+    let cur_cfg = Config {
+        last_seen_version: APP_VERSION
+        ..sample_config_direct()
+    }
+    let ret = native.Test.open<State, Msg>(State {
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+    }, draw, on)
+    ret.reply("storage", 200, std.json.encode(cur_cfg))
+    assert !ret.app.state.whats_new_open
+}
+
+test "hemo mode toggles crimson palette while keeping clear labels" {
+    let classic = Look.of_mode(false, false)
+    let hemo_light = Look.of_mode(false, true)
+    let hemo_dark = Look.of_mode(true, true)
+    assert !classic.hemo && classic.reader == native.rgb(0x4F46E5)
+    assert hemo_light.hemo && hemo_light.reader == native.rgb(0xBE123C)
+    assert hemo_dark.hemo && hemo_dark.reader == native.rgb(0xF43F5E)
+
+    let legacy = "{\"miniflux_url\":\"https://mf.legacy\",\"miniflux_api_key\":\"k123\"}"
+    let lcfg = std.json.decode<Config>(legacy) catch { _ => Config {} }
+    assert !lcfg.hemo_mode
+    assert lcfg.last_seen_version.is_empty()
+
+    let t = native.Test.open<State, Msg>(State {
+        booting: false
+        config_loaded: true
+        usage_loaded: true
+        seen_loaded: true
+        discovery_loaded: true
+        notif_seen_loaded: true
+        notif_status_loaded: true
+        pro_checked: true
+        pro_product_loaded: true
+        app_icon_loaded: true
+        place: .Settings
+        config: sample_config_direct()
+        entries: real_entries()
+        total_unread: 2
+    }, draw, on)
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_hemo/hemo_sw_row/hemo_mode_sw", true)
+    assert t.app.state.config.hemo_mode
+    assert t.text("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_ver_wrap/sec_ver/ver_cl") == "Changelog ›"
+
+    t.open_tab("root/main/tabs/stack")
+    assert t.has("root/main/tabs/stack/stack_page/header/header_top/title_row/hemo_pill")
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_left") == "← Skip"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_right") == "Save →"
+    assert t.text("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/body/card_foot/hint_row/h_up") == "↑ Tap for Reader"
+    assert feed_tier_display(.MustKeep, true) == "Must Keep"
+    assert feed_tier_display(.ReadyToGo, true) == "Probably Ready to Go"
+    assert action_display("save", true) == "SAVED"
+    assert action_display("skip", true) == "SKIP"
+}
+
+test "parse_blocks_with_base preserves absolute, protocol-relative, and relative links" {
+    let html = "<p>Read <a href=\"https://example.com/a\">the paper</a>, <a href=\"//cdn.example.org/b\">mirror</a>, <a href=\"/docs/guide\">guide</a>, and <a href=\"next.html\">next</a>. Skip <a href=\"javascript:void(0)\">bad</a> and <a href=\"#top\">anchor</a>.</p><blockquote>See <a href=\"https://ref.org/quote\">source</a></blockquote><ul><li>Check <a href=\"/item\">item</a></li></ul>"
+    let blocks = parse_blocks_with_base(html, "https://blog.test/posts/intro.html")
+    assert blocks.len() == 3
+    let p = blocks[0].clone()
+    assert p.text == "Read the paper, mirror, guide, and next. Skip bad and anchor."
+    let found_urls: Vec<str> = []
+    for r in p.runs {
+        if !r.url.is_empty() {
+            assert !r.text.starts_with(" ")
+            assert !r.text.ends_with(" ")
+            found_urls.push(r.url.clone())
+        }
+    }
+    assert found_urls.len() == 4
+    assert found_urls[0] == "https://example.com/a"
+    assert found_urls[1] == "https://cdn.example.org/b"
+    assert found_urls[2] == "https://blog.test/docs/guide"
+    assert found_urls[3] == "https://blog.test/posts/next.html"
+    assert blocks[1].kind is .Quote
+    assert blocks[1].runs[1].url == "https://ref.org/quote"
+    assert blocks[2].kind is .Bullet
+    assert blocks[2].runs[1].url == "https://blog.test/item"
+}
+
+test "reader renders native selectable text with inline links and cross-paragraph grouping" {
+    let s = loaded_state(sample_config_direct())
+    s.entries[0].url = "https://blog.test/posts/one"
+    s.entries[0].content = "<h2>Intro</h2><p>Hello <a href=\"/spec\">the spec</a> world.</p><ul><li>Bullet one</li></ul><blockquote>Quoted</blockquote><pre>let x = 1</pre>"
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.has("root/reader/reader_scroll/r_title")
+    assert t.has("root/reader/reader_scroll/blk_0")
+    assert !t.has("root/reader/reader_scroll/blk_1")
+    assert t.has("root/reader/reader_scroll/blk_3/qt")
+    assert t.has("root/reader/reader_scroll/blk_4/cd")
+    t.view_event("root/reader/reader_scroll/blk_0", "onLinkPress", "{\"url\":\"https://blog.test/spec\"}")
+    assert t.app.state.reader_open
+    let props = encode_selectable_props(
+        "serif",
+        18.0,
+        native.rgb(0x16090C),
+        native.rgb(0x666666),
+        native.rgb(0x882222),
+        [
+            SelectableBlockDto { kind: "heading", runs: [SelectableRunDto { text: "Intro", url: "" }] }
+            SelectableBlockDto { kind: "paragraph", runs: [SelectableRunDto { text: "the spec", url: "https://blog.test/spec" }] }
+            SelectableBlockDto { kind: "bullet", runs: [SelectableRunDto { text: "Bullet one", url: "" }] }
+        ]
+    )
+    assert props.contains("https://blog.test/spec")
+    assert props.contains("the spec")
+    assert props.contains("heading")
+    assert props.contains("paragraph")
+    assert props.contains("bullet")
+}
+
+test "extract_article_html strips chrome and keeps article body and links" {
+    let page = "<html><head><style>.x{color:red}</style></head><body><nav><a href=\"/home\">Home Menu</a></nav><script>alert(1)</script><aside>Sidebar ad</aside><article><h1>Real Title</h1><p>This is a full article body extracted directly from the webpage HTML with plenty of real words so the extractor knows it is the primary <a href=\"https://example.com/source\">article content</a> worth reading in Bleedr.</p></article><footer>Copyright 2026</footer></body></html>"
+    let extracted = extract_article_html(page)
+    assert extracted.contains("Real Title")
+    assert extracted.contains("article content")
+    assert extracted.contains("https://example.com/source")
+    assert !extracted.contains("Home Menu")
+    assert !extracted.contains("alert(1)")
+    assert !extracted.contains("Sidebar ad")
+    assert !extracted.contains("Copyright 2026")
+}
+
+test "auto_fetch_full defaults false, toggles in settings, and auto-fetches once without spamming errors" {
+    let decoded = std.json.decode<Config>("{\"miniflux_url\":\"https://mf.test\",\"miniflux_api_key\":\"k\"}") catch { _ => Config {} }
+    assert !decoded.auto_fetch_full
+
+    let t = native.Test.open<State, Msg>(loaded_state(sample_config_direct()), draw, on)
+    t.open_tab("root/main/tabs/settings")
+    t.flip("root/main/tabs/settings/settings_nav/settings_home/settings_scroll/sec_rd/full_feed_row/auto_fetch_full_sw", true)
+    assert t.app.state.config.auto_fetch_full
+
+    t.open_tab("root/main/tabs/stack")
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 2001
+    assert t.app.state.fetching_full_auto
+    t.reply("http", 500, "")
+    assert t.app.state.fetching_full_id == 0
+    assert t.app.state.full_error.is_empty()
+    assert t.app.state.full_fetched_ids.contains(2001)
+    t.back()
+
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 0
+
+    let lf_cfg = Config { feed_source: .LocalFeeds, local_feeds: ["https://example.com/feed.xml"], auto_fetch_full: true }
+    let lf_state = loaded_state(lf_cfg)
+    lf_state.entries[0].url = "https://example.com/post-1"
+    lf_state.entries[0].content = "<p>Short summary.</p>"
+    let t2 = native.Test.open<State, Msg>(lf_state, draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t2.app.state.fetching_full_id == 2001
+    assert t2.app.state.fetching_full_auto
+    t2.reply("http", 200, "<html><body><nav>Nav links</nav><article><p>Much longer full article body fetched straight from the origin website with enough words to replace the short summary and preserve a <a href=\"/ref\">reference link</a> inside.</p></article></body></html>")
+    assert t2.app.state.reader_entry.content.contains("Much longer full article body")
+    assert !t2.app.state.reader_entry.content.contains("Nav links")
+    assert t2.has("root/reader/reader_scroll/blk_0")
+    t2.view_event("root/reader/reader_scroll/blk_0", "onLinkPress", "{\"url\":\"https://example.com/ref\"}")
+}
+
+test "image extraction upgrades austin kleon http src, unwraps miniflux proxy, and handles lazy/picture/srcset" {
+    let ak = "<figure><img loading=\"lazy\" src=\"http://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg\" srcset=\"https://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg 510w, https://austinkleon.com/wp-content/uploads/2026/11/image-1-300x402.jpeg 300w\" /></figure>"
+    let ak_url = "https://austinkleon.com/2026/11/10/michael-crichton-psychology-and-ai/"
+    assert first_image_url_with_base(ak, ak_url, "https://mf.test") == "https://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg"
+    let ak_blocks = parse_blocks_for_entry(ak, ak_url, "https://mf.test")
+    assert ak_blocks.len() == 1
+    assert ak_blocks[0].kind is .Image
+    assert ak_blocks[0].text == "https://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg"
+
+    let proxied_src = "<p><img src=\"/proxy/AbCdEf/aHR0cDovL2F1c3RpbmtsZW9uLmNvbS93cC1jb250ZW50L3VwbG9hZHMvMjAyNi8xMS9pbWFnZS0xLmpwZWc=\" /></p>"
+    assert first_image_url_with_base(proxied_src, ak_url, "https://mf.test") == "http://austinkleon.com/wp-content/uploads/2026/11/image-1.jpeg"
+
+    let proxied_fallback = "<p><img src=\"/proxy/custom/opaque-id\" /></p>"
+    assert first_image_url_with_base(proxied_fallback, ak_url, "https://mf.test") == "https://mf.test/proxy/custom/opaque-id"
+
+    let lazy = "<img width=\"1\" height=\"1\" src=\"https://example.com/open.png\" /><img src=\"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\" data-src=\"/img/google pixel 10.jpg\" />"
+    assert first_image_url_with_base(lazy, "https://blog.test/posts/p", "") == "https://blog.test/img/google%20pixel%2010.jpg"
+
+    let pic = "<picture><source srcset=\"https://cdn.test/hero-800.webp 800w, https://cdn.test/hero-1200.webp 1200w\" /><img alt=\"hero\" /></picture>"
+    assert first_image_url_with_base(pic, "https://blog.test/", "") == "https://cdn.test/hero-1200.webp"
+    let pic_blocks = parse_blocks_for_entry(pic, "https://blog.test/", "")
+    assert pic_blocks.len() == 1
+    assert pic_blocks[0].kind is .Image
+    assert pic_blocks[0].text == "https://cdn.test/hero-1200.webp"
+}
+
+test "rss media content and miniflux entry enclosures supply hero images" {
+    let rss = "<rss><channel><title>Photo</title><item><title>Shot</title><link>https://photo.test/1</link><description>No inline img</description><media:content url=\"https://cdn.test/pic.jpg\" medium=\"image\"/></item></channel></rss>"
+    let items = parse_xml_feed(rss, "https://photo.test/rss")
+    assert items.len() == 1
+    assert first_image_url_with_base(items[0].content, items[0].url, "") == "https://cdn.test/pic.jpg"
+
+    let mf_json = "{\"id\":99,\"title\":\"Cover\",\"url\":\"https://site.test/post\",\"content\":\"<p>Body text only</p>\",\"enclosures\":[{\"url\":\"https://cdn.test/cover.jpg\",\"mime_type\":\"image/jpeg\"}]}"
+    let decoded = std.json.decode<Entry>(mf_json) catch { _ => Entry {} }
+    assert decoded.id == 99
+    assert entry_enclosure_image(decoded, "https://mf.test") == "https://cdn.test/cover.jpg"
+
+    let s = loaded_state(sample_config_direct())
+    s.entries[0].content = "<p>Body text only</p>"
+    s.entries[0].enclosures = [Enclosure { url: "https://cdn.test/cover.jpg", mime_type: "image/jpeg" }]
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    assert t.has("root/main/tabs/stack/stack_page/deck/card_2001/card_clip/hero")
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.has("root/reader/reader_scroll/enc_hero")
+}
+
+test "substack rss preserves br breaks, bold/italic/code, rules, and strips subscribe button" {
+    let rss = "<p class=\"button-wrapper\" data-component-name=\"ButtonCreateButton\"><a class=\"button primary\" href=\"https://importai.substack.com/subscribe?\"><span>Subscribe now</span></a></p><p><strong>AI Science startup converts a quantum conjecture into a theorem:<br></strong><em>&#8230;An evocative taste of the singularity&#8230;<br></em>Para 1<br>    Sentence 2<br><br><strong>What they did: </strong>Quote with <code>Lean</code> proof.<br><br>***<br><br>Next section</p>"
+    let blocks = parse_blocks(rss)
+    assert blocks.len() == 4
+    assert blocks[0].kind is .Paragraph
+    assert !blocks[0].text.contains("Subscribe")
+    assert blocks[0].runs.len() == 3
+    assert blocks[0].runs[0].bold
+    assert blocks[0].runs[0].text == "AI Science startup converts a quantum conjecture into a theorem:\n"
+    assert blocks[0].runs[1].italic
+    assert blocks[0].runs[1].text == "…An evocative taste of the singularity…\n"
+    assert !blocks[0].runs[2].bold && !blocks[0].runs[2].italic
+    assert blocks[0].runs[2].text == "Para 1\nSentence 2"
+    assert blocks[1].kind is .Paragraph
+    assert blocks[1].runs[0].bold
+    assert blocks[1].runs[0].text == "What they did: "
+    assert blocks[1].runs[1].text == "Quote with "
+    assert blocks[1].runs[2].code
+    assert blocks[1].runs[2].text == "Lean"
+    assert blocks[1].runs[3].text == " proof."
+    assert blocks[2].kind is .Rule
+    assert blocks[3].kind is .Paragraph
+    assert blocks[3].text == "Next section"
+}
+
+test "boilerplate cta filter strips standalone subscribe but preserves sentences and links" {
+    let html = "<p>Subscribe</p><p>If you'd like to support this, please subscribe.</p><p class=\"button-wrapper\"><a href=\"https://arxiv.org/abs/1234\">Read the paper</a></p><p>Share this post</p>"
+    let blocks = parse_blocks(html)
+    assert blocks.len() == 2
+    assert blocks[0].text == "If you'd like to support this, please subscribe."
+    assert blocks[1].text == "Read the paper"
+    assert blocks[1].runs.len() == 1
+    assert blocks[1].runs[0].url == "https://arxiv.org/abs/1234"
+}
+
+test "nested paragraphs in blockquote and li keep container kind and inline styles serialize" {
+    let html = "<blockquote><p>Quoted 1</p><p>Quoted 2</p></blockquote><ul><li><p>Item 1</p></li></ul><p>Use <code>foo()</code> now.</p>"
+    let blocks = parse_blocks(html)
+    assert blocks.len() == 4
+    assert blocks[0].kind is .Quote
+    assert blocks[0].text == "Quoted 1"
+    assert blocks[1].kind is .Quote
+    assert blocks[1].text == "Quoted 2"
+    assert blocks[2].kind is .Bullet
+    assert blocks[2].text == "Item 1"
+    assert blocks[3].runs[1].code
+    assert blocks[3].runs[1].text == "foo()"
+    let props = encode_selectable_props(
+        "serif",
+        18.0,
+        native.rgb(0x16090C),
+        native.rgb(0x666666),
+        native.rgb(0x882222),
+        [
+            SelectableBlockDto {
+                kind: "paragraph"
+                runs: [
+                    SelectableRunDto { text: "Bold", url: "", bold: true }
+                    SelectableRunDto { text: "Ital", url: "", italic: true }
+                    SelectableRunDto { text: "Code", url: "", code: true }
+                ]
+            }
+        ]
+    )
+    assert props.contains("\\\"bold\\\":true")
+    assert props.contains("\\\"italic\\\":true")
+    assert props.contains("\\\"code\\\":true")
+}
+
+test "extract_article_html targets substack body markup and strips header, widget, and ufi" {
+    let page = "<html><body><article class=\"typography newsletter-post post\"><div class=\"post-header\"><h1>Dup Header Title</h1></div><div class=\"available-content\"><div class=\"body markup\" dir=\"auto\"><p>Welcome to Import AI, a newsletter about AI research with enough real words in the article body to comfortably pass the extraction length check.</p><div class=\"subscribe-widget\" data-component-name=\"SubscribeWidget\"><div class=\"inner\"><form><button>Subscribe</button></form></div></div><p><strong>Key Finding:</strong> Quantum proof verified by Lean.</p></div></div><div class=\"post-ufi\"><div>79</div><div>56</div></div></article></body></html>"
+    let extracted = extract_article_html(page)
+    assert extracted.contains("Welcome to Import AI")
+    assert extracted.contains("Key Finding:")
+    assert !extracted.contains("Dup Header Title")
+    assert !extracted.contains("SubscribeWidget")
+    assert !extracted.contains("post-ufi")
+}
+
+
+
+

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
-import worker from '../src/worker.js'
+import worker, { extractBearerToken, redactPath } from '../src/worker.js'
 
 // --- Minimal ASN.1 DER encoder for generating real X.509 test certificate chains ---
 
@@ -168,11 +168,14 @@ function signJws(payload, chain, { headerOverride = {}, signKey = chain.leafPriv
 function createMockD1() {
   const users = new Map()
   const events = []
+  const suggestions = []
   let nextEventId = 1
+  let nextSugId = 1
 
   return {
     users,
     events,
+    suggestions,
     prepare(sql) {
       return {
         _params: [],
@@ -208,6 +211,22 @@ function createMockD1() {
               .slice(0, limit)
               .sort((a, b) => a.id - b.id)
               .map((e) => ({ payload_json: e.payload_json }))
+            return { results: matched }
+          }
+          if (sql.includes('FROM suggestions WHERE user_id = ? AND status = ?')) {
+            const [uid, status, limit] = this._params
+            const matched = suggestions
+              .filter((s) => s.user_id === uid && s.status === status)
+              .sort((a, b) => b.id - a.id)
+              .slice(0, limit)
+            return { results: matched }
+          }
+          if (sql.includes('FROM suggestions WHERE user_id = ? ORDER BY id DESC')) {
+            const [uid, limit] = this._params
+            const matched = suggestions
+              .filter((s) => s.user_id === uid)
+              .sort((a, b) => b.id - a.id)
+              .slice(0, limit)
             return { results: matched }
           }
           throw new Error(`Unhandled all() SQL: ${sql}`)
@@ -273,6 +292,55 @@ function createMockD1() {
               }
             }
             return { meta: { changes: removed } }
+          }
+          if (sql.startsWith('INSERT OR IGNORE INTO suggestions')) {
+            const [user_id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at] =
+              this._params
+            if (suggestions.some((s) => s.user_id === user_id && s.url === url)) {
+              return { meta: { changes: 0 } }
+            }
+            suggestions.push({
+              id: nextSugId++,
+              user_id,
+              kind,
+              title,
+              url,
+              site_url,
+              feed_title,
+              reason,
+              topics_json,
+              source_agent,
+              status,
+              created_at,
+              updated_at,
+            })
+            return { meta: { changes: 1 } }
+          }
+          if (sql.startsWith('DELETE FROM suggestions WHERE user_id = ?')) {
+            const [user_id, _uid2, maxItems] = this._params
+            const keep = new Set(
+              suggestions
+                .filter((s) => s.user_id === user_id)
+                .sort((a, b) => b.id - a.id)
+                .slice(0, maxItems)
+                .map((s) => s.id)
+            )
+            let removed = 0
+            for (let i = suggestions.length - 1; i >= 0; i--) {
+              if (suggestions[i].user_id === user_id && !keep.has(suggestions[i].id)) {
+                suggestions.splice(i, 1)
+                removed++
+              }
+            }
+            return { meta: { changes: removed } }
+          }
+          if (sql.startsWith('UPDATE suggestions SET status = ?')) {
+            const [status, updated_at, user_id, id] = this._params
+            const row = suggestions.find((s) => s.user_id === user_id && s.id === id)
+            if (!row) return { meta: { changes: 0 } }
+            row.status = status
+            row.updated_at = updated_at
+            return { meta: { changes: 1 } }
           }
           throw new Error(`Unhandled run() SQL: ${sql}`)
         },
@@ -465,7 +533,7 @@ test('full MCP lifecycle and strict multi-tenant user isolation', async () => {
 
   // tools/list
   const list = await req(env, `/u/${tokA}/mcp`, { method: 'POST', body: { jsonrpc: '2.0', id: 2, method: 'tools/list' } })
-  assert.equal(list.json.result.tools.length, 4)
+  assert.equal(list.json.result.tools.length, 7)
 
   // record_reading_event for User A
   await req(env, `/u/${tokA}/mcp`, {
@@ -622,6 +690,10 @@ test('public landing, privacy, and support routes return 200 text/html', async (
     assert.match(res.headers.get('content-type'), /text\/html/)
     assert.match(res.text, new RegExp(needle))
     assert.match(res.text, /bleedr-support@drukhal\.dev/)
+    if (path === '/') {
+      assert.match(res.text, /https:\/\/apps\.apple\.com\/us\/app\/bleedr\/id6852475209/)
+      assert.match(res.text, /Download on the App Store/)
+    }
   }
 })
 
@@ -682,4 +754,209 @@ test('taste stats resolve duplicate article events cleanly', async () => {
   const md = await req(env, '/profile.md', { headers: { Authorization: 'Bearer dedup-tok' } })
   assert.match(md.text, /Total signals: 4/)
   assert.match(md.text, /Skimmed \(<25%\): 0/)
+})
+
+test('catalog.json serves curated feeds publicly with cache headers', async () => {
+  const env = makeEnv(chain)
+  const res = await req(env, '/catalog.json')
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('cache-control'), /max-age=86400/)
+  assert.equal(res.json.ok, true)
+  assert.ok(res.json.feeds.length >= 30)
+  assert.ok(res.json.feeds.some((f) => f.domain === 'jvns.ca'))
+})
+
+test('two-way MCP discovery tools (suggest_feeds, suggest_articles, get_discovery_feedback) and tenant isolation', async () => {
+  const env = makeEnv(chain)
+  const jwsA = signJws(
+    { originalTransactionId: 'disc-a', productId: 'bleedr.pro.mcp', bundleId: 'com.example.bleedr', environment: 'Production' },
+    chain
+  )
+  const jwsB = signJws(
+    { originalTransactionId: 'disc-b', productId: 'bleedr.pro.mcp', bundleId: 'com.example.bleedr', environment: 'Production' },
+    chain
+  )
+  const tokA = (await req(env, '/v1/provision', { method: 'POST', body: { jws: jwsA } })).json.token
+  const tokB = (await req(env, '/v1/provision', { method: 'POST', body: { jws: jwsB } })).json.token
+
+  const sf = await req(env, `/u/${tokA}/mcp`, {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'suggest_feeds',
+        arguments: {
+          source_agent: 'Claude',
+          feeds: [{ title: 'Cool Sys Blog', url: 'https://coolsys.test/rss.xml', reason: 'Matches #systems', topics: ['systems'] }],
+        },
+      },
+    },
+  })
+  assert.equal(JSON.parse(sf.json.result.content[0].text).added, 1)
+
+  const sa = await req(env, `/u/${tokA}/mcp`, {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'suggest_articles',
+        arguments: {
+          source_agent: 'Cursor',
+          articles: [{ title: 'Great Post', url: 'https://coolsys.test/post-1', feed_title: 'Cool Sys Blog', reason: 'Deep dive' }],
+        },
+      },
+    },
+  })
+  assert.equal(JSON.parse(sa.json.result.content[0].text).added, 1)
+
+  // Client fetches pending suggestions
+  const pendingA = await req(env, `/u/${tokA}/suggestions`)
+  assert.equal(pendingA.status, 200)
+  assert.equal(pendingA.json.suggestions.length, 2)
+  const feedId = pendingA.json.suggestions.find((s) => s.kind === 'feed').id
+
+  // Tenant B sees zero suggestions
+  const pendingB = await req(env, `/u/${tokB}/suggestions`)
+  assert.equal(pendingB.json.suggestions.length, 0)
+
+  // Client submits feedback
+  const fb = await req(env, `/u/${tokA}/suggestions/${feedId}/feedback`, {
+    method: 'POST',
+    body: { status: 'subscribed' },
+  })
+  assert.equal(fb.status, 200)
+  assert.equal(fb.json.status, 'subscribed')
+
+  // Agent queries feedback
+  const gf = await req(env, `/u/${tokA}/mcp`, {
+    method: 'POST',
+    body: {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'get_discovery_feedback', arguments: { status: 'subscribed' } },
+    },
+  })
+  const parsed = JSON.parse(gf.json.result.content[0].text)
+  assert.equal(parsed.total, 1)
+  assert.equal(parsed.suggestions[0].url, 'https://coolsys.test/rss.xml')
+})
+
+test('Bearer auth on /mcp matches /u/<token>/mcp parity, enforces 401, and handles rotation', async () => {
+  const env = makeEnv(chain, { API_TOKEN: 'owner-only-secret' })
+  const jws = signJws(
+    { originalTransactionId: 'bearer-user-1', productId: 'bleedr.pro.mcp', bundleId: 'com.example.bleedr', environment: 'Production' },
+    chain
+  )
+  const prov = await req(env, '/v1/provision', { method: 'POST', body: { jws } })
+  const token = prov.json.token
+  assert.match(token, /^bdr_/)
+
+  // Seed user data via the existing path route
+  await req(env, `/u/${token}/events`, {
+    method: 'POST',
+    body: { id: 101, action: 'read_and_save', signal: 4, title: 'Kernel Essay', url: 'https://sys.test/k', feed_title: 'Sys Weekly', tags: ['kernel'], read_pct: 80, dwell_ms: 60000 },
+  })
+
+  // Helpers
+  assert.equal(extractBearerToken(`Bearer ${token}`), token)
+  assert.equal(extractBearerToken(`bearer   ${token}`), token)
+  assert.equal(extractBearerToken('Basic abc'), '')
+  assert.equal(extractBearerToken('Bearer'), '')
+  assert.equal(extractBearerToken('Bearer a b'), '')
+  assert.equal(redactPath(`/u/${token}/mcp`), '/u/[REDACTED]/mcp')
+  assert.equal(redactPath('/mcp'), '/mcp')
+
+  // Missing, malformed, or bad Bearer tokens must return 401 with WWW-Authenticate: Bearer
+  for (const headers of [
+    {},
+    { Authorization: 'Basic dXNlcjpwYXNz' },
+    { Authorization: 'Bearer' },
+    { Authorization: 'Bearer one two' },
+    { Authorization: 'Bearer bdr_unknown_token_123' },
+  ]) {
+    const r = await req(env, '/mcp', {
+      method: 'POST',
+      headers,
+      body: { jsonrpc: '2.0', id: 1, method: 'initialize' },
+    })
+    assert.equal(r.status, 401)
+    assert.equal(r.headers.get('www-authenticate'), 'Bearer')
+    assert.equal(r.json.ok, false)
+    assert.equal(r.json.error, 'Unauthorized')
+  }
+
+  // initialize + tools/list parity (including lowercase bearer and trailing slash /mcp/)
+  const initBearer = await req(env, '/mcp', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } },
+  })
+  const initPath = await req(env, `/u/${token}/mcp`, {
+    method: 'POST',
+    body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } },
+  })
+  assert.equal(initBearer.status, 200)
+  assert.deepEqual(initBearer.json, initPath.json)
+
+  const toolsBearer = await req(env, '/mcp/', {
+    method: 'POST',
+    headers: { Authorization: `bearer ${token}` },
+    body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  })
+  const toolsPath = await req(env, `/u/${token}/mcp`, {
+    method: 'POST',
+    body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  })
+  assert.equal(toolsBearer.status, 200)
+  assert.equal(toolsBearer.json.result.tools.length, 7)
+  assert.deepEqual(toolsBearer.json, toolsPath.json)
+
+  // get_feed_stats + get_taste_profile parity (returns this user's real data, not empty/owner)
+  const statsBearer = await req(env, '/mcp', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_feed_stats' } },
+  })
+  const statsPath = await req(env, `/u/${token}/mcp`, {
+    method: 'POST',
+    body: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_feed_stats' } },
+  })
+  assert.deepEqual(statsBearer.json, statsPath.json)
+  const parsedStats = JSON.parse(statsBearer.json.result.content[0].text)
+  assert.equal(parsedStats.total, 1)
+  assert.equal(parsedStats.feeds[0].feed, 'Sys Weekly')
+  assert.equal(parsedStats.feeds[0].score, 4)
+
+  const profBearer = await req(env, '/mcp', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_taste_profile' } },
+  })
+  assert.equal(profBearer.status, 200)
+  assert.match(profBearer.json.result.content[0].text, /Sys Weekly/)
+  assert.match(profBearer.json.result.content[0].text, /Kernel Essay/)
+
+  // Rotating token revokes old Bearer token and enables new Bearer token immediately
+  const rot = await req(env, '/v1/rotate', { method: 'POST', body: { jws } })
+  const newToken = rot.json.token
+  const revoked = await req(env, '/mcp', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_feed_stats' } },
+  })
+  assert.equal(revoked.status, 401)
+  assert.equal(revoked.headers.get('www-authenticate'), 'Bearer')
+
+  const rotatedOk = await req(env, '/mcp', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${newToken}` },
+    body: { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'get_feed_stats' } },
+  })
+  assert.equal(rotatedOk.status, 200)
+  assert.equal(JSON.parse(rotatedOk.json.result.content[0].text).total, 1)
 })

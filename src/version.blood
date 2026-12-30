@@ -1,0 +1,8 @@
+namespace app
+
+pub const APP_VERSION: str = "1.0.9"
+pub const APP_BUILD: str = "19"
+
+pub fn app_version_label() -> str {
+    "Bleedr v$APP_VERSION ($APP_BUILD)"
+}

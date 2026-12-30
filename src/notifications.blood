@@ -1,0 +1,139 @@
+namespace app
+
+priv const MAX_KNOWN_IDS: u64 = 500
+
+@derive(std.Json)
+priv struct BgSyncPayload {
+    pub minifluxUrl: str = ""
+    pub minifluxApiKey: str = ""
+    pub notificationsEnabled: bool = false
+    pub badgeEnabled: bool = true
+    pub intervalMinutes: u64 = 30
+    pub seeded: bool = false
+    pub knownEntryIds: Vec<u64> = []
+}
+
+pub fn parse_notif_permission(status: str) -> NotifPermission {
+    if status == "granted" { return .Granted }
+    if status == "denied" { return .Denied }
+    if status == "unavailable" { return .Unavailable }
+    .Unknown
+}
+
+pub fn effective_unread_count(s: State) -> u64 {
+    let rem = remaining_count(s)
+    if s.total_unread > rem { s.total_unread } else { rem }
+}
+
+pub fn app_badge_count(s: State) -> u64 {
+    if !s.config.badge_enabled || s.demo_mode || !s.config.source_ready() { return 0 }
+    effective_unread_count(s)
+}
+
+pub fn has_entry_id(ids: Vec<u64>, target: u64) -> bool {
+    for id in ids {
+        if id == target { return true }
+    }
+    false
+}
+
+pub fn find_new_entries(entries: Vec<Entry>, known_ids: Vec<u64>) -> Vec<Entry> {
+    let fresh: Vec<Entry> = []
+    for entry in entries {
+        if entry.id > 0 && !has_entry_id(known_ids, entry.id) {
+            fresh.push(entry.clone())
+        }
+    }
+    fresh
+}
+
+pub fn merge_known_ids(existing: Vec<u64>, entries: Vec<Entry>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for id in existing {
+        if id > 0 && !has_entry_id(out, id) {
+            out.push(id)
+        }
+    }
+    for entry in entries {
+        if entry.id > 0 && !has_entry_id(out, entry.id) {
+            out.push(entry.id)
+        }
+    }
+    if out.len() <= MAX_KNOWN_IDS { return out }
+    let trimmed: Vec<u64> = []
+    let start = out.len() - MAX_KNOWN_IDS
+    for i in start..out.len() {
+        trimmed.push(out[i])
+    }
+    trimmed
+}
+
+pub fn append_unseen_entries(mut current: Vec<Entry>, incoming: Vec<Entry>) -> u64 {
+    let added: u64 = 0
+    for entry in incoming {
+        let exists = false
+        for existing in current {
+            if existing.id == entry.id {
+                exists = true
+                break
+            }
+        }
+        if !exists {
+            current.push(entry.clone())
+            added += 1
+        }
+    }
+    added
+}
+
+pub fn bg_sync_json(s: State) -> str {
+    let interval: u64 = if s.config.notify_interval_min < 15 { 15 } else { s.config.notify_interval_min }
+    let mf_url = if s.config.feed_source is .Miniflux { trim_slash(s.config.miniflux_url) } else { "" }
+    let mf_key = if s.config.feed_source is .Miniflux { s.config.miniflux_api_key.trim().clone() } else { "" }
+    let payload = BgSyncPayload {
+        minifluxUrl: mf_url
+        minifluxApiKey: mf_key
+        notificationsEnabled: s.config.notifications_enabled
+        badgeEnabled: s.config.badge_enabled
+        intervalMinutes: interval
+        seeded: s.notif_seeded
+        knownEntryIds: s.notif_known_ids.clone()
+    }
+    std.json.encode(payload)
+}
+
+pub fn notify_new_args(count: u64, first_title: str, first_feed: str, badge_count: i64) -> str {
+    let t = native.quoted(first_title)
+    let f = native.quoted(first_feed)
+    "[$count,$t,$f,$badge_count]"
+}
+
+pub fn sync_badge(mut s: State, mut cmds: native.Cmds<Msg>) {
+    let next = app_badge_count(s).to_i64()
+    if next == s.last_badge_sent { return }
+    let prev = s.last_badge_sent
+    s.last_badge_sent = next
+    cmds.call("notifications", "setBadge", "[$next]")
+    if next == 0 && prev > 0 {
+        cmds.call("notifications", "clearDelivered", "[]")
+    }
+}
+
+pub fn sync_background_task(s: State, mut cmds: native.Cmds<Msg>) {
+    let json = bg_sync_json(s)
+    cmds.call("notifications", "syncBackground", "[$json]")
+}
+
+pub fn save_notif_seen(s: State, mut cmds: native.Cmds<Msg>) {
+    let seen = NotifSeen { seeded: s.notif_seeded, ids: s.notif_known_ids.clone() }
+    cmds.save("bleedr_notif_seen", std.json.encode(seen))
+}
+
+pub fn dispatch_new_items_notification(s: State, fresh: Vec<Entry>, mut cmds: native.Cmds<Msg>) {
+    if !s.config.notifications_enabled || fresh.is_empty() { return }
+    let first = fresh[0].clone()
+    let feed = feed_label(first)
+    let badge: i64 = if s.config.badge_enabled { app_badge_count(s).to_i64() } else { -1 }
+    let args = notify_new_args(fresh.len(), first.title, feed, badge)
+    cmds.call("notifications", "notifyNew", args)
+}

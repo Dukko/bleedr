@@ -1,0 +1,356 @@
+namespace app
+
+@derive(Eq)
+pub struct ReleaseHighlight {
+    pub icon: str
+    pub title: str
+    pub detail: str
+}
+
+@derive(Eq)
+pub struct ReleaseEntry {
+    pub version: str
+    pub build: str
+    pub date: str
+    pub headline: str
+    pub highlights: Vec<ReleaseHighlight>
+}
+
+pub fn release_history() -> Vec<ReleaseEntry> {
+    [
+        ReleaseEntry {
+            version: "1.0.9"
+            build: "19"
+            date: "Dec 29, 2026"
+            headline: "Rich Substack & newsletter formatting"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Clean Substack Parsing"
+                    detail: "Preserves line and paragraph breaks from <br> tags, renders bold, italic, and inline code, turns *** dividers into rules, keeps nested quotes and bullets intact, targets Substack article bodies, and strips Subscribe boilerplate."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.8"
+            build: "18"
+            date: "Dec 29, 2026"
+            headline: "Reliable article image fetching"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Better Image Loading"
+                    detail: "Fixes Miniflux proxy images, upgrades HTTP images to HTTPS via srcset, supports lazy-loaded images and RSS enclosures, and sends browser headers so photos load reliably."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.7"
+            build: "17"
+            date: "Dec 29, 2026"
+            headline: "Native text selection in Reader"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Full Text Selection"
+                    detail: "Select and copy any word or passage across article titles, paragraphs, lists, quotes, and code blocks with native iOS selection handles while keeping inline links tappable."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.6"
+            build: "16"
+            date: "Dec 29, 2026"
+            headline: "True inline clickable links in Reader"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Inline Link Tapping"
+                    detail: "Links are now directly tappable inline inside paragraphs, headings, quotes, and lists with no extra link pills underneath."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.5"
+            build: "15"
+            date: "Dec 29, 2026"
+            headline: "Preserved links, auto full-article & UI polish"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Preserved Article Links"
+                    detail: "Keeps inline links underlined in paragraphs, quotes, and lists with tappable link chips beneath each block to open in Safari."
+                }
+                ReleaseHighlight {
+                    icon: "spark"
+                    title: "Pull Full Articles by Default"
+                    detail: "New toggle in Settings → Reader Typography automatically fetches full webpage content across all feed sources instead of just summaries."
+                }
+                ReleaseHighlight {
+                    icon: "drop"
+                    title: "Toned-Down Hemo Mode"
+                    detail: "Keeps the crimson-tinted palette, droplet icon, and HEMO badge while restoring clear, familiar labels across tabs, cards, and settings."
+                }
+                ReleaseHighlight {
+                    icon: "list"
+                    title: "Card Header & Scroll Fixes"
+                    detail: "Prevents buttons like My Feeds from overflowing card edges and adds extra bottom scroll clearance above the floating tab bar."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.4"
+            build: "14"
+            date: "Dec 29, 2026"
+            headline: "Header layout & card footer fix"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "list"
+                    title: "Header Action Alignment"
+                    detail: "Moved the unread and stretch status line below the title bar so the sort pill and refresh button always stay inside screen bounds."
+                }
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Anchored Card Footer"
+                    detail: "Constrained article excerpts so swipe gesture hints always remain visible at the bottom of every card."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.3"
+            build: "13"
+            date: "Dec 28, 2026"
+            headline: "Hemo Mode, in-app changelog, and What's New splash"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "drop"
+                    title: "Hemo Mode"
+                    detail: "Toggle a full blood-themed crimson palette, arterial tabs, and hematology copy across Bleedr in Settings."
+                }
+                ReleaseHighlight {
+                    icon: "sparkles"
+                    title: "In-App Changelog & What's New"
+                    detail: "Tap the version number at the bottom of Settings anytime to browse release notes, with a quick splash after updates."
+                }
+                ReleaseHighlight {
+                    icon: "clock"
+                    title: "Refined Update Polish"
+                    detail: "Smooth modal sheets, Escape shortcut dismissal on iPad, and deep links for changelog and splash previews."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.2"
+            build: "12"
+            date: "Dec 28, 2026"
+            headline: "Mindful reading limits and confidence glow"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "clock"
+                    title: "Pause & Reflect Limit"
+                    detail: "Gentle reflection card after a configurable stretch of swipes (default 20), with Done for Now and Keep Reading controls."
+                }
+                ReleaseHighlight {
+                    icon: "sparkles"
+                    title: "Freshness Window & High-Signal Override"
+                    detail: "Default 7-day freshness filter hides older posts without marking them read, while standout matches can break through."
+                }
+                ReleaseHighlight {
+                    icon: "drop"
+                    title: "Confidence Glow"
+                    detail: "Subtle unclipped ambient glow and border tint grows brighter with stronger taste confidence."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.1"
+            build: "11"
+            date: "Dec 28, 2026"
+            headline: "Lockstep versioning across iOS & MCP"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "tag"
+                    title: "Unified Version Pipeline"
+                    detail: "Single bump and drift-check script keeping iOS, Blood, Cloudflare Worker, and self-hosted collector in lockstep."
+                }
+                ReleaseHighlight {
+                    icon: "list"
+                    title: "Settings Version Footer & CHANGELOG"
+                    detail: "Visible version/build label in Settings backed by annotated git tags and CHANGELOG.md."
+                }
+            ]
+        }
+        ReleaseEntry {
+            version: "1.0.0"
+            build: "1–10"
+            date: "Dec 28, 2026"
+            headline: "Initial TestFlight foundation"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "key"
+                    title: "iCloud Keychain Sync (Build 10)"
+                    detail: "End-to-end encrypted cross-device credential sync via Apple iCloud Keychain."
+                }
+                ReleaseHighlight {
+                    icon: "list"
+                    title: "Taste-Ranked Feed Manager (Build 9)"
+                    detail: "Manage subscriptions across all 9 feed sources, auto-sorted into Must Keep through Probably Ready to Go."
+                }
+                ReleaseHighlight {
+                    icon: "sparkles"
+                    title: "Discovery System & Agent Picks (Builds 7–8)"
+                    detail: "Discover tab, 40-feed catalog, citation mining, For You sort, Bearer /mcp auth, and two-way MCP suggestions."
+                }
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Adaptive Reader, Notifications & iPad (Builds 1–6)"
+                    detail: "Mark Read pace calibration, queue alerts & icon badges, native iPad split view, and Magic Keyboard shortcuts."
+                }
+            ]
+        }
+    ]
+}
+
+pub fn latest_release() -> ReleaseEntry {
+    release_history()[0].clone()
+}
+
+pub fn draw_whats_new_sheet(s: State, mut v: native.View<Msg>, look: Look) {
+    let rel = latest_release()
+    let max_w: f32 = if is_tablet_split(v.env) { 560.0 } else { 520.0 }
+    v.screen("whats_new", native.Screen {
+        presentation: .Sheet
+        grabber: true
+        header: false
+        background: look.paper
+    }) { v =>
+        v.on_back(.DismissWhatsNew)
+        v.scroll("wn_scroll", native.Style {
+            padding_left: page_left(v.env, max_w, 24.0)
+            padding_right: page_right(v.env, max_w, 24.0)
+            padding_top: 28.0
+            padding_bottom: v.env.bottom + 32.0
+            gap: 20.0
+        }) { v =>
+            v.col("wn_head", native.Style { align: .Center, gap: 10.0, padding_top: 8.0 }) { v =>
+                v.col("wn_badge", native.Style { width: 58.0, height: 58.0, radius: 18.0, background: look.reader.fade(0.14), border_width: 1.0, border_color: look.reader.fade(0.32), align: .Center, justify: .Center }) { v =>
+                    draw_highlight_svg("wn_top_ico", if look.hemo || s.config.hemo_mode { "drop" } else { "sparkles" }, look.reader, 26.0, mut v)
+                }
+                v.text("wn_title", "What's New in Bleedr", native.Style { font: .Serif, font_size: 28.0, line_height: 34.0, weight: .Bold, color: look.ink, text_align: .Center })
+                v.text("wn_ver", "Version ${rel.version} · Build ${rel.build}", native.Style { font_size: 13.0, weight: .Semibold, color: look.muted, tabular: true })
+            }
+            v.col("wn_list", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 22.0, padding: 18.0, gap: 16.0 }) { v =>
+                for i in 0..rel.highlights.len() {
+                    let h = rel.highlights[i].clone()
+                    let b_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+                    let p_top: f32 = if i == 0 { 0.0 } else { 14.0 }
+                    v.row("wn_h_$i", native.Style { gap: 12.0, align: .Start, padding_top: p_top, border_top: b_top, border_color: look.line }) { v =>
+                        v.col("wn_hi", native.Style { width: 34.0, height: 34.0, radius: 10.0, background: look.reader.fade(0.12), align: .Center, justify: .Center }) { v =>
+                            draw_highlight_svg("ico", h.icon, look.reader, 18.0, mut v)
+                        }
+                        v.col("wn_hc", native.Style { flex: 1.0, gap: 3.0 }) { v =>
+                            v.text("t", h.title, native.Style { font_size: 15.0, weight: .Bold, color: look.ink })
+                            v.text("d", h.detail, native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                        }
+                    }
+                }
+            }
+            v.col("wn_actions", native.Style { gap: 10.0 }) { v =>
+                v.button("wn_continue", "Continue", .DismissWhatsNew, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+                v.button("wn_changelog", "View Full Changelog", .OpenChangelogFromSplash, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+            }
+        }
+    }
+}
+
+pub fn draw_changelog_sheet(_: State, mut v: native.View<Msg>, look: Look) {
+    let items = release_history()
+    let max_w: f32 = if is_tablet_split(v.env) { 640.0 } else { 600.0 }
+    v.screen("changelog", native.Screen {
+        presentation: .Sheet
+        grabber: true
+        title: "Changelog"
+        right: "Done"
+        tint: look.reader
+        background: look.paper
+    }) { v =>
+        v.on_back(.CloseChangelog)
+        v.on_right(.CloseChangelog)
+        v.scroll("cl_scroll", native.Style {
+            padding_left: page_left(v.env, max_w, 18.0)
+            padding_right: page_right(v.env, max_w, 18.0)
+            padding_top: 14.0
+            padding_bottom: v.env.bottom + 36.0
+            gap: 14.0
+        }) { v =>
+            for i in 0..items.len() {
+                let rel = items[i].clone()
+                v.col("cl_rel_$i", native.Style {
+                    background: look.surface
+                    border_width: 1.0
+                    border_color: if i == 0 { look.reader.fade(0.4) } else { look.line }
+                    radius: 20.0
+                    padding: 18.0
+                    gap: 12.0
+                }) { v =>
+                    v.row("cl_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+                        v.row("cl_vt", native.Style { flex: 1.0, shrink: 1.0, align: .Center, gap: 8.0 }) { v =>
+                            v.text("ver", "v${rel.version}", native.Style { font_size: 19.0, weight: .Bold, color: look.ink, tabular: true })
+                            if i == 0 {
+                                v.col("latest_pill", native.Style { padding_x: 7.0, padding_y: 2.0, radius: 6.0, background: look.reader.fade(0.14) }) { v =>
+                                    v.text("lp", "LATEST", native.Style { font_size: 9.0, weight: .Bold, color: look.reader, letter_spacing: 0.5 })
+                                }
+                            }
+                        }
+                        v.text("meta", "Build ${rel.build} · ${rel.date}", native.Style { shrink: 0.0, font_size: 11.0, color: look.muted, tabular: true })
+                    }
+                    v.text("hl", rel.headline, native.Style { font: .Serif, font_size: 16.0, weight: .Bold, color: look.ink })
+                    for j in 0..rel.highlights.len() {
+                        let h = rel.highlights[j].clone()
+                        v.row("ch_$j", native.Style { gap: 10.0, align: .Start }) { v =>
+                            v.col("ch_i", native.Style { width: 26.0, height: 26.0, radius: 8.0, background: look.surface_alt, align: .Center, justify: .Center }) { v =>
+                                draw_highlight_svg("ico", h.icon, look.reader, 14.0, mut v)
+                            }
+                            v.col("ch_c", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                                v.text("t", h.title, native.Style { font_size: 13.0, weight: .Semibold, color: look.ink })
+                                v.text("d", h.detail, native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+                            }
+                        }
+                    }
+                }
+            }
+            v.button("cl_preview_splash", "Show What's New Splash", .OpenWhatsNew, native.Style {
+                padding_y: 13.0
+                radius: 14.0
+                background: look.surface_alt
+                color: look.ink
+                font_size: 14.0
+                weight: .Semibold
+                press_scale: 0.97
+            })
+        }
+    }
+}
+
+priv fn draw_highlight_svg(key: str, icon: str, color: native.Color, size: f32, mut v: native.View<Msg>) {
+    v.svg(key, native.Svg { width: size, height: size, vb_width: 24.0, vb_height: 24.0, color }, native.Style {}) { v =>
+        if icon == "drop" {
+            v.path("d1", "M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
+        } else if icon == "clock" {
+            v.circle("c1", 12.0, 12.0, 9.0, native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0 })
+            v.path("l1", "M12 7v5l3 2", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_cap: .Round, stroke_join: .Round })
+        } else if icon == "key" {
+            v.circle("k1", 8.0, 15.0, 4.0, native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0 })
+            v.path("k2", "M11 12l9-9M17 6l3 3", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_cap: .Round })
+        } else if icon == "list" {
+            v.path("ls1", "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.2, stroke_cap: .Round })
+        } else if icon == "tag" {
+            v.path("t1", "M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
+        } else if icon == "book" {
+            v.path("b1", "M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
+            v.path("b2", "M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
+        } else {
+            v.path("s1", "M12 3l2.1 5.9L20 11l-5.9 2.1L12 19l-2.1-5.9L4 11l5.9-2.1z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
+        }
+    }
+}

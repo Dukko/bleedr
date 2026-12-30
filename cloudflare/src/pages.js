@@ -17,6 +17,7 @@ export const DEFAULT_SCREENSHOTS = {
 
 const SUPPORT_EMAIL = 'bleedr-support@drukhal.dev'
 const GITHUB_URL = 'https://github.com/Dukko/bleedr'
+const APP_STORE_URL = 'https://apps.apple.com/us/app/bleedr/id6852475209'
 const TESTFLIGHT_MAILTO =
   'mailto:bleedr-support@drukhal.dev?subject=Bleedr%20TestFlight%20Access'
 
@@ -2206,8 +2207,8 @@ export function landingHtml(screenshots = {}) {
           <h1 class="hero-title">Swipe through your RSS feeds.</h1>
           <p class="hero-lead">Swipe left to skip, right to save for later, or tap to open in Reader View. Connects to Miniflux, Feedbin, FreshRSS, local OPDS feeds, and more, with an optional MCP server so your AI tools know what you actually read.</p>
           <div class="hero-ctas">
-            <a class="btn btn-primary" href="#get-bleedr">${appleSvg()}<span>Coming Soon on the App Store</span></a>
-            <a class="btn btn-secondary" href="${TESTFLIGHT_MAILTO}">Join TestFlight</a>
+            <a class="btn btn-primary" href="${APP_STORE_URL}" target="_blank" rel="noopener">${appleSvg()}<span>Download on the App Store</span></a>
+            <a class="btn btn-secondary" href="${TESTFLIGHT_MAILTO}">Join TestFlight Beta</a>
           </div>
           <div class="hero-meta-row">
             <a class="text-link" href="${GITHUB_URL}">Open source on GitHub ${ICONS.arrowUpRight}</a>
@@ -2473,7 +2474,7 @@ export function landingHtml(screenshots = {}) {
                 <li>${ICONS.check}<span>On-device Taste Insights &amp; Classic app icon</span></li>
               </ul>
             </div>
-            <a class="btn btn-secondary" href="#get-bleedr">Coming Soon on the App Store</a>
+            <a class="btn btn-secondary" href="${APP_STORE_URL}" target="_blank" rel="noopener">Download Free on the App Store</a>
           </div>
           <div class="price-col featured">
             <div>
@@ -2488,7 +2489,7 @@ export function landingHtml(screenshots = {}) {
                 <li>${ICONS.check}<span>Editorial &amp; crimson Bleeding alternate app icons</span></li>
               </ul>
             </div>
-            <a class="btn btn-orange" href="${TESTFLIGHT_MAILTO}">Request TestFlight Beta</a>
+            <a class="btn btn-orange" href="${APP_STORE_URL}" target="_blank" rel="noopener">Get Bleedr on the App Store</a>
           </div>
         </div>
         <div class="colophon" id="why-bleedr">
@@ -2502,10 +2503,10 @@ export function landingHtml(screenshots = {}) {
       <div class="wrap">
         <div class="closing-mark">${brandMarkSvg(60)}</div>
         <h2 class="closing-title">Try Bleedr on iOS.</h2>
-        <p class="closing-sub">Bleedr is in TestFlight ahead of its App Store release. Email for a beta invite, or grab the source on GitHub.</p>
+        <p class="closing-sub">Bleedr is available now on the App Store for iPhone and iPad. Download it free, join TestFlight for early builds, or grab the source on GitHub.</p>
         <div class="closing-ctas">
-          <a class="btn btn-orange" href="${TESTFLIGHT_MAILTO}">Request TestFlight Access</a>
-          <a class="btn btn-ghost-dark" href="${GITHUB_URL}">View on GitHub</a>
+          <a class="btn btn-orange" href="${APP_STORE_URL}" target="_blank" rel="noopener">Download on the App Store</a>
+          <a class="btn btn-ghost-dark" href="${GITHUB_URL}" target="_blank" rel="noopener">View on GitHub</a>
         </div>
       </div>
     </section>
@@ -2529,7 +2530,7 @@ export function privacyHtml() {
       <p class="doc-lead">Bleedr is designed to keep your reading private. There are no ads, no third-party analytics SDKs, no tracking pixels, and no user accounts.</p>
       <section class="doc-section">
         <h2>1. Feed &amp; Bookmark Credentials</h2>
-        <p>URLs, usernames, passwords, and API tokens for your feed sources (Miniflux, FreshRSS, Feedbin, Feedly, BazQux, The Old Reader, Nextcloud News, TT-RSS) and save-for-later services (Karakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden) are stored locally on your device and sent directly to the service you configure. They are never sent to Bleedr Cloud.</p>
+        <p>URLs, usernames, passwords, and API tokens for your feed sources (Miniflux, FreshRSS, Feedbin, Feedly, BazQux, The Old Reader, Nextcloud News, TT-RSS) and save-for-later services (Karakeep, Readwise, Raindrop, Wallabag, Readeck, Linkwarden) are stored locally on your device and sent directly to the service you configure. They are never sent to Bleedr Cloud. On iOS, optional iCloud Keychain sync keeps those credentials end-to-end encrypted across your own Apple devices via Apple&rsquo;s Keychain—still never touching Bleedr servers.</p>
       </section>
       <section class="doc-section">
         <h2>2. On-Device Core Features</h2>

@@ -197,16 +197,40 @@ priv fn extract_categories(block: str) -> Vec<str> {
     tags
 }
 
-priv fn resolve_url(href: str, base_url: str) -> str {
+pub fn resolve_url(href: str, base_url: str) -> str {
     let h = href.trim()
     if h.is_empty() { return "" }
     if h.starts_with("https://") || h.starts_with("http://") { return h.clone() }
+    if h.starts_with("#") || h.starts_with("javascript:") || h.starts_with("mailto:") || h.starts_with("data:") {
+        return ""
+    }
+    let scheme = if base_url.starts_with("http://") { "http://" } else { "https://" }
+    if h.starts_with("//") {
+        let prefix = if base_url.starts_with("http://") { "http:" } else { "https:" }
+        return "$prefix$h"
+    }
     if h.starts_with("/") {
         let dom = domain_of(base_url)
         if !dom.is_empty() {
-            let scheme = if base_url.starts_with("http://") { "http://" } else { "https://" }
             return "$scheme$dom$h"
         }
+        return ""
+    }
+    if base_url.starts_with("http://") || base_url.starts_with("https://") {
+        let scheme_end: u64 = if base_url.starts_with("http://") { 7 } else { 8 }
+        let last_slash: i64 = -1
+        let i = scheme_end
+        while i < base_url.len() {
+            let b = base_url.byte(i)
+            if b == '?' || b == '#' { break }
+            if b == '/' { last_slash = i.to_i64() }
+            i += 1
+        }
+        if last_slash >= 0 {
+            let dir: view str = base_url[0..(last_slash.to_u64() + 1)]
+            return "$dir$h"
+        }
+        return "$base_url/$h"
     }
     ""
 }
@@ -239,6 +263,40 @@ pub fn parse_opml_urls(xml: str) -> Vec<str> {
         pos = if gt < xml.len() { gt + 1 } else { xml.len() }
     }
     urls
+}
+
+priv fn extract_rss_media_image(block: str, base_url: str) -> str {
+    let tags: Vec<str> = ["<media:thumbnail", "<media:content", "<enclosure"]
+    for tag in tags {
+        let pos: u64 = 0
+        while pos < block.len() {
+            let hit = find_sub(block, tag, pos)
+            if hit < 0 { break }
+            let start = hit.to_u64()
+            let after = start + tag.len()
+            if after >= block.len() { break }
+            let ch = block.byte(after)
+            if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+                pos = after
+                continue
+            }
+            let gt = xml_tag_end(block, after)
+            let raw_u = xml_attr(block, after, gt, "url")
+            let norm = normalize_image_url(raw_u, base_url, "")
+            if !norm.is_empty() {
+                if tag == "<media:thumbnail" {
+                    return norm
+                }
+                let mime = ascii_lower_str(xml_attr(block, after, gt, "type"))
+                let medium = ascii_lower_str(xml_attr(block, after, gt, "medium"))
+                if medium == "image" || mime.starts_with("image/") || has_image_ext(norm) {
+                    return norm
+                }
+            }
+            pos = if gt < block.len() { gt + 1 } else { block.len() }
+        }
+    }
+    ""
 }
 
 pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
@@ -305,7 +363,11 @@ pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
             pub_date = extract_tag_text(block, "pubDate")
         }
 
-        if !cover.is_empty() && first_image_url(content).is_empty() {
+        if cover.is_empty() {
+            let media_base = if !url.is_empty() { url.clone() } else { source_url.clone() }
+            cover = extract_rss_media_image(block, media_base)
+        }
+        if !cover.is_empty() && first_image_url_with_base(content, url, "").is_empty() {
             let img_tag = "<img src=\"$cover\" />"
             content = "$img_tag$content"
         }
@@ -322,10 +384,55 @@ pub fn parse_xml_feed(xml: str, source_url: str) -> Vec<Entry> {
             content
             reading_time: estimate_mins(content)
             tags
-            feed: FeedInfo { id: feed_id, title: feed_title.clone(), site_url: source_url.clone() }
+            feed: FeedInfo { id: feed_id, title: feed_title.clone(), site_url: source_url.clone(), feed_url: source_url.clone() }
         })
     }
     entries
+}
+
+pub fn extract_rss_feed_link(html: str, base_url: str) -> str {
+    let fallback = ""
+    let pos: u64 = 0
+    while pos < html.len() {
+        let hit = find_sub(html, "<link", pos)
+        if hit < 0 { break }
+        let start = hit.to_u64()
+        let after = start + 5
+        if after >= html.len() { break }
+        let ch = html.byte(after)
+        if ch != '>' && !xml_is_ws(ch) && ch != '/' {
+            pos = after
+            continue
+        }
+        let gt = xml_tag_end(html, after)
+        let rel = ascii_lower_str(xml_attr(html, after, gt, "rel"))
+        let mime = ascii_lower_str(xml_attr(html, after, gt, "type"))
+        let href = xml_attr(html, after, gt, "href")
+        if rel.contains("alternate") && !href.is_empty() {
+            let resolved = resolve_url(href, base_url)
+            if !resolved.is_empty() {
+                if mime.contains("rss+xml") || mime.contains("atom+xml") || mime.contains("feed+json") || mime.contains("json+feed") {
+                    return resolved
+                }
+                let low_u = ascii_lower_str(resolved)
+                if fallback.is_empty() && (low_u.ends_with(".xml") || low_u.ends_with("/feed") || low_u.ends_with("/rss") || low_u.ends_with("/atom.xml") || low_u.ends_with("/rss.xml") || low_u.ends_with("/index.xml")) {
+                    fallback = resolved
+                }
+            }
+        }
+        pos = if gt < html.len() { gt + 1 } else { html.len() }
+    }
+    fallback
+}
+
+pub fn ascii_lower_str(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        out.push_byte(xml_ascii_lower(raw.byte(i)))
+        i += 1
+    }
+    out.to_str() catch { _ => raw.clone() }
 }
 
 pub fn parse_client_login_auth(body: str) -> str {
@@ -354,6 +461,7 @@ pub fn parse_freshrss_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url
             author: item.author.clone()
+            published_at: if item.published > 0 { "${item.published}" } else { "" }
             content: html.clone()
             reading_time: estimate_mins(html)
             feed: FeedInfo { id: fid, title: ftitle }
@@ -456,6 +564,7 @@ pub fn parse_feedly_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url
             author: item.author.clone()
+            published_at: if item.published > 0 { "${item.published}" } else { "" }
             content: html.clone()
             reading_time: estimate_mins(html)
             tags: item.keywords.clone()
@@ -478,6 +587,7 @@ pub fn parse_nextcloud_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url: item.url.clone()
             author: item.author.clone()
+            published_at: if item.pubDate > 0 { "${item.pubDate}" } else { "" }
             content: item.body.clone()
             reading_time: estimate_mins(item.body)
             feed: FeedInfo { id: item.feedId, title: ftitle }
@@ -500,10 +610,122 @@ pub fn parse_ttrss_entries(body: str) -> Vec<Entry> {
             title: item.title.clone()
             url: item.link.clone()
             author: item.author.clone()
+            published_at: if item.updated > 0 { "${item.updated}" } else { "" }
             content: item.content.clone()
             reading_time: estimate_mins(item.content)
             tags: item.tags.clone()
             feed: FeedInfo { id: fid, title: ftitle }
+        })
+    }
+    out
+}
+
+pub fn parse_miniflux_feeds(body: str) -> Vec<ManagedFeed> {
+    let items = std.json.decode<Vec<MinifluxFeedItem>>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in items {
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.feed_url) }
+        out.push(ManagedFeed {
+            id: item.id
+            remote_id: "${item.id}"
+            title
+            feed_url: item.feed_url.clone()
+            site_url: item.site_url.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_feedbin_subscriptions(body: str) -> Vec<ManagedFeed> {
+    let items = std.json.decode<Vec<FeedbinSubItem>>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in items {
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.feed_url) }
+        out.push(ManagedFeed {
+            id: item.feed_id
+            remote_id: "${item.id}"
+            title
+            feed_url: item.feed_url.clone()
+            site_url: item.site_url.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_greader_subscriptions(body: str) -> Vec<ManagedFeed> {
+    let res = std.json.decode<GReaderSubListResp>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in res.subscriptions {
+        let url = if !item.url.is_empty() { item.url.clone() } else if item.id.starts_with("feed/") {
+            let v: view str = item.id[5..item.id.len()]
+            v.to_owned()
+        } else {
+            ""
+        }
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(url) }
+        out.push(ManagedFeed {
+            id: stable_entry_id(item.id)
+            remote_id: item.id.clone()
+            title
+            feed_url: url
+            site_url: item.htmlUrl.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_nextcloud_feeds(body: str) -> Vec<ManagedFeed> {
+    let res = std.json.decode<NextcloudFeedsResp>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in res.feeds {
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.url) }
+        out.push(ManagedFeed {
+            id: item.id
+            remote_id: "${item.id}"
+            title
+            feed_url: item.url.clone()
+            site_url: item.link.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_feedly_subscriptions(body: str) -> Vec<ManagedFeed> {
+    let items = std.json.decode<Vec<FeedlySubItem>>(body) catch { _ => return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in items {
+        let feed_url = if item.id.starts_with("feed/") {
+            let v: view str = item.id[5..item.id.len()]
+            v.to_owned()
+        } else {
+            item.id.clone()
+        }
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(feed_url) }
+        out.push(ManagedFeed {
+            id: stable_entry_id(item.id)
+            remote_id: item.id.clone()
+            title
+            feed_url
+            site_url: item.website.clone()
+        })
+    }
+    out
+}
+
+pub fn parse_ttrss_feeds(body: str) -> Vec<ManagedFeed> {
+    let res = std.json.decode<TtrssFeedsResp>(body) catch { _ => return [] }
+    if res.status != 0 { return [] }
+    let out: Vec<ManagedFeed> = []
+    for item in res.content {
+        if item.id < 0 { continue }
+        let fid = item.id.to_u64()
+        let title = if !item.title.trim().is_empty() { item.title.trim().clone() } else { domain_of(item.feed_url) }
+        out.push(ManagedFeed {
+            id: fid
+            remote_id: "$fid"
+            title
+            feed_url: item.feed_url.clone()
+            site_url: ""
         })
     }
     out
