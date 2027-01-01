@@ -512,7 +512,7 @@ function handleJsonRpc(msg) {
       result: {
         protocolVersion: params?.protocolVersion ?? '2025-03-26',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'bleedr-mcp', version: '1.0.12' },
+        serverInfo: { name: 'bleedr-mcp', version: '1.0.13' },
       },
     }
   }

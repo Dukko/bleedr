@@ -19,6 +19,24 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.13"
+            build: "23"
+            date: "Jan 1, 2027"
+            headline: "Faster swiping, reader & sync"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "bolt"
+                    title: "Cached Cards & Articles"
+                    detail: "Precomputes card metadata, excerpts, and parsed reader blocks outside render loops, short-circuits plain HTML entity decoding, and stops progress timers once an article hits 100%."
+                }
+                ReleaseHighlight {
+                    icon: "compass"
+                    title: "Instant Discover & Batched Sync"
+                    detail: "Caches Discover and Insights analytics snapshots with indexed feed lookups, and batches Cloudflare Worker D1 event and suggestion writes into single round trips."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.12"
             build: "22"
             date: "Jan 1, 2027"

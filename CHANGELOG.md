@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.13] - 2027-01-01 (Build 23)
+
+### Changed
+- **Performance Optimizations:** Precomputes deck card metadata (`cached_hero`, `cached_excerpt`, `cached_words`, `cached_date`) and short-circuits `decode_entities` when no `&` is present; caches parsed reader/inline article blocks and stops reading-progress timers once an article reaches 100%; caches Discover/Insights analytics snapshots with indexed subscribed-feed lookups; and batches Cloudflare Worker D1 event and suggestion writes into single `db.batch()` calls.
+
 ## [1.0.12] - 2027-01-01 (Build 22)
 
 ### Fixed
