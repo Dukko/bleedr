@@ -2396,6 +2396,56 @@ test "digest table cells and details summary parse cleanly" {
     assert blocks[5].text == "Side A"
 }
 
+test "404 media lazy placeholder images, ad chrome, and hex unicode entities clean up properly" {
+    let real_img = "https://storage.ghost.io/c/0f/76/0f76b548-bc58-4f25-abc3-3f5ebca07da4/content/images/size/w2000/2026/12/_MG_6572-1-1.JPG"
+    let lazy_html = "<figure><img data-src=\"$real_img\" src=\"https://www.404media.co/assets/images/img-placeholder-md.jpg?v=pq9J8DP_VxV7_s05\" alt=\"Our favorite moments\" /><figcaption>Having a laugh about 2026. Photo credit: Sharon Attia</figcaption></figure>"
+    assert first_image_url_with_base(lazy_html, "https://www.404media.co/our-favorite-moments-of-2026/", "") == real_img
+    let lazy_blocks = parse_blocks_for_entry(lazy_html, "https://www.404media.co/our-favorite-moments-of-2026/", "")
+    assert lazy_blocks.len() == 2
+    assert lazy_blocks[0].kind is .Image
+    assert lazy_blocks[0].text == real_img
+    assert lazy_blocks[1].text == "Having a laugh about 2026. Photo credit: Sharon Attia"
+    assert lazy_blocks[1].runs[0].italic
+
+    let solo_placeholder = "<p><img src=\"https://www.404media.co/assets/images/img-placeholder-md.jpg?v=abc\" /></p>"
+    assert first_image_url_with_base(solo_placeholder, "https://www.404media.co/", "") == ""
+
+    let ad_html = "<div class=\"ad ad-leaderboard\"><div class=\"ad__disclaimer\"><div class=\"ad__title\">Advertisement</div><div>&bull;</div><div class=\"ad__upsell\"><a href=\"#/portal/signup\">Go ad free</a></div></div></div><p>Advertisement</p><p>•</p><p>Go ad free</p><p>You showed up for your communities, for independent journalism, and for a good time.</p>"
+    let ad_blocks = parse_blocks(ad_html)
+    assert ad_blocks.len() == 1
+    assert ad_blocks[0].text == "You showed up for your communities, for independent journalism, and for a good time."
+
+    assert decode_entities("404 Media&#x2019;s best&#xa0;stories") == "404 Media’s best stories"
+}
+
+test "auto_fetch_full keeps already-full rss article unless scrape adds at least 35 percent" {
+    let cfg = sample_config_direct()
+    cfg.auto_fetch_full = true
+    let s = loaded_state(cfg)
+    let words220 = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon "
+    let body220 = ""
+    for _ in 0..11 { body220 = "$body220$words220" }
+    s.entries[0].content = "<p>$body220</p>"
+    let orig = s.entries[0].content.clone()
+
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 2001
+    let body235 = "$body220 one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"
+    t.reply("http", 200, "{\"content\":\"<p>$body235</p>\",\"reading_time\":2}")
+    assert t.app.state.reader_entry.content == orig
+
+    let s2 = loaded_state(cfg)
+    s2.entries[0].content = "<p>$body220</p>"
+    let t2 = native.Test.open<State, Msg>(s2, draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    let body360 = ""
+    for _ in 0..18 { body360 = "$body360$words220" }
+    t2.reply("http", 200, "{\"content\":\"<p>$body360</p>\",\"reading_time\":4}")
+    assert t2.app.state.reader_entry.content == "<p>$body360</p>"
+}
+
+
 
 
 

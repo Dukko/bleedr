@@ -33,6 +33,33 @@ priv fn push_collapsed_ws(mut out: std.bytes.Bytes) {
     if v[v.len() - 1] != ' ' { out.push_byte(' ') }
 }
 
+priv fn push_utf8_codepoint(mut out: std.bytes.Bytes, cp: u64) -> bool {
+    if cp == 160 {
+        out.push_byte(' ')
+        true
+    } else if cp >= 32 && cp < 127 {
+        out.push_byte(cp.to_u8())
+        true
+    } else if cp >= 0x80 && cp <= 0x7FF {
+        out.push_byte((0xC0 | (cp >> 6)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        true
+    } else if cp >= 0x800 && cp <= 0xFFFF && !(cp >= 0xD800 && cp <= 0xDFFF) {
+        out.push_byte((0xE0 | (cp >> 12)).to_u8())
+        out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        true
+    } else if cp >= 0x10000 && cp <= 0x10FFFF {
+        out.push_byte((0xF0 | (cp >> 18)).to_u8())
+        out.push_byte((0x80 | ((cp >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((cp >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (cp & 0x3F)).to_u8())
+        true
+    } else {
+        false
+    }
+}
+
 priv fn push_entity(mut out: std.bytes.Bytes, entity: str) {
     if entity == "amp" { out.push_byte('&') }
     else if entity == "lt" { out.push_byte('<') }
@@ -50,15 +77,15 @@ priv fn push_entity(mut out: std.bytes.Bytes, entity: str) {
     else if entity == "bull" || entity == "#8226" { out.push_str("•") }
     else if entity.starts_with("#x") || entity.starts_with("#X") {
         let code = parse_hex_u64(entity, 2)
-        if code >= 32 && code < 127 { out.push_byte(code.to_u8()) }
-        else if code == 160 { out.push_byte(' ') }
-        else { out.push_str("&$entity;") }
+        if !push_utf8_codepoint(mut out, code) {
+            out.push_str("&$entity;")
+        }
     } else if entity.starts_with("#") {
         let num_s: view str = entity[1..entity.len()]
         let code = std.num.parse_u64(num_s) catch { _ => 0 }
-        if code >= 32 && code < 127 { out.push_byte(code.to_u8()) }
-        else if code == 160 { out.push_byte(' ') }
-        else { out.push_str("&$entity;") }
+        if !push_utf8_codepoint(mut out, code) {
+            out.push_str("&$entity;")
+        }
     } else {
         out.push_str("&$entity;")
     }
@@ -476,29 +503,48 @@ priv fn is_tracking_pixel(html: str, start: u64, end: u64, url: str) -> bool {
         || low.contains("/tracker.png")
 }
 
+priv fn is_placeholder_image_url(url: str) -> bool {
+    if url.is_empty() { return false }
+    let low = ascii_lower_str(url)
+    low.contains("img-placeholder")
+        || low.contains("/placeholder.")
+        || low.contains("/placeholder-")
+        || low.contains("/placeholder_")
+        || low.contains("lazy-placeholder")
+        || low.contains("grey-placeholder")
+        || low.contains("blank.gif")
+        || low.contains("spacer.gif")
+        || low.contains("transparent.gif")
+}
+
 priv fn extract_img_url(html: str, start: u64, end: u64, base_url: str, proxy_base: str) -> str {
+    let lazy = extract_attr(html, start, end, "data-src")
+    if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-lazy-src") }
+    if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-original") }
+    if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-actualsrc") }
+    if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-hi-res-src") }
+    let lazy_cand = normalize_image_url(lazy, base_url, proxy_base)
+    if is_placeholder_image_url(lazy_cand) { lazy_cand = "" }
+
     let src_cand = normalize_image_url(extract_attr(html, start, end, "src"), base_url, proxy_base)
-    let srcset_raw = extract_attr(html, start, end, "srcset")
+    if is_placeholder_image_url(src_cand) { src_cand = "" }
+
+    let srcset_raw = extract_attr(html, start, end, "data-srcset")
     if srcset_raw.trim().is_empty() {
-        srcset_raw = extract_attr(html, start, end, "data-srcset")
+        srcset_raw = extract_attr(html, start, end, "srcset")
     }
     let srcset_cand = best_srcset_url(srcset_raw, base_url, proxy_base)
-    if src_cand.is_empty() {
-        let lazy = extract_attr(html, start, end, "data-src")
-        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-lazy-src") }
-        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-original") }
-        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-actualsrc") }
-        if lazy.trim().is_empty() { lazy = extract_attr(html, start, end, "data-hi-res-src") }
-        src_cand = normalize_image_url(lazy, base_url, proxy_base)
-    }
-    let chosen: str = if (src_cand.is_empty() || src_cand.starts_with("http://")) && srcset_cand.starts_with("https://") {
+    if is_placeholder_image_url(srcset_cand) { srcset_cand = "" }
+
+    let primary: str = if !lazy_cand.is_empty() { lazy_cand } else { src_cand }
+    let chosen: str = if (primary.is_empty() || primary.starts_with("http://")) && srcset_cand.starts_with("https://") {
         srcset_cand
-    } else if !src_cand.is_empty() {
-        src_cand
+    } else if !primary.is_empty() {
+        primary
     } else {
         srcset_cand
     }
-    if chosen.is_empty() || is_tracking_pixel(html, start, end, chosen) {
+    if chosen.is_empty() || is_placeholder_image_url(chosen) || is_tracking_pixel(html, start, end, chosen) {
         return ""
     }
     chosen
@@ -554,6 +600,23 @@ pub fn first_image_url_with_base(html: str, base_url: str, proxy_base: str) -> s
     picture_src
 }
 
+priv fn has_class_token(cls_lower: str, token: str) -> bool {
+    let tlen = token.len()
+    let n = cls_lower.len()
+    if tlen == 0 || tlen > n { return false }
+    let i: u64 = 0
+    while i < n {
+        while i < n && is_ws(cls_lower.byte(i)) { i += 1 }
+        let start = i
+        while i < n && !is_ws(cls_lower.byte(i)) { i += 1 }
+        if i - start == tlen {
+            let seg: view str = cls_lower[start..i]
+            if seg == token { return true }
+        }
+    }
+    false
+}
+
 priv fn is_substack_noise_open(html: str, start: u64, end: u64) -> bool {
     let comp = ascii_lower_str(extract_attr(html, start, end, "data-component-name"))
     if comp == "subscribewidget" || comp == "subscribefooter" || comp == "captionedbuttonwrap" || comp == "paywalljump" {
@@ -568,6 +631,18 @@ priv fn is_substack_noise_open(html: str, start: u64, end: u64) -> bool {
         || cls.contains("captioned-button-wrap")
         || cls.contains("image-link-expand")
         || cls.contains("restack-quote-button")
+        || cls.contains("ad__disclaimer")
+        || cls.contains("ad-leaderboard")
+        || cls.contains("post-hero__ad")
+        || cls.contains("ad__upsell")
+        || cls.contains("bsa-standard")
+        || cls.contains("kg-signup-card")
+        || cls.contains("outpost-pub-container")
+        || has_class_token(cls, "ad")
+        || has_class_token(cls, "advertisement")
+        || has_class_token(cls, "ad-slot")
+        || has_class_token(cls, "ad-container")
+        || has_class_token(cls, "ad-wrapper")
 }
 
 priv fn is_text_rule(clean: str) -> bool {
@@ -600,6 +675,12 @@ priv fn is_boilerplate_cta(kind: BlockKind, clean: str) -> bool {
         || low == "upgrade to paid"
         || low == "pledge your support"
         || low == "get the app"
+        || low == "advertisement"
+        || low == "go ad free"
+        || low == "go ad-free"
+        || low == "sponsored"
+        || low == "•"
+        || low == "·"
 }
 
 priv fn container_kind(quote_depth: u64, li_depth: u64) -> BlockKind {

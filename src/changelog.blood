@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.11"
+            build: "21"
+            date: "Jan 1, 2027"
+            headline: "404 Media & lazy-image fixes"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Real Photos, Less Ad Noise"
+                    detail: "Prefers real data-src photos over gray lazy-load placeholders, strips Ghost/404 Media ad disclaimers, decodes UTF-8 hex entities like &#x2019;, and keeps already-full RSS articles intact during auto-fetch."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.10"
             build: "20"
             date: "Jan 1, 2027"

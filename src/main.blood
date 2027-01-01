@@ -614,6 +614,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if cur_words >= 40 && new_words <= cur_words {
                     return
                 }
+                if cur_words >= 200 && new_words < (cur_words * 135) / 100 {
+                    return
+                }
             }
             if s.reader_open && s.reader_entry.id == id {
                 s.reader_entry.content = new_content.clone()

@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.11] - 2027-01-01 (Build 21)
+
+### Fixed
+- **404 Media / Ghost Lazy Images & Ad Chrome:** Prefers `data-src`/`data-srcset` over gray placeholder `src` URLs (such as `img-placeholder-md.jpg`), strips Ghost/404 Media ad slots (`Advertisement • Go ad free`, `ad-leaderboard`, `outpost-pub-container`, `kg-signup-card`) and standalone ad labels, decodes full UTF-8 hex/decimal HTML entities (`&#x2019;`, `&#xa0;`, etc.), and prevents **Pull Full Articles by Default** from replacing already-full (≥200-word) RSS articles unless the scrape adds at least 35% more text.
+
 ## [1.0.10] - 2027-01-01 (Build 20)
 
 ### Fixed
