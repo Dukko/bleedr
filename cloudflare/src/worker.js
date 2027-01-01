@@ -113,7 +113,7 @@ async function countUserEvents(db, userId) {
 
 async function insertEvents(db, userId, batch, maxEvents) {
   const receivedAt = new Date().toISOString()
-  let accepted = 0
+  const insertStmts = []
 
   for (const item of batch) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue
@@ -128,30 +128,33 @@ async function insertEvents(db, userId, batch, maxEvents) {
     const domain = String(item.domain ?? '').trim()
     const payloadJson = JSON.stringify(enriched)
 
-    const result = await db
-      .prepare(
-        'INSERT OR IGNORE INTO events (user_id, client_event_id, ts_ms, action, signal, feed_title, domain, payload_json, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-      .bind(userId, clientEventId, tsMs, action, signal, feedTitle, domain, payloadJson, receivedAt)
-      .run()
-
-    const changes = Number(result?.meta?.changes ?? 0)
-    if (changes > 0) accepted++
+    insertStmts.push(
+      db
+        .prepare(
+          'INSERT OR IGNORE INTO events (user_id, client_event_id, ts_ms, action, signal, feed_title, domain, payload_json, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .bind(userId, clientEventId, tsMs, action, signal, feedTitle, domain, payloadJson, receivedAt)
+    )
   }
 
-  await db
+  const pruneStmt = db
     .prepare(
       'DELETE FROM events WHERE user_id = ? AND id NOT IN (SELECT id FROM events WHERE user_id = ? ORDER BY id DESC LIMIT ?)'
     )
     .bind(userId, userId, maxEvents)
-    .run()
-
-  await db
+  const touchStmt = db
     .prepare('UPDATE users SET last_seen_at = ? WHERE user_id = ?')
     .bind(receivedAt, userId)
-    .run()
+  const countStmt = db
+    .prepare('SELECT COUNT(*) AS cnt FROM events WHERE user_id = ?')
+    .bind(userId)
 
-  const total = await countUserEvents(db, userId)
+  const results = await db.batch([...insertStmts, pruneStmt, touchStmt, countStmt])
+  let accepted = 0
+  for (let i = 0; i < insertStmts.length; i++) {
+    if (Number(results[i]?.meta?.changes ?? 0) > 0) accepted++
+  }
+  const total = Number(results[results.length - 1]?.results?.[0]?.cnt ?? 0)
   return { accepted, total }
 }
 
@@ -205,8 +208,8 @@ function formatSuggestionRow(row) {
 
 async function upsertSuggestions(db, userId, items, kind, defaultAgent = '') {
   const nowIso = new Date().toISOString()
-  let added = 0
   const maxItems = 100
+  const insertStmts = []
   for (const raw of items) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
     const url = String(raw.url ?? '').trim()
@@ -219,21 +222,26 @@ async function upsertSuggestions(db, userId, items, kind, defaultAgent = '') {
     const sourceAgent = String(raw.source_agent ?? defaultAgent ?? '').trim()
     const itemKind = raw.kind === 'article' ? 'article' : raw.kind === 'feed' ? 'feed' : kind
 
-    const result = await db
-      .prepare(
-        'INSERT OR IGNORE INTO suggestions (user_id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      )
-      .bind(userId, itemKind, title, url, siteUrl, feedTitle, reason, topicsJson, sourceAgent, 'pending', nowIso, nowIso)
-      .run()
-    if (Number(result?.meta?.changes ?? 0) > 0) added++
+    insertStmts.push(
+      db
+        .prepare(
+          'INSERT OR IGNORE INTO suggestions (user_id, kind, title, url, site_url, feed_title, reason, topics_json, source_agent, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )
+        .bind(userId, itemKind, title, url, siteUrl, feedTitle, reason, topicsJson, sourceAgent, 'pending', nowIso, nowIso)
+    )
   }
 
-  await db
+  const pruneStmt = db
     .prepare(
       'DELETE FROM suggestions WHERE user_id = ? AND id NOT IN (SELECT id FROM suggestions WHERE user_id = ? ORDER BY id DESC LIMIT ?)'
     )
     .bind(userId, userId, maxItems)
-    .run()
+
+  const results = await db.batch([...insertStmts, pruneStmt])
+  let added = 0
+  for (let i = 0; i < insertStmts.length; i++) {
+    if (Number(results[i]?.meta?.changes ?? 0) > 0) added++
+  }
 
   return { added }
 }

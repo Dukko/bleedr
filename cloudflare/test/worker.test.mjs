@@ -176,8 +176,23 @@ function createMockD1() {
     users,
     events,
     suggestions,
+    batchCalls: 0,
+    async batch(stmts) {
+      this.batchCalls++
+      const out = []
+      for (const stmt of stmts) {
+        if (stmt._sql.startsWith('SELECT')) {
+          const row = await stmt.first()
+          out.push({ results: row ? [row] : [], success: true })
+        } else {
+          out.push(await stmt.run())
+        }
+      }
+      return out
+    },
     prepare(sql) {
       return {
+        _sql: sql,
         _params: [],
         bind(...params) {
           this._params = params
@@ -644,6 +659,7 @@ test('REST /events deduplicates by client_event_id, prunes cap, and serves /prof
   assert.equal(post.status, 201)
   assert.equal(post.json.accepted, 4)
   assert.equal(post.json.total, 3)
+  assert.ok(env.DB.batchCalls > 0)
 
   const got = await req(env, `/u/${tok}/events`)
   assert.deepEqual(
@@ -812,6 +828,7 @@ test('two-way MCP discovery tools (suggest_feeds, suggest_articles, get_discover
     },
   })
   assert.equal(JSON.parse(sa.json.result.content[0].text).added, 1)
+  assert.ok(env.DB.batchCalls > 0)
 
   // Client fetches pending suggestions
   const pendingA = await req(env, `/u/${tokA}/suggestions`)
