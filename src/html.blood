@@ -105,6 +105,7 @@ priv fn parse_hex_u64(s: str, from: u64) -> u64 {
 }
 
 pub fn decode_entities(input: str) -> str {
+    if !input.contains("&") { return input.clone() }
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
     let n = input.len()
@@ -1356,8 +1357,40 @@ pub fn clamp_reader_wpm(wpm: u64) -> u64 {
     wpm
 }
 
+priv fn truncate_excerpt(text: str, max_bytes: u64) -> str {
+    if text.len() <= max_bytes { return text.clone() }
+    let cut = max_bytes
+    while cut > max_bytes / 2 && text.byte(cut) != ' ' { cut -= 1 }
+    if text.byte(cut) != ' ' {
+        cut = max_bytes
+        while cut > 0 && (text.byte(cut) & 0xC0) == 0x80 { cut -= 1 }
+    }
+    let slice: view str = text[0..cut]
+    let trimmed = slice.trim()
+    "$trimmed…"
+}
+
+pub fn prepare_entry(mut e: Entry, proxy_base: str) {
+    let hero = first_image_url_with_base(e.content, e.url, proxy_base)
+    if hero.is_empty() {
+        hero = entry_enclosure_image(e, proxy_base)
+    }
+    let stripped = strip_html(e.content)
+    e.cached_hero = hero
+    e.cached_words = word_count(stripped)
+    e.cached_excerpt = truncate_excerpt(stripped, 360)
+    e.cached_date = format_date(e.published_at)
+    e.cached_ready = true
+}
+
+pub fn prepare_entries(mut entries: Vec<Entry>, proxy_base: str) {
+    for i in 0..entries.len() {
+        prepare_entry(mut entries[i], proxy_base)
+    }
+}
+
 pub fn effective_word_count(entry: Entry) -> u64 {
-    let words = word_count(strip_html(entry.content))
+    let words = if entry.cached_ready { entry.cached_words } else { word_count(strip_html(entry.content)) }
     let meta_words = entry.reading_time * DEFAULT_READER_WPM
     if words >= 40 {
         words

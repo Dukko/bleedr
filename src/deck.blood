@@ -257,13 +257,15 @@ priv fn draw_card(d: Deck, entry: Entry, idx: u64, thrown: bool, cfg: Config, sa
             border_c = look.read.fade(b_alpha * glow_scale)
         }
     }
-    let proxy_base = media_proxy_base(cfg)
-    let hero = first_image_url_with_base(entry.content, entry.url, proxy_base)
-    if hero.is_empty() {
-        hero = entry_enclosure_image(entry, proxy_base)
+    let hero: str = if entry.cached_ready {
+        entry.cached_hero.clone()
+    } else {
+        let proxy_base = media_proxy_base(cfg)
+        let h = first_image_url_with_base(entry.content, entry.url, proxy_base)
+        if h.is_empty() { entry_enclosure_image(entry, proxy_base) } else { h }
     }
-    let excerpt = strip_html(entry.content)
-    let date_lbl = format_date(entry.published_at)
+    let excerpt = if entry.cached_ready { entry.cached_excerpt.clone() } else { strip_html(entry.content) }
+    let date_lbl = if entry.cached_ready { entry.cached_date.clone() } else { format_date(entry.published_at) }
     let meta = build_card_meta(date_lbl, calibrated_reading_mins(entry, reader_wpm))
 
     let compact = is_compact_height(v.env)

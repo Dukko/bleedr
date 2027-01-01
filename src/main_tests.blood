@@ -2483,6 +2483,39 @@ test "manual fetch_full falls back to direct html when miniflux returns degraded
     assert t2.app.state.toast == "Already showing full article"
 }
 
+test "prepare_entry caches bounded excerpt, hero, words, date and decode_entities skips non-entity text" {
+    assert decode_entities("plain text without entities") == "plain text without entities"
+    assert decode_entities("AT&amp;T &mdash; news") == "AT&T — news"
+
+    let long_chunk = "word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 "
+    let long_body = ""
+    for _ in 0..10 { long_body = "$long_body$long_chunk" }
+    let e = Entry {
+        id: 77
+        url: "https://blog.test/post"
+        published_at: "2026-12-24T10:00:00Z"
+        content: "<p><img src=\"/hero.jpg\" />$long_body</p>"
+    }
+    prepare_entry(mut e, "")
+    assert e.cached_ready
+    assert e.cached_hero == "https://blog.test/hero.jpg"
+    assert e.cached_words == 100
+    assert e.cached_date == "Dec 24"
+    assert e.cached_excerpt.len() <= 370
+    assert e.cached_excerpt.ends_with("…")
+    assert effective_word_count(e) == 100
+
+    let s = loaded_state(sample_config_direct())
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    t.tap("root/reader/reader_scroll/toolbar/fetch_full")
+    t.reply("http", 200, "{\"content\":\"<p><img src=\\\"https://cdn.test/new.jpg\\\" />Updated full article body with many extra words one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four thirty-five thirty-six thirty-seven thirty-eight thirty-nine forty.</p>\",\"reading_time\":2}")
+    assert t.app.state.reader_entry.cached_ready
+    assert t.app.state.reader_entry.cached_hero == "https://cdn.test/new.jpg"
+    assert t.app.state.entries[0].cached_hero == "https://cdn.test/new.jpg"
+}
+
+
 
 
 

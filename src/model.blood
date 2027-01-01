@@ -308,6 +308,11 @@ pub struct Entry {
     pub tags: Vec<str> = []
     pub enclosures: Vec<Enclosure> = []
     pub feed: FeedInfo = FeedInfo {}
+    pub cached_ready: bool = false
+    pub cached_hero: str = ""
+    pub cached_excerpt: str = ""
+    pub cached_words: u64 = 0
+    pub cached_date: str = ""
 }
 
 pub fn media_proxy_base(cfg: Config) -> str {

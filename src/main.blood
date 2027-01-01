@@ -263,6 +263,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.mindful_high_signal_bonus = 0
             s.mindful_session_reads.clear()
             s.entries = demo_entries()
+            prepare_entries(mut s.entries, "")
             s.total_unread = s.entries.len()
             Deck.reset(mut s.deck)
             reset_inline_reader(mut s)
@@ -322,11 +323,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.notif_seeded = true
             if remaining_count(s) == 0 {
                 s.entries = move res.entries
+                prepare_entries(mut s.entries, media_proxy_base(s.config))
                 Deck.reset(mut s.deck)
                 reset_inline_reader(mut s)
                 s.undo_stack.clear()
                 s.card_shown_at = cmds.time()
             } else {
+                prepare_entries(mut res.entries, media_proxy_base(s.config))
                 let _ = append_unseen_entries(mut s.entries, res.entries)
             }
             let rem = remaining_count(s)
@@ -646,15 +649,18 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 show_toast(mut s, "Already showing full article")
                 return
             }
+            let proxy_base = media_proxy_base(s.config)
             if s.reader_open && s.reader_entry.id == id {
                 s.reader_entry.content = new_content.clone()
                 if new_reading_time > 0 { s.reader_entry.reading_time = new_reading_time }
+                prepare_entry(mut s.reader_entry, proxy_base)
                 s.reader_est_ms = estimate_read_ms_with_wpm(s.reader_entry, s.config.reader_wpm)
             }
             for i in 0..s.entries.len() {
                 if s.entries[i].id == id {
                     s.entries[i].content = new_content.clone()
                     if new_reading_time > 0 { s.entries[i].reading_time = new_reading_time }
+                    prepare_entry(mut s.entries[i], proxy_base)
                     if s.inline_engaged && s.inline_entry_id == id {
                         s.inline_read_est_ms = estimate_read_ms_with_wpm(s.entries[i].clone(), s.config.reader_wpm)
                     }
@@ -1254,6 +1260,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if s.entries.is_empty() {
                     s.demo_mode = true
                     s.entries = demo_entries()
+                    prepare_entries(mut s.entries, "")
                     s.total_unread = s.entries.len()
                     Deck.reset(mut s.deck)
                     reset_inline_reader(mut s)
@@ -1268,6 +1275,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.reader_open = false
                 s.demo_mode = true
                 s.entries = demo_entries()
+                prepare_entries(mut s.entries, "")
                 s.total_unread = s.entries.len()
                 Deck.reset(mut s.deck)
                 reset_inline_reader(mut s)
@@ -1812,6 +1820,7 @@ priv fn rebuild_deck_entries(mut s: State, now: i64, reset_deck: bool) {
         move filtered
     }
     s.entries = move ordered
+    prepare_entries(mut s.entries, media_proxy_base(s.config))
     s.entry_signals = move sigs
     s.aged_out_count = aged_out
     s.high_signal_rescued_count = rescued
@@ -2461,6 +2470,7 @@ priv fn inline_save(mut s: State, mut cmds: native.Cmds<Msg>) {
 priv fn refresh_stack(mut s: State, mut cmds: native.Cmds<Msg>) {
     if s.demo_mode {
         s.entries = demo_entries()
+        prepare_entries(mut s.entries, "")
         Deck.reset(mut s.deck)
         reset_inline_reader(mut s)
         s.session_skipped = 0
