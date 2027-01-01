@@ -267,6 +267,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.total_unread = s.entries.len()
             Deck.reset(mut s.deck)
             reset_inline_reader(mut s)
+            sync_inline_blocks(mut s)
             s.load_error = ""
             s.session_skipped = 0
             s.session_read = 0
@@ -326,6 +327,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 prepare_entries(mut s.entries, media_proxy_base(s.config))
                 Deck.reset(mut s.deck)
                 reset_inline_reader(mut s)
+                sync_inline_blocks(mut s)
                 s.undo_stack.clear()
                 s.card_shown_at = cmds.time()
             } else {
@@ -655,12 +657,16 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if new_reading_time > 0 { s.reader_entry.reading_time = new_reading_time }
                 prepare_entry(mut s.reader_entry, proxy_base)
                 s.reader_est_ms = estimate_read_ms_with_wpm(s.reader_entry, s.config.reader_wpm)
+                sync_cached_blocks(mut s.reader_cache, s.reader_entry, proxy_base)
             }
             for i in 0..s.entries.len() {
                 if s.entries[i].id == id {
                     s.entries[i].content = new_content.clone()
                     if new_reading_time > 0 { s.entries[i].reading_time = new_reading_time }
                     prepare_entry(mut s.entries[i], proxy_base)
+                    if s.deck.top == i {
+                        sync_inline_blocks(mut s)
+                    }
                     if s.inline_engaged && s.inline_entry_id == id {
                         s.inline_read_est_ms = estimate_read_ms_with_wpm(s.entries[i].clone(), s.config.reader_wpm)
                     }
@@ -1830,6 +1836,35 @@ priv fn rebuild_deck_entries(mut s: State, now: i64, reset_deck: bool) {
         s.undo_stack.clear()
         s.mindful_pause_open = false
     }
+    sync_inline_blocks(mut s)
+}
+
+priv fn sync_cached_blocks(mut cache: CachedBlocks, entry: Entry, proxy_base: str) {
+    if cache.entry_id == entry.id && cache.content_len == entry.content.len() && (!cache.blocks.is_empty() || entry.content.trim().is_empty()) {
+        return
+    }
+    let blocks = parse_blocks_for_entry(entry.content, entry.url, proxy_base)
+    let has_img = false
+    for b in blocks {
+        if b.kind is .Image {
+            has_img = true
+            break
+        }
+    }
+    cache.entry_id = entry.id
+    cache.content_len = entry.content.len()
+    cache.has_img = has_img
+    cache.blocks = move blocks
+}
+
+priv fn sync_inline_blocks(mut s: State) {
+    if s.deck.top < s.entries.len() {
+        let entry = s.entries[s.deck.top].clone()
+        let proxy_base = media_proxy_base(s.config)
+        sync_cached_blocks(mut s.inline_cache, entry, proxy_base)
+    } else {
+        s.inline_cache = CachedBlocks {}
+    }
 }
 
 priv fn record_mindful_step(mut s: State, mut cmds: native.Cmds<Msg>, title: str, positive: bool) {
@@ -2616,6 +2651,7 @@ priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.reader_resumed_at = now
     s.reader_now = now
     s.reader_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
+    sync_cached_blocks(mut s.reader_cache, s.reader_entry, media_proxy_base(s.config))
     s.full_error = ""
     maybe_auto_fetch_full(mut s, entry)
     cmds.haptic(.Select)
@@ -2675,6 +2711,7 @@ priv fn mark_top_done_no_usage(mut s: State, mut cmds: native.Cmds<Msg>, action:
     let entry = s.entries[idx].clone()
     Deck.throw_card(mut s.deck, -1.0)
     reset_inline_reader(mut s)
+    sync_inline_blocks(mut s)
     if action is .Read { s.session_read += 1 } else { s.session_skipped += 1 }
     s.undo_stack.push(UndoItem { entry_id: entry.id, remote_id: entry.remote_id.clone(), prev_index: idx, action })
     s.card_shown_at = cmds.time()
@@ -2711,6 +2748,7 @@ priv fn save_top_no_usage(mut s: State, mut cmds: native.Cmds<Msg>) {
     let entry = s.entries[idx].clone()
     Deck.throw_card(mut s.deck, 1.0)
     reset_inline_reader(mut s)
+    sync_inline_blocks(mut s)
     s.session_saved += 1
     s.undo_stack.push(UndoItem { entry_id: entry.id, remote_id: entry.remote_id.clone(), prev_index: idx, action: .Saved })
     s.card_shown_at = cmds.time()
@@ -2833,6 +2871,7 @@ priv fn undo_last(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.deck.x = native.Hand {}
     s.deck.y = native.Hand {}
     reset_inline_reader(mut s)
+    sync_inline_blocks(mut s)
     s.card_shown_at = cmds.time()
     if last.action is .Skip && s.session_skipped > 0 { s.session_skipped -= 1 }
     if last.action is .Read && s.session_read > 0 { s.session_read -= 1 }
@@ -3081,9 +3120,9 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
         v.call("set_icon_${s.app_icon_seq}", "BleedrStore", "setAppIcon", "[${native.quoted(s.setting_app_icon)}]") { move r => .AppIconChanged(r.ok, r.body.clone()) }
     }
 
-    if s.reader_open {
+    if s.reader_open && calc_read_pct(active_read_ms(s, s.reader_now), s.reader_est_ms) < 100 {
         v.every("reader_tick", 1000.0, .ReaderTick)
-    } else if s.inline_engaged && s.place is .Stack && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id {
+    } else if s.inline_engaged && s.place is .Stack && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == s.inline_entry_id && calc_read_pct(active_inline_read_ms(s, s.inline_read_now), s.inline_read_est_ms) < 100 {
         v.every("inline_read_tick", 1000.0, .InlineReadTick)
     }
     if !s.demo_mode && s.config.source_ready() && s.config.notifications_enabled && !s.reader_open {

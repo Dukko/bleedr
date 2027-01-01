@@ -2515,6 +2515,34 @@ test "prepare_entry caches bounded excerpt, hero, words, date and decode_entitie
     assert t.app.state.entries[0].cached_hero == "https://cdn.test/new.jpg"
 }
 
+test "reader block cache populates on open, refreshes on full fetch, and stops tick at 100%" {
+    let s = loaded_state(sample_config_direct())
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.reader_cache.entry_id == 2001
+    assert t.app.state.reader_cache.content_len == t.app.state.reader_entry.content.len()
+    assert !t.app.state.reader_cache.blocks.is_empty()
+
+    let est = t.app.state.reader_est_ms.to_f32()
+    t.wait(est + 2000.0)
+    assert calc_read_pct(active_read_ms(t.app.state, t.app.state.reader_now), t.app.state.reader_est_ms) == 100
+    let saved_now = t.app.state.reader_now
+    t.wait(3000.0)
+    // Timer stopped firing once progress hit 100%
+    assert t.app.state.reader_now == saved_now
+
+    t.tap("root/reader/reader_scroll/toolbar/fetch_full")
+    t.reply("http", 200, "{\"content\":\"<p><img src=\\\"https://cdn.test/fresh.jpg\\\" />Updated full article body with many extra words one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three thirty-four thirty-five thirty-six thirty-seven thirty-eight thirty-nine forty.</p>\",\"reading_time\":2}")
+    assert t.app.state.reader_cache.content_len == t.app.state.reader_entry.content.len()
+    assert t.app.state.reader_cache.has_img
+    assert t.app.state.inline_cache.has_img
+
+    t.back()
+    assert !t.app.state.reader_open
+    assert t.app.state.usage_log[t.app.state.usage_log.len() - 1].dwell_ms >= (est + 4000.0).to_i64()
+}
+
+
 
 
 

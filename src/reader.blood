@@ -21,7 +21,7 @@ pub fn draw_reader_screen(s: State, mut v: native.View<Msg>, look: Look) {
         v.scroll("reader_scroll", native.Style { padding_left: pad_l, padding_right: pad_r, padding_top: 12.0, padding_bottom: pad_bottom, gap: 14.0 }) { v =>
             draw_progress_strip(pct, counted_read, mut v, look)
             draw_reader_toolbar(s, entry.clone(), false, mut v, look)
-            draw_reader_article_body(s, entry.clone(), mut v, look)
+            draw_reader_article_body(s, entry.clone(), false, mut v, look)
         }
         draw_reader_footer(counted_read, s.config.save_mode, max_w, mut v, look)
     }
@@ -91,7 +91,7 @@ pub fn draw_inline_reader_pane(s: State, entry: Entry, mut v: native.View<Msg>, 
                     v.on_press(.EngageInlineReader(entry.id))
                     v.label("Start reading article inline")
                 }
-                draw_reader_article_body(s, entry.clone(), mut v, look)
+                draw_reader_article_body(s, entry.clone(), true, mut v, look)
             }
         }
         v.row("inline_footer", native.Style {
@@ -155,14 +155,24 @@ pub fn draw_remote_image(key: str, url: str, entry_url: str, cfg: Config, fit: n
     })
 }
 
-priv fn draw_reader_article_body(s: State, entry: Entry, mut v: native.View<Msg>, look: Look) {
+priv fn draw_reader_article_body(s: State, entry: Entry, is_inline: bool, mut v: native.View<Msg>, look: Look) {
     let proxy_base = media_proxy_base(s.config)
-    let blocks = parse_blocks_for_entry(entry.content, entry.url, proxy_base)
+    let cache = if is_inline { s.inline_cache } else { s.reader_cache }
+    let cache_hit = cache.entry_id == entry.id && cache.content_len == entry.content.len() && (!cache.blocks.is_empty() || entry.content.trim().is_empty())
+    let blocks: Vec<Block> = if cache_hit {
+        cache.blocks.clone()
+    } else {
+        parse_blocks_for_entry(entry.content, entry.url, proxy_base)
+    }
     let has_img_block = false
-    for blk in blocks {
-        if blk.kind is .Image {
-            has_img_block = true
-            break
+    if cache_hit {
+        has_img_block = cache.has_img
+    } else {
+        for blk in blocks {
+            if blk.kind is .Image {
+                has_img_block = true
+                break
+            }
         }
     }
     let body_font: native.Font = if s.config.reader_font is .Serif { .Serif } else { .System }

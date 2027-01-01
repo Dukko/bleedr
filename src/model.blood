@@ -831,6 +831,13 @@ pub struct Deck {
 }
 
 @derive(std.Json)
+pub struct CachedBlocks {
+    pub entry_id: u64 = 0
+    pub content_len: u64 = 0
+    pub has_img: bool = false
+    pub blocks: Vec<Block> = []
+}
+
 pub struct State {
     pub booting: bool = true
     pub config_loaded: bool = false
@@ -875,6 +882,8 @@ pub struct State {
     pub reader_resumed_at: i64 = 0
     pub reader_est_ms: i64 = 12000
     pub reader_now: i64 = 0
+    pub reader_cache: CachedBlocks = CachedBlocks {}
+    pub inline_cache: CachedBlocks = CachedBlocks {}
     pub inline_entry_id: u64 = 0
     pub inline_engaged: bool = false
     pub inline_read_accum_ms: i64 = 0
