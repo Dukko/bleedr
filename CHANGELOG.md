@@ -4,6 +4,11 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.12] - 2027-01-01 (Build 22)
+
+### Fixed
+- **Fetch Full Direct-HTML Fallback & Text-Loss Guard:** When tapping **Fetch Full** on a Miniflux entry, if Miniflux's readability scraper fails or returns a degraded sidebar/stub (<80% of an existing ≥40-word article, as happened on `interconnected.org`), Bleedr now falls back to direct origin HTML extraction (which strips `<aside>` sidebars and targets `<article>`). If even the direct fetch is shorter than 80% of what's already loaded, Bleedr preserves the existing article text and shows *"Already showing full article"*.
+
 ## [1.0.11] - 2027-01-01 (Build 21)
 
 ### Fixed

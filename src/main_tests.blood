@@ -2445,6 +2445,45 @@ test "auto_fetch_full keeps already-full rss article unless scrape adds at least
     assert t2.app.state.reader_entry.content == "<p>$body360</p>"
 }
 
+test "manual fetch_full falls back to direct html when miniflux returns degraded sidebar" {
+    let s = loaded_state(sample_config_direct())
+    s.entries[0].url = "https://interconnected.org/home/2027/01/01/ikeda"
+    let orig = s.entries[0].content.clone()
+
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    t.tap("root/reader/reader_scroll/toolbar/fetch_full")
+    assert t.app.state.fetching_full_id == 2001
+    assert !t.app.state.fetching_full_direct
+    // Miniflux mis-scrapes Interconnected sidebar
+    t.reply("http", 200, "{\"content\":\"<h1>Interconnected</h1><p>A blog by Matt Webb</p><ul><li>About</li><li>Archive</li></ul><h5>Subscribe for $0</h5>\",\"reading_time\":1}")
+    assert t.app.state.fetching_full_id == 2001
+    assert t.app.state.fetching_full_direct
+    assert t.app.state.reader_entry.content == orig
+
+    // Direct HTML strips <aside> and extracts real <article id="post">
+    let full_page = "<html><body><main><aside><h5>A blog by Matt Webb</h5><ul><li>About</li></ul><h5>Subscribe for $0</h5></aside><article id=\"post\"><p>I saw Ryoji Ikeda data-cosm at 180 Studios and the sheer overwhelm of graphs star charts genetic code schematics moving with the sound made me realize our screens are impoverished compared to nature and we should explore high density interfaces instead of hiding every control behind one button.</p></article></main></body></html>"
+    t.reply("http", 200, full_page)
+    assert t.app.state.fetching_full_id == 0
+    assert t.app.state.reader_entry.content.contains("Ryoji Ikeda")
+    assert !t.app.state.reader_entry.content.contains("Subscribe for $0")
+    assert !t.app.state.reader_entry.content.contains("A blog by Matt Webb")
+
+    // When even direct HTML returns a degraded stub (<80% of existing >=40 words), keep original
+    let s2 = loaded_state(sample_config_direct())
+    s2.entries[0].url = "https://interconnected.org/home/2027/01/01/ikeda"
+    let t2 = native.Test.open<State, Msg>(s2, draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    t2.tap("root/reader/reader_scroll/toolbar/fetch_full")
+    t2.reply("http", 200, "{\"content\":\"<p>Tiny stub.</p>\",\"reading_time\":1}")
+    assert t2.app.state.fetching_full_direct
+    t2.reply("http", 200, "<html><body><article><p>Still a tiny stub only six words.</p></article></body></html>")
+    assert t2.app.state.fetching_full_id == 0
+    assert t2.app.state.reader_entry.content == orig
+    assert t2.app.state.toast == "Already showing full article"
+}
+
+
 
 
 

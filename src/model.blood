@@ -882,6 +882,7 @@ pub struct State {
     pub fetching_full_id: u64 = 0
     pub fetching_full_url: str = ""
     pub fetching_full_auto: bool = false
+    pub fetching_full_direct: bool = false
     pub full_fetched_ids: Vec<u64> = []
     pub full_error: str = ""
     pub link_touch_active: bool = false

@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.12"
+            build: "22"
+            date: "Jan 1, 2027"
+            headline: "Smarter Fetch Full fallback"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Never Lose Article Text"
+                    detail: "When Miniflux returns a broken sidebar or short stub on Fetch Full, Bleedr now falls back to direct HTML extraction (stripping sidebars) and refuses scrapes that drop more than 20% of an existing article."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.11"
             build: "21"
             date: "Jan 1, 2027"

@@ -542,6 +542,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.fetching_full_id = entry.id
                 s.fetching_full_url = entry.url.clone()
                 s.fetching_full_auto = false
+                s.fetching_full_direct = false
                 s.full_error = ""
             } else if s.place is .Stack && s.deck.top < s.entries.len() {
                 let entry = s.entries[s.deck.top].clone()
@@ -549,74 +550,101 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.fetching_full_id = entry.id
                 s.fetching_full_url = entry.url.clone()
                 s.fetching_full_auto = false
+                s.fetching_full_direct = false
                 s.full_error = ""
                 engage_inline_for_top(mut s, cmds.time())
             }
         }
         .FullArticleLoaded(ok, status, body) => {
             let id = s.fetching_full_id
+            let url = s.fetching_full_url.clone()
             let is_auto = s.fetching_full_auto
+            let was_direct = s.fetching_full_direct
             s.fetching_full_id = 0
             s.fetching_full_url = ""
             s.fetching_full_auto = false
+            s.fetching_full_direct = false
             if id == 0 { return }
+            let cur_content: str = ""
+            if s.reader_open && s.reader_entry.id == id {
+                cur_content = s.reader_entry.content.clone()
+            } else {
+                for i in 0..s.entries.len() {
+                    if s.entries[i].id == id {
+                        cur_content = s.entries[i].content.clone()
+                        break
+                    }
+                }
+            }
+            let cur_words = word_count(strip_html(cur_content))
+            let used_miniflux = !was_direct && s.config.feed_source is .Miniflux && s.config.miniflux_ready()
+            let new_content: str = ""
+            let new_reading_time: u64 = 0
+            let scrape_ok = true
+            let err_msg: str = ""
+            if !ok {
+                scrape_ok = false
+                err_msg = if status > 0 { "Could not fetch full content (HTTP $status)" } else { "Could not fetch full content" }
+            } else if used_miniflux {
+                let decoded_ok = true
+                let res = std.json.decode<FetchContentResponse>(body) catch {
+                    _ => {
+                        decoded_ok = false
+                        FetchContentResponse {}
+                    }
+                }
+                if !decoded_ok {
+                    scrape_ok = false
+                    err_msg = "Invalid content response"
+                } else if res.content.trim().is_empty() {
+                    scrape_ok = false
+                    err_msg = "Miniflux returned empty content"
+                } else {
+                    new_content = res.content.clone()
+                    new_reading_time = res.reading_time
+                }
+            } else {
+                let extracted = extract_article_html(body)
+                let extracted_words = word_count(strip_html(extracted))
+                if extracted.trim().is_empty() || extracted_words == 0 {
+                    scrape_ok = false
+                    err_msg = "Could not extract article text — open in Safari"
+                } else {
+                    new_content = extracted
+                }
+            }
+            let new_words: u64 = if scrape_ok { word_count(strip_html(new_content)) } else { 0 }
+            let degraded = !scrape_ok || (cur_words >= 40 && new_words < (cur_words * 80) / 100)
+            if !is_auto && used_miniflux && degraded && (url.starts_with("https://") || url.starts_with("http://")) && !is_root_homepage_url(url) {
+                s.fetching_full_id = id
+                s.fetching_full_url = url
+                s.fetching_full_auto = false
+                s.fetching_full_direct = true
+                s.full_error = ""
+                return
+            }
             if !s.full_fetched_ids.contains(id) {
                 if s.full_fetched_ids.len() >= 300 {
                     let _ = s.full_fetched_ids.remove(0) catch { _ => 0 }
                 }
                 s.full_fetched_ids.push(id)
             }
-            if !ok {
+            if !scrape_ok {
                 if !is_auto {
-                    s.full_error = if status > 0 { "Could not fetch full content (HTTP $status)" } else { "Could not fetch full content" }
+                    s.full_error = err_msg
                 }
                 return
             }
-            let use_miniflux = s.config.feed_source is .Miniflux && s.config.miniflux_ready()
-            let new_content: str = ""
-            let new_reading_time: u64 = 0
-            if use_miniflux {
-                let res = std.json.decode<FetchContentResponse>(body) catch {
-                    _ => {
-                        if !is_auto { s.full_error = "Invalid content response" }
-                        return
-                    }
-                }
-                if res.content.trim().is_empty() {
-                    if !is_auto { s.full_error = "Miniflux returned empty content" }
-                    return
-                }
-                new_content = res.content.clone()
-                new_reading_time = res.reading_time
-            } else {
-                let extracted = extract_article_html(body)
-                let extracted_words = word_count(strip_html(extracted))
-                if extracted.trim().is_empty() || extracted_words == 0 {
-                    if !is_auto { s.full_error = "Could not extract article text — open in Safari" }
-                    return
-                }
-                new_content = extracted
-            }
             if is_auto {
-                let cur_content: str = ""
-                if s.reader_open && s.reader_entry.id == id {
-                    cur_content = s.reader_entry.content.clone()
-                } else {
-                    for i in 0..s.entries.len() {
-                        if s.entries[i].id == id {
-                            cur_content = s.entries[i].content.clone()
-                            break
-                        }
-                    }
-                }
-                let cur_words = word_count(strip_html(cur_content))
-                let new_words = word_count(strip_html(new_content))
                 if cur_words >= 40 && new_words <= cur_words {
                     return
                 }
                 if cur_words >= 200 && new_words < (cur_words * 135) / 100 {
                     return
                 }
+            } else if cur_words >= 40 && new_words < (cur_words * 80) / 100 {
+                show_toast(mut s, "Already showing full article")
+                return
             }
             if s.reader_open && s.reader_entry.id == id {
                 s.reader_entry.content = new_content.clone()
@@ -2217,6 +2245,7 @@ priv fn maybe_auto_fetch_full(mut s: State, entry: Entry) {
     s.fetching_full_id = entry.id
     s.fetching_full_url = entry.url.clone()
     s.fetching_full_auto = true
+    s.fetching_full_direct = false
     s.full_error = ""
 }
 
@@ -2238,6 +2267,7 @@ priv fn reset_reader(mut s: State) {
     s.fetching_full_id = 0
     s.fetching_full_url = ""
     s.fetching_full_auto = false
+    s.fetching_full_direct = false
     s.full_error = ""
     s.link_touch_active = false
 }
@@ -3176,14 +3206,14 @@ priv fn draw_tasks(s: State, mut v: native.View<Msg>) {
 
     if s.fetching_full_id > 0 {
         let id = s.fetching_full_id
-        if s.config.feed_source is .Miniflux && s.config.miniflux_ready() {
+        if !s.fetching_full_direct && s.config.feed_source is .Miniflux && s.config.miniflux_ready() {
             let base = trim_slash(s.config.miniflux_url)
             v.fetch("full_$id", native.Request {
                 url: "$base/v1/entries/$id/fetch-content"
                 headers: [("X-Auth-Token", s.config.miniflux_api_key.trim().clone())]
             }) { move r => .FullArticleLoaded(r.ok, r.status, r.body.clone()) }
         } else if s.fetching_full_url.starts_with("https://") || s.fetching_full_url.starts_with("http://") {
-            v.fetch("full_$id", native.Request {
+            v.fetch("full_dir_$id", native.Request {
                 url: s.fetching_full_url.clone()
             }) { move r => .FullArticleLoaded(r.ok, r.status, r.body.clone()) }
         }
