@@ -19,6 +19,19 @@ pub struct ReleaseEntry {
 pub fn release_history() -> Vec<ReleaseEntry> {
     [
         ReleaseEntry {
+            version: "1.0.10"
+            build: "20"
+            date: "Jan 1, 2027"
+            headline: "Digest feed & table rendering fixes"
+            highlights: [
+                ReleaseHighlight {
+                    icon: "book"
+                    title: "Keep Digest Summaries Intact"
+                    detail: "Skips automatic Pull Full Articles fetches on bare root-homepage URLs and prevents Miniflux auto-fetch from replacing rich entries with shorter scrapes. Also improves HTML table cell and <details>/<summary> rendering."
+                }
+            ]
+        }
+        ReleaseEntry {
             version: "1.0.9"
             build: "19"
             date: "Dec 29, 2026"

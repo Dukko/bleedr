@@ -4,6 +4,12 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.10] - 2027-01-01 (Build 20)
+
+### Fixed
+- **Digest Feeds & Auto-Fetch Guard:** Skips automatic **Pull Full Articles by Default** fetches on bare root-homepage URLs (such as `https://www.stereogum.com` or `https://kottke.org/`) so self-hosted daily digests stay intact instead of being replaced with scraped site homepages, while keeping manual **Fetch Full** working. Extended the shorter-scrape auto-fetch safeguard to Miniflux entries as well.
+- **Tables & `<details>` Parsing:** Separates HTML table cells (`<td>`/`<th>`) cleanly with `" · "` (bolding `<th>`, without leading separators after thumbnail image cells) and treats `<details>`/`<summary>` as block boundaries.
+
 ## [1.0.9] - 2026-12-29 (Build 19)
 
 ### Fixed

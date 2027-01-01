@@ -656,7 +656,7 @@ pub fn strip_html(html: str) -> str {
             } else if !closing && !is_void_tag(name) && !is_self_closing_tag(html, i + 1, end) && (name == "script" || name == "style" || name == "noscript" || is_substack_noise_open(html, i + 1, end)) {
                 skip_tag = name
                 skip_depth = 1
-            } else if name == "p" || name == "br" || name == "div" || name == "li" || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "blockquote" || name == "tr" {
+            } else if name == "p" || name == "br" || name == "div" || name == "li" || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "blockquote" || name == "tr" || name == "td" || name == "th" || name == "summary" || name == "details" {
                 push_collapsed_ws(mut out)
             }
             i = if end < n { end + 1 } else { n }
@@ -760,6 +760,39 @@ priv fn flush_block_runs(mut blocks: Vec<Block>, mut runs: Vec<TextRun>, mut buf
     }
     if is_boilerplate_cta(kind, clean) { return }
     blocks.push(Block { kind, text: clean, runs: final_runs })
+}
+
+priv fn has_non_ws_run(runs: Vec<TextRun>) -> bool {
+    for r in runs {
+        if !r.text.trim().is_empty() { return true }
+    }
+    false
+}
+
+pub fn is_root_homepage_url(url: str) -> bool {
+    let u = url.trim().clone()
+    let start: u64 = if u.starts_with("http://") { 7 } else if u.starts_with("https://") { 8 } else { return false }
+    let n = u.len()
+    if start >= n { return false }
+    let i = start
+    while i < n {
+        let b = u.byte(i)
+        if b == '#' { return true }
+        if b == '?' { return false }
+        if b == '/' {
+            let k = i + 1
+            while k < n {
+                let c = u.byte(k)
+                if c == '#' { return true }
+                if c == '?' { return false }
+                if c != '/' { return false }
+                k += 1
+            }
+            return true
+        }
+        i += 1
+    }
+    true
 }
 
 priv fn is_heading_tag(name: str) -> bool {
@@ -964,7 +997,19 @@ pub fn parse_blocks_for_entry(html: str, base_url: str, proxy_base: str) -> Vec<
                 } else {
                     italic_depth += 1
                 }
-            } else if name == "p" || name == "div" || name == "section" || name == "article" || name == "ul" || name == "ol" || name == "figure" || name == "tr" || name == "dt" || name == "dd" || name == "header" || name == "footer" {
+            } else if (name == "td" || name == "th") && !in_code {
+                push_run_buf(mut cur_runs, mut buf, cur_link, bold_depth > 0, italic_depth > 0, code_depth > 0)
+                if closing {
+                    if name == "th" && bold_depth > 0 { bold_depth -= 1 }
+                } else {
+                    br_streak = 0
+                    if has_non_ws_run(cur_runs) {
+                        append_text_run(mut cur_runs, " · ", "", false, false, false)
+                        last_was_ws = true
+                    }
+                    if name == "th" { bold_depth += 1 }
+                }
+            } else if name == "p" || name == "div" || name == "section" || name == "article" || name == "ul" || name == "ol" || name == "figure" || name == "tr" || name == "dt" || name == "dd" || name == "header" || name == "footer" || name == "summary" || name == "details" {
                 if !in_code {
                     br_streak = 0
                     flush_block_runs(mut blocks, mut cur_runs, mut buf, cur_link, bold_depth > 0, italic_depth > 0, code_depth > 0, cur, mut last_was_ws)

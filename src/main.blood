@@ -597,7 +597,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 }
                 new_content = extracted
             }
-            if is_auto && !use_miniflux {
+            if is_auto {
                 let cur_content: str = ""
                 if s.reader_open && s.reader_entry.id == id {
                     cur_content = s.reader_entry.content.clone()
@@ -2209,6 +2209,7 @@ priv fn can_fetch_full_entry(s: State, entry: Entry) -> bool {
 
 priv fn maybe_auto_fetch_full(mut s: State, entry: Entry) {
     if !s.config.auto_fetch_full || !can_fetch_full_entry(s, entry) { return }
+    if entry.url.trim().is_empty() || is_root_homepage_url(entry.url) { return }
     if s.fetching_full_id == entry.id || s.full_fetched_ids.contains(entry.id) { return }
     s.fetching_full_id = entry.id
     s.fetching_full_url = entry.url.clone()

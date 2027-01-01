@@ -2337,6 +2337,66 @@ test "extract_article_html targets substack body markup and strips header, widge
     assert !extracted.contains("post-ufi")
 }
 
+test "root homepage guard skips auto fetch on digests and keeps manual fetch" {
+    assert is_root_homepage_url("https://www.stereogum.com")
+    assert is_root_homepage_url("https://kottke.org/")
+    assert is_root_homepage_url("https://www.stereogum.com/#top")
+    assert !is_root_homepage_url("https://stereogum.com/2681234/grouper/music/")
+    assert !is_root_homepage_url("https://example.com/?p=1")
+    assert !is_root_homepage_url("")
+
+    let cfg = sample_config_direct()
+    cfg.auto_fetch_full = true
+    let s = loaded_state(cfg)
+    s.entries[0].url = "https://www.stereogum.com"
+    s.entries[0].content = "<p>Stereogum summary content stays intact.</p>"
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 0
+    assert t.app.state.reader_entry.content.contains("Stereogum summary content stays intact.")
+    t.tap("root/reader/reader_scroll/toolbar/fetch_full")
+    assert t.app.state.fetching_full_id == 2001
+    assert !t.app.state.fetching_full_auto
+}
+
+test "miniflux auto fetch refuses shorter scrape over rich entry" {
+    let cfg = sample_config_direct()
+    cfg.auto_fetch_full = true
+    let s = loaded_state(cfg)
+    let orig = s.entries[0].content.clone()
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t.app.state.fetching_full_id == 2001
+    assert t.app.state.fetching_full_auto
+    t.reply("http", 200, "{\"content\":\"<p>Tiny scraped stub.</p>\",\"reading_time\":1}")
+    assert t.app.state.reader_entry.content == orig
+
+    let s2 = loaded_state(cfg)
+    s2.entries[0].content = "<p>Short teaser.</p>"
+    let t2 = native.Test.open<State, Msg>(s2, draw, on)
+    t2.tap("root/main/tabs/stack/stack_page/deck/card_2001")
+    assert t2.app.state.fetching_full_id == 2001
+    t2.reply("http", 200, "{\"content\":\"<p>Full article body retrieved by Miniflux with plenty of real content to replace the short teaser summary cleanly.</p>\",\"reading_time\":4}")
+    assert t2.app.state.reader_entry.content.contains("Full article body retrieved by Miniflux")
+}
+
+test "digest table cells and details summary parse cleanly" {
+    let html = "<table><tr><td><a href=\"https://stereogum.com/1\"><img src=\"https://lede-admin.stereogum.com/a.jpg\" /></a></td><td><a href=\"https://stereogum.com/1\">Grouper Drop</a><br />Surprise engine noise album.</td></tr></table><table><tr><th>Artist</th><th>Score</th></tr><tr><td>Grouper</td><td>9.0</td></tr></table><details><summary>Tracklist</summary><p>Side A</p></details>"
+    let blocks = parse_blocks(html)
+    assert blocks.len() == 6
+    assert blocks[0].kind is .Image
+    assert blocks[0].text == "https://lede-admin.stereogum.com/a.jpg"
+    assert blocks[1].text == "Grouper Drop\nSurprise engine noise album."
+    assert !blocks[1].text.starts_with(" · ")
+    assert blocks[2].text == "Artist · Score"
+    assert blocks[2].runs[0].bold
+    assert blocks[2].runs[2].bold
+    assert blocks[3].text == "Grouper · 9.0"
+    assert blocks[4].text == "Tracklist"
+    assert blocks[5].text == "Side A"
+}
+
+
 
 
 
