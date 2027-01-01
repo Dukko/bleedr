@@ -2542,6 +2542,38 @@ test "reader block cache populates on open, refreshes on full fetch, and stops t
     assert t.app.state.usage_log[t.app.state.usage_log.len() - 1].dwell_ms >= (est + 4000.0).to_i64()
 }
 
+test "cached analytics stays synced across swipes, undo, starter topics, and dismiss" {
+    let s = loaded_state(sample_config_direct())
+    let t = native.Test.open<State, Msg>(s, draw, on)
+    t.open_tab("root/main/tabs/discover")
+    assert t.app.state.analytics.ready
+    let initial_recs = t.app.state.analytics.recs.len()
+    assert initial_recs > 0
+    let first_rec_url = t.app.state.analytics.recs[0].feed.url.clone()
+
+    t.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/seed_card/sd_pills/tp_0")
+    assert t.app.state.discovery.starter_topics.contains("systems")
+    assert t.app.state.analytics.ready
+
+    t.open_tab("root/main/tabs/stack")
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_save")
+    assert t.app.state.analytics.saved_n == 1
+    assert t.app.state.analytics.signal_count == 1
+    t.tap("root/main/tabs/stack/stack_page/dock/btn_undo")
+    assert t.app.state.analytics.saved_n == 0
+    assert t.app.state.analytics.signal_count == 0
+
+    t.open_tab("root/main/tabs/discover")
+    let top_url = t.app.state.analytics.recs[0].feed.url.clone()
+    let rec_id = t.app.state.analytics.recs[0].feed.domain.clone()
+    t.tap("root/main/tabs/discover/discover_nav/discover_home/discover_scroll/recs_card/rec_0/rec_btns/rec_dis")
+    for r in t.app.state.analytics.recs {
+        assert r.feed.url != top_url
+    }
+    assert !first_rec_url.is_empty() || !rec_id.is_empty()
+}
+
+
 
 
 

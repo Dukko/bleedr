@@ -1,26 +1,41 @@
 namespace app
 
 pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
-    let resolved = resolve_usage_events(s.usage_log)
+    let total: u64 = 0
     let saved_n: u64 = 0
     let read_n: u64 = 0
     let skipped_n: u64 = 0
-    for ev in resolved {
-        if is_save_action(ev.action) { saved_n += 1 }
-        if is_read_action(ev.action) { read_n += 1 }
-        else if is_skip_action(ev.action) { skipped_n += 1 }
+    let feeds: Vec<FeedStat> = []
+    let tags: Vec<(str, i64)> = []
+    let noisy: Vec<NoisyFeed> = []
+    if s.analytics.ready {
+        total = s.analytics.signal_count
+        saved_n = s.analytics.saved_n
+        read_n = s.analytics.read_n
+        skipped_n = s.analytics.skipped_n
+        feeds = s.analytics.feed_stats.clone()
+        tags = s.analytics.tag_stats.clone()
+        noisy = s.analytics.noisy_feeds.clone()
+    } else {
+        let resolved = resolve_usage_events(s.usage_log)
+        total = resolved.len()
+        for ev in resolved {
+            if is_save_action(ev.action) { saved_n += 1 }
+            if is_read_action(ev.action) { read_n += 1 }
+            else if is_skip_action(ev.action) { skipped_n += 1 }
+        }
+        feeds = compute_feed_stats(resolved.clone())
+        tags = compute_tag_stats(resolved.clone())
+        noisy = compute_noisy_feeds(resolved, s.discovery.dismissed_hygiene)
     }
     let unsent = unreported_count(s.usage_log)
-    let feeds = compute_feed_stats(resolved.clone())
-    let tags = compute_tag_stats(resolved.clone())
-    let noisy = compute_noisy_feeds(resolved.clone(), s.discovery.dismissed_hygiene)
 
     let split = is_tablet_split(v.env)
     let max_w: f32 = if split { 1040.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.stack("insights_nav") { v =>
         v.screen("insights_home", native.Screen { title: "Insights", large_title: true, background: look.paper }) { v =>
             v.scroll("insights_scroll", native.Style { padding_left: page_left(v.env, max_w, 18.0), padding_right: page_right(v.env, max_w, 18.0), padding_top: 12.0, padding_bottom: v.env.bottom + 88.0, gap: 14.0 }) { v =>
-                draw_summary_grid(resolved.len(), saved_n, read_n, skipped_n, mut v, look)
+                draw_summary_grid(total, saved_n, read_n, skipped_n, mut v, look)
                 if split {
                     v.row("ins_cols", native.Style { gap: 16.0, align: .Start }) { v =>
                         v.col("ins_left", native.Style { flex: 1.0, gap: 14.0 }) { v =>

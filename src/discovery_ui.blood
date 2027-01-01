@@ -59,11 +59,23 @@ pub fn draw_discover_sheet(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look: Look) {
     let now = s.last_checked_at
-    let resolved = resolve_usage_events(s.usage_log)
-    let recs = rank_feed_recommendations(s, now, 10)
-    let noisy = compute_noisy_feeds(resolved.clone(), s.discovery.dismissed_hygiene)
-    let cold_start = resolved.len() < 10
-    let cited = visible_cited_sources(s)
+    let signal_count: u64 = 0
+    let recs: Vec<FeedRec> = []
+    let noisy: Vec<NoisyFeed> = []
+    let cited: Vec<CitedSource> = []
+    if s.analytics.ready {
+        signal_count = s.analytics.signal_count
+        recs = s.analytics.recs.clone()
+        noisy = s.analytics.noisy_feeds.clone()
+        cited = s.analytics.cited.clone()
+    } else {
+        let resolved = resolve_usage_events(s.usage_log)
+        signal_count = resolved.len()
+        recs = rank_feed_recommendations_from_resolved(s, resolved.clone(), now, 10)
+        noisy = compute_noisy_feeds(resolved, s.discovery.dismissed_hygiene)
+        cited = visible_cited_sources_fast(s)
+    }
+    let cold_start = signal_count < 10
     let pending_agents: Vec<AgentSuggestion> = []
     for item in s.agent_suggestions {
         if item.status == "pending" || item.status.is_empty() {
@@ -72,7 +84,7 @@ priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look:
     }
 
     if cold_start || !s.discovery.starter_topics.is_empty() {
-        draw_topic_seed_card(s, cold_start, resolved.len(), mut v, look)
+        draw_topic_seed_card(s, cold_start, signal_count, mut v, look)
     }
 
     if split {
@@ -81,7 +93,7 @@ priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look:
                 draw_feeds_for_you_section(s, recs, mut v, look)
             }
             v.col("disc_right", native.Style { flex: 1.0, gap: 14.0 }) { v =>
-                draw_agent_picks_section(s, pending_agents, resolved.len(), mut v, look)
+                draw_agent_picks_section(s, pending_agents, signal_count, mut v, look)
                 draw_cited_sources_section(cited, mut v, look)
                 if !noisy.is_empty() {
                     draw_noisy_feeds_card("hygiene_card", s, noisy, mut v, look)
@@ -89,25 +101,13 @@ priv fn draw_discover_body(s: State, split: bool, mut v: native.View<Msg>, look:
             }
         }
     } else {
-        draw_agent_picks_section(s, pending_agents, resolved.len(), mut v, look)
+        draw_agent_picks_section(s, pending_agents, signal_count, mut v, look)
         draw_feeds_for_you_section(s, recs, mut v, look)
         draw_cited_sources_section(cited, mut v, look)
         if !noisy.is_empty() {
             draw_noisy_feeds_card("hygiene_card", s, noisy, mut v, look)
         }
     }
-}
-
-priv fn visible_cited_sources(s: State) -> Vec<CitedSource> {
-    let out: Vec<CitedSource> = []
-    for c in s.discovery.cited_sources {
-        if is_feed_subscribed(s, c.feed_url, c.domain, c.domain) { continue }
-        if is_feed_dismissed(s, c.feed_url, c.domain) { continue }
-        if is_feed_dismissed(s, c.sample_url, c.domain) { continue }
-        out.push(c.clone())
-        if out.len() >= 8 { break }
-    }
-    out
 }
 
 priv fn draw_topic_seed_card(s: State, cold_start: bool, signal_count: u64, mut v: native.View<Msg>, look: Look) {

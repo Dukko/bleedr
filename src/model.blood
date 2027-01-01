@@ -838,6 +838,19 @@ pub struct CachedBlocks {
     pub blocks: Vec<Block> = []
 }
 
+pub struct CachedAnalytics {
+    pub ready: bool = false
+    pub signal_count: u64 = 0
+    pub saved_n: u64 = 0
+    pub read_n: u64 = 0
+    pub skipped_n: u64 = 0
+    pub feed_stats: Vec<FeedStat> = []
+    pub tag_stats: Vec<(str, i64)> = []
+    pub noisy_feeds: Vec<NoisyFeed> = []
+    pub recs: Vec<FeedRec> = []
+    pub cited: Vec<CitedSource> = []
+}
+
 pub struct State {
     pub booting: bool = true
     pub config_loaded: bool = false
@@ -884,6 +897,7 @@ pub struct State {
     pub reader_now: i64 = 0
     pub reader_cache: CachedBlocks = CachedBlocks {}
     pub inline_cache: CachedBlocks = CachedBlocks {}
+    pub analytics: CachedAnalytics = CachedAnalytics {}
     pub inline_entry_id: u64 = 0
     pub inline_engaged: bool = false
     pub inline_read_accum_ms: i64 = 0

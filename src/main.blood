@@ -47,6 +47,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if !s.entries.is_empty() {
                     s.entry_signals = recompute_signals_keeping_age(s)
                 }
+                refresh_analytics(mut s, cmds.time())
             }
             finish_boot_if_ready(mut s)
         }
@@ -140,7 +141,10 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if s.card_shown_at == 0 { s.card_shown_at = cmds.time() }
                 resume_inline_reader(mut s, cmds.time())
             } else if place is .Discover {
+                refresh_analytics(mut s, cmds.time())
                 maybe_refresh_discover(mut s, cmds.time())
+            } else if place is .Insights {
+                refresh_analytics(mut s, cmds.time())
             }
         }
         .CardDrag(drag) => {
@@ -1335,6 +1339,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if ok && !body.is_empty() {
                 let decoded = std.json.decode<DiscoveryStore>(body) catch { _ => DiscoveryStore {} }
                 s.discovery = move decoded
+                refresh_analytics(mut s, cmds.time())
             }
         }
         .ToggleShowDiscoverTab(on) => {
@@ -1347,6 +1352,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .OpenDiscover => {
             pause_inline_reader(mut s, cmds.time())
+            refresh_analytics(mut s, cmds.time())
             open_discover(mut s, cmds.time())
         }
         .CloseDiscoverSheet => { s.discover_sheet_open = false }
@@ -1361,6 +1367,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             } else {
                 s.discovery.starter_topics.push(low)
             }
+            refresh_analytics(mut s, cmds.time())
             cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             cmds.haptic(.Select)
         }
@@ -1371,6 +1378,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if !resp.feeds.is_empty() {
                 s.discovery.cached_catalog = move resp.feeds
                 s.discovery.catalog_fetched_at = cmds.time()
+                refresh_analytics(mut s, cmds.time())
                 cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             }
         }
@@ -1493,6 +1501,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if suggestion_id > 0 {
                 mark_suggestion_status(mut s, suggestion_id, "dismissed")
             }
+            refresh_analytics(mut s, cmds.time())
             cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             show_toast(mut s, "Dismissed")
             cmds.haptic(.Light)
@@ -1529,6 +1538,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             let low = ascii_lower_str(feed_title.trim().clone())
             if !low.is_empty() && !s.discovery.dismissed_hygiene.contains(low) {
                 s.discovery.dismissed_hygiene.push(low)
+                refresh_analytics(mut s, cmds.time())
                 cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             }
             show_toast(mut s, "Hidden from Feed Hygiene")
@@ -1536,6 +1546,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .UnsubscribeLocalFeed(feed_url) => {
             s.config.local_feeds.retain { u => u != feed_url }
             s.discovery.subscribed_urls.retain { u => u != feed_url }
+            refresh_analytics(mut s, cmds.time())
             save_credentials_config(mut s, mut cmds)
             cmds.save("bleedr_discovery", std.json.encode(s.discovery))
             show_toast(mut s, "Removed local feed")
@@ -2154,6 +2165,7 @@ priv fn handle_subscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, feed_url
             }
         }
     }
+    refresh_analytics(mut s, cmds.time())
     cmds.save("bleedr_discovery", std.json.encode(s.discovery))
     cmds.haptic(.Success)
 }
@@ -2203,6 +2215,7 @@ priv fn handle_unsubscribe_feed(mut s: State, mut cmds: native.Cmds<Msg>, target
     if !low_u.is_empty() {
         s.discovery.subscribed_urls.retain { u => trim_slash(ascii_lower_str(u.clone())) != low_u }
     }
+    refresh_analytics(mut s, cmds.time())
 
     match s.config.feed_source {
         .LocalFeeds => {

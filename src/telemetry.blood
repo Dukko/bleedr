@@ -48,6 +48,7 @@ pub fn record_usage(mut s: State, mut cmds: native.Cmds<Msg>, entry: Entry, acti
     if signal >= 2 {
         mine_cited_links(mut s.discovery.cited_sources, entry, now)
     }
+    refresh_analytics(mut s, now)
     cmds.save("bleedr_usage", std.json.encode(s.usage_log))
     cmds.save("bleedr_discovery", std.json.encode(s.discovery))
     if s.config.telemetry_allowed(s.pro_unlocked) && s.config.telemetry_ready() {
