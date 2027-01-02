@@ -11,7 +11,9 @@
     "doctor": "blood-native doctor",
     "collector": "node collector/server.mjs",
     "version:check": "node scripts/bump-version.mjs check",
-    "version:bump": "node scripts/bump-version.mjs"
+    "version:bump": "node scripts/bump-version.mjs",
+    "release:ios": "bash scripts/release-ios.sh",
+    "release:worker": "npm --prefix cloudflare run deploy:prod"
   },
   "dependencies": {
     "blood-native": "^0.2.1",

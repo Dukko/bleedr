@@ -29,3 +29,7 @@ data/
 
 # generated App Store screenshots
 /screenshots
+
+# Cloudflare Wrangler local config & state
+.wrangler/
+cloudflare/wrangler.local.toml

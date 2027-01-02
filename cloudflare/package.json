@@ -7,8 +7,13 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "deploy:dry-run": "wrangler deploy --config wrangler.local.toml --dry-run",
+    "deploy:prod": "wrangler deploy --config wrangler.local.toml",
     "db:migrate:local": "wrangler d1 execute bleedr-mcp --local --file=./schema.sql",
     "db:migrate:remote": "wrangler d1 execute bleedr-mcp --remote --file=./schema.sql",
     "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }
