@@ -1,5 +1,72 @@
 namespace app
 
+pub fn settings_cat_title(cat: SettingsCategory) -> str {
+    match cat {
+        .Connections => "Feed & Save"
+        .Reading => "Reading & Stack"
+        .Notifications => "Notifications"
+        .Mindful => "Mindful Reading"
+        .AiSync => "AI & MCP Sync"
+        .Appearance => "Appearance & Icon"
+    }
+}
+
+priv fn settings_cat_symbol(cat: SettingsCategory) -> str {
+    match cat {
+        .Connections => "link"
+        .Reading => "book"
+        .Notifications => "bell"
+        .Mindful => "pause.circle"
+        .AiSync => "icloud"
+        .Appearance => "drop"
+    }
+}
+
+priv fn settings_cat_tint(cat: SettingsCategory, look: Look) -> native.Color {
+    match cat {
+        .Connections => look.reader
+        .Reading => look.save
+        .Notifications => look.amber
+        .Mindful => look.save
+        .AiSync => look.pro
+        .Appearance => look.muted
+    }
+}
+
+priv fn settings_cat_subtitle(s: State, cat: SettingsCategory, look: Look) -> str {
+    match cat {
+        .Connections => "${source_label(s.config.feed_source)} · ${save_label(s.config.save_mode)}"
+        .Reading => {
+            let f = if s.config.reader_font is .Serif { "Serif" } else { "Sans" }
+            "${sort_order_display(s.config.sort_order, look.hemo)} · $f ${s.config.reader_size.to_u64()}"
+        }
+        .Notifications => {
+            if s.config.notifications_enabled || s.config.badge_enabled {
+                "${s.config.notify_interval_min}m"
+            } else {
+                "Off"
+            }
+        }
+        .Mindful => {
+            let any_on = s.config.swipe_limit_enabled || s.config.max_age_enabled || s.config.prediction_glow_enabled
+            if any_on { "${s.config.swipe_limit_count} / ${s.config.max_age_days}d" } else { "Off" }
+        }
+        .AiSync => {
+            if s.pro_unlocked {
+                if s.config.mcp_mode is .BleedrCloud { "Cloud MCP" } else { "Self-Hosted" }
+            } else if s.config.mcp_mode is .SelfHosted {
+                "Self-Hosted (Free)"
+            } else {
+                "Pro · ${s.pro_price}"
+            }
+        }
+        .Appearance => {
+            let ic = if s.app_icon == "AppIconEditorial" { "Editorial" } else if s.app_icon == "AppIconBleeding" { "Bleeding" } else { "Classic" }
+            if s.config.hemo_mode { "Hemo · $ic" } else { ic }
+        }
+    }
+}
+
 pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let field_style = native.Style {
         height: 46.0
@@ -7,66 +74,234 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
         radius: 12.0
         background: look.surface_alt
         color: look.ink
-        font_size: 15.0
+        font_size: scaled_font(v.env, 15.0)
         border_width: 1.0
         border_color: look.line
     }
     let split = is_tablet_split(v.env)
-    let max_w: f32 = if split { 960.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
+    let max_w: f32 = if split { 1080.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
+
     v.stack("settings_nav") { v =>
         v.screen("settings_home", native.Screen { title: "Settings", large_title: true, background: look.paper }) { v =>
-            v.scroll("settings_scroll", native.Style { padding_left: page_left(v.env, max_w, 18.0), padding_right: page_right(v.env, max_w, 18.0), padding_top: 12.0, padding_bottom: v.env.bottom + 88.0, gap: 16.0 }) { v =>
-                if split {
-                    v.row("set_cols", native.Style { gap: 16.0, align: .Start }) { v =>
-                        v.col("set_left", native.Style { flex: 1.0, gap: 16.0 }) { v =>
-                            draw_source_section(s, field_style, mut v, look)
-                            draw_save_section(s, field_style, mut v, look)
-                            draw_connection_actions(s, mut v, look)
-                            draw_icloud_section(s, mut v, look)
-                        }
-                        v.col("set_right", native.Style { flex: 1.0, gap: 16.0 }) { v =>
-                            draw_notifications_section(s, mut v, look)
-                            draw_pro_card(s, mut v, look)
-                            draw_telemetry_section(s, field_style, mut v, look)
-                            draw_reader_prefs(s, mut v, look)
-                            draw_mindful_section(s, mut v, look)
-                            draw_hemo_section(s, mut v, look)
-                            draw_icon_section(s, mut v, look)
-                        }
+            if split {
+                v.row("set_cols", native.Style {
+                    flex: 1.0
+                    padding_left: page_left(v.env, max_w, 20.0)
+                    padding_right: page_right(v.env, max_w, 20.0)
+                    padding_top: 10.0
+                    gap: 20.0
+                    align: .Stretch
+                }) { v =>
+                    v.col("set_left", native.Style { width: 280.0, gap: 12.0, padding_bottom: v.env.bottom + 88.0 }) { v =>
+                        draw_settings_sidebar(s, mut v, look)
+                        draw_version_pill(mut v, look)
                     }
-                } else {
-                    draw_source_section(s, field_style, mut v, look)
-                    draw_notifications_section(s, mut v, look)
-                    draw_save_section(s, field_style, mut v, look)
-                    draw_pro_card(s, mut v, look)
-                    draw_telemetry_section(s, field_style, mut v, look)
-                    draw_connection_actions(s, mut v, look)
-                    draw_icloud_section(s, mut v, look)
-                    draw_reader_prefs(s, mut v, look)
-                    draw_mindful_section(s, mut v, look)
-                    draw_hemo_section(s, mut v, look)
-                    draw_icon_section(s, mut v, look)
-                }
-                v.row("sec_ver_wrap", native.Style { justify: .Center, padding_top: 6.0, padding_bottom: 4.0 }) { v =>
-                    v.row("sec_ver", native.Style {
-                        align: .Center
-                        gap: 6.0
-                        padding_x: 14.0
-                        padding_y: 8.0
-                        radius: 12.0
-                        background: look.surface_alt
-                        border_width: 1.0
-                        border_color: look.line
-                        press_opacity: 0.65
+                    v.scroll("set_right", native.Style {
+                        flex: 1.0
+                        padding_bottom: v.env.bottom + v.env.keyboard + 88.0
+                        gap: 16.0
                     }) { v =>
-                        v.on_press(.OpenChangelog)
-                        v.label("Open changelog")
-                        v.text("app_ver", app_version_label(), native.Style { font_size: 12.0, color: look.muted, tabular: true })
-                        v.text("ver_sep", "·", native.Style { font_size: 12.0, color: look.muted })
-                        v.text("ver_cl", "Changelog ›", native.Style { font_size: 12.0, weight: .Semibold, color: look.reader })
+                        draw_settings_category_detail(s, s.settings_cat, field_style, mut v, look)
                     }
+                }
+            } else {
+                v.scroll("settings_scroll", native.Style {
+                    padding_left: page_left(v.env, max_w, 18.0)
+                    padding_right: page_right(v.env, max_w, 18.0)
+                    padding_top: 10.0
+                    padding_bottom: v.env.bottom + v.env.keyboard + 88.0
+                    gap: 16.0
+                }) { v =>
+                    draw_phone_settings_list(s, mut v, look)
+                    draw_version_pill(mut v, look)
                 }
             }
+        }
+        if !split && s.settings_detail_open {
+            v.screen("settings_detail", native.Screen {
+                title: settings_cat_title(s.settings_cat)
+                back: "Settings"
+                tint: look.reader
+                background: look.paper
+            }) { v =>
+                v.on_back(.CloseSettingsDetail)
+                v.scroll("settings_detail_scroll", native.Style {
+                    padding_left: page_left(v.env, max_w, 18.0)
+                    padding_right: page_right(v.env, max_w, 18.0)
+                    padding_top: 14.0
+                    padding_bottom: v.env.bottom + v.env.keyboard + 40.0
+                    gap: 16.0
+                }) { v =>
+                    draw_settings_category_detail(s, s.settings_cat, field_style, mut v, look)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_settings_sidebar(s: State, mut v: native.View<Msg>, look: Look) {
+    let cats: Vec<SettingsCategory> = [.Connections, .Reading, .Notifications, .Mindful, .AiSync, .Appearance]
+    v.col("set_sidebar", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        radius: 20.0
+        overflow: .Hidden
+    }) { v =>
+        for i in 0..cats.len() {
+            let cat = cats[i]
+            let selected = s.settings_cat == cat
+            let tint = settings_cat_tint(cat, look)
+            let b_top: f32 = if i == 0 { 0.0 } else { 1.0 }
+            v.row("sc_${i}", native.Style {
+                min_height: 56.0
+                padding_x: 14.0
+                padding_y: 10.0
+                gap: 12.0
+                align: .Center
+                background: if selected { look.reader.fade(0.14) } else { native.CLEAR }
+                border_top: b_top
+                border_color: look.line
+                press_opacity: 0.7
+            }) { v =>
+                v.on_press(.SelectSettingsCategory(cat))
+                v.label("${settings_cat_title(cat)}: ${settings_cat_subtitle(s, cat, look)}")
+                v.role(.Button)
+                v.col("ico_box", native.Style { width: 32.0, height: 32.0, radius: 9.0, background: tint.fade(0.14), align: .Center, justify: .Center }) { v =>
+                    draw_sf_icon("ico", settings_cat_symbol(cat), 16.0, tint, mut v)
+                }
+                v.col("txt", native.Style { flex: 1.0, shrink: 1.0, gap: 1.0 }) { v =>
+                    v.lines("t", settings_cat_title(cat), 1, native.Style { font_size: scaled_font(v.env, 14.0), weight: if selected { .Bold } else { .Semibold }, color: if selected { look.reader } else { look.ink } })
+                    v.lines("sub", settings_cat_subtitle(s, cat, look), 1, native.Style { font_size: 11.0, color: look.muted })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_phone_settings_list(s: State, mut v: native.View<Msg>, look: Look) {
+    v.col("grp_conn", native.Style { gap: 6.0 }) { v =>
+        v.text("gc_hdr", "CONNECTIONS", native.Style { font_size: 11.0, weight: .Bold, color: look.muted, letter_spacing: 0.6, padding_x: 12.0 })
+        v.col("gc_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 18.0, overflow: .Hidden }) { v =>
+            draw_phone_nav_row("row_conn", .Connections, s, false, mut v, look)
+        }
+    }
+
+    if !s.pro_unlocked {
+        v.row("sec_pro_banner", native.Style {
+            min_height: 60.0
+            background: look.surface
+            border_width: 1.0
+            border_color: look.pro.fade(0.38)
+            radius: 18.0
+            padding_x: 16.0
+            padding_y: 12.0
+            gap: 12.0
+            align: .Center
+            press_opacity: 0.72
+        }) { v =>
+            v.on_press(.SelectSettingsCategory(.AiSync))
+            v.label("Bleedr AI and MCP sync, ${s.pro_price} one-time unlock")
+            v.role(.Button)
+            v.col("ico_box", native.Style { width: 34.0, height: 34.0, radius: 10.0, background: look.pro.fade(0.14), align: .Center, justify: .Center }) { v =>
+                draw_sf_icon("ico", "icloud", 18.0, look.pro, mut v)
+            }
+            v.col("txt", native.Style { flex: 1.0, shrink: 1.0, gap: 2.0 }) { v =>
+                v.lines("t", "Bleedr AI & MCP Sync", 1, native.Style { font_size: scaled_font(v.env, 15.0), weight: .Bold, color: look.ink })
+                v.lines("d", "Cloud MCP, exports & icons · Self-hosted free", 1, native.Style { font_size: 12.0, color: look.muted })
+            }
+            v.col("price_pill", native.Style { shrink: 0.0, padding_x: 10.0, padding_y: 5.0, radius: 9.0, background: look.pro }) { v =>
+                v.text("pp", s.pro_price, native.Style { font_size: 12.0, weight: .Bold, color: native.WHITE, tabular: true })
+            }
+        }
+    } else {
+        v.col("grp_ai", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 18.0, overflow: .Hidden }) { v =>
+            draw_phone_nav_row("row_ai", .AiSync, s, false, mut v, look)
+        }
+    }
+
+    v.col("grp_prefs", native.Style { gap: 6.0 }) { v =>
+        v.text("gp_hdr", "PREFERENCES", native.Style { font_size: 11.0, weight: .Bold, color: look.muted, letter_spacing: 0.6, padding_x: 12.0 })
+        v.col("gp_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 18.0, overflow: .Hidden }) { v =>
+            draw_phone_nav_row("row_reading", .Reading, s, false, mut v, look)
+            draw_phone_nav_row("row_notif", .Notifications, s, true, mut v, look)
+            draw_phone_nav_row("row_mindful", .Mindful, s, true, mut v, look)
+            draw_phone_nav_row("row_appear", .Appearance, s, true, mut v, look)
+        }
+    }
+}
+
+priv fn draw_phone_nav_row(key: str, cat: SettingsCategory, s: State, divider: bool, mut v: native.View<Msg>, look: Look) {
+    let tint = settings_cat_tint(cat, look)
+    let sub = settings_cat_subtitle(s, cat, look)
+    v.row(key, native.Style {
+        min_height: 52.0
+        padding_x: 14.0
+        padding_y: 10.0
+        gap: 12.0
+        align: .Center
+        border_top: if divider { 1.0 } else { 0.0 }
+        border_color: look.line
+        press_opacity: 0.65
+    }) { v =>
+        v.on_press(.SelectSettingsCategory(cat))
+        v.label("${settings_cat_title(cat)}, $sub")
+        v.role(.Button)
+        v.col("ico_box", native.Style { width: 32.0, height: 32.0, radius: 9.0, background: tint.fade(0.14), align: .Center, justify: .Center }) { v =>
+            draw_sf_icon("ico", settings_cat_symbol(cat), 16.0, tint, mut v)
+        }
+        v.lines("t", settings_cat_title(cat), 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 15.0), weight: .Medium, color: look.ink })
+        v.lines("val", sub, 1, native.Style { shrink: 0.0, font_size: scaled_font(v.env, 13.0), color: look.muted })
+        draw_sf_icon("chev", "chevron.right", 13.0, look.muted, mut v)
+    }
+}
+
+priv fn draw_settings_category_detail(s: State, cat: SettingsCategory, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    match cat {
+        .Connections => {
+            draw_source_section(s, field_style, mut v, look)
+            draw_save_section(s, field_style, mut v, look)
+            draw_connection_actions(s, mut v, look)
+            draw_icloud_section(s, mut v, look)
+        }
+        .Reading => {
+            draw_reader_prefs(s, mut v, look)
+        }
+        .Notifications => {
+            draw_notifications_section(s, mut v, look)
+        }
+        .Mindful => {
+            draw_mindful_section(s, mut v, look)
+        }
+        .AiSync => {
+            draw_ai_and_mcp_section(s, field_style, mut v, look)
+        }
+        .Appearance => {
+            draw_hemo_section(s, mut v, look)
+            draw_icon_section(s, mut v, look)
+        }
+    }
+}
+
+priv fn draw_version_pill(mut v: native.View<Msg>, look: Look) {
+    v.row("sec_ver_wrap", native.Style { justify: .Center, padding_top: 4.0, padding_bottom: 4.0 }) { v =>
+        v.row("sec_ver", native.Style {
+            min_height: 44.0
+            align: .Center
+            gap: 6.0
+            padding_x: 16.0
+            radius: 14.0
+            background: look.surface_alt
+            border_width: 1.0
+            border_color: look.line
+            press_opacity: 0.65
+        }) { v =>
+            v.on_press(.OpenChangelog)
+            v.label("Open changelog")
+            v.role(.Button)
+            v.text("app_ver", app_version_label(), native.Style { font_size: 12.0, color: look.muted, tabular: true })
+            v.text("ver_sep", "·", native.Style { font_size: 12.0, color: look.muted })
+            v.text("ver_cl", "Changelog ›", native.Style { font_size: 12.0, weight: .Semibold, color: look.reader })
         }
     }
 }
@@ -74,7 +309,7 @@ pub fn draw_settings_screen(s: State, mut v: native.View<Msg>, look: Look) {
 priv fn draw_notifications_section(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_notif", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("notif_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("notif_title", "Notifications", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
+            v.lines("notif_title", "Notifications", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
             let pill_txt = match s.notif_permission {
                 .Granted => "Allowed"
                 .Denied => "Denied"
@@ -87,20 +322,20 @@ priv fn draw_notifications_section(s: State, mut v: native.View<Msg>, look: Look
                 .Unavailable => look.muted
                 .Unknown => look.amber
             }
-            v.col("notif_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: pill_tint.fade(0.16) }) { v =>
+            v.col("notif_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: pill_tint.fade(0.15) }) { v =>
                 v.text("np_txt", pill_txt, native.Style { font_size: 11.0, weight: .Bold, color: pill_tint })
             }
         }
         v.row("notif_alert_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
             v.col("na_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("na_lbl", "New Queue Items", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("na_lbl", "New Queue Items", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("na_sub", "Alert when new unread articles arrive in your queue.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("notif_on", s.config.notifications_enabled, look.save) { on => .ToggleNotifications(on) }
         }
         v.row("notif_badge_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
             v.col("nb_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("nb_lbl", "App Icon Badge", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("nb_lbl", "App Icon Badge", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("nb_sub", "Show your unread queue count on the Bleedr app icon.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("badge_on", s.config.badge_enabled, look.save) { on => .ToggleBadge(on) }
@@ -118,15 +353,15 @@ priv fn draw_notifications_section(s: State, mut v: native.View<Msg>, look: Look
             }
             match s.notif_permission {
                 .Denied => {
-                    v.button("open_sys_notif", "Open System Settings", .OpenSystemSettings, native.Style { padding_y: 12.0, radius: 12.0, background: look.read.fade(0.14), color: look.read, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+                    v.button("open_sys_notif", "Open System Settings", .OpenSystemSettings, native.Style { min_height: 44.0, radius: 12.0, background: look.read.fade(0.14), color: look.read, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
                 }
                 .Unknown => {
                     let lbl = if s.notif_requesting { "Requesting Permission…" } else { "Allow Notifications & Badge" }
-                    v.button("req_notif", lbl, .RequestNotifPermission, native.Style { padding_y: 12.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+                    v.button("req_notif", lbl, .RequestNotifPermission, native.Style { min_height: 44.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
                 }
                 .Granted => {
                     let lbl = if s.notif_testing { "Sending Test…" } else { "Send Test Notification" }
-                    v.button("test_notif", lbl, .SendTestNotification, native.Style { padding_y: 12.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+                    v.button("test_notif", lbl, .SendTestNotification, native.Style { min_height: 44.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
                 }
                 .Unavailable => {
                     v.text("notif_unavail", "Local alerts & app icon badges require a native iOS or Android build.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
@@ -138,7 +373,7 @@ priv fn draw_notifications_section(s: State, mut v: native.View<Msg>, look: Look
 
 priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
     v.col("sec_mf", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("src_title", "Feed Source", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.text("src_title", "Feed Source", native.Style { font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
         draw_picker_trigger("src_picker_btn", source_label(s.config.feed_source), source_tier(s.config.feed_source), s.feed_picker_open, true, mut v, look)
         if s.feed_picker_open {
             v.col("src_dropdown", native.Style { background: look.surface_alt, border_width: 1.0, border_color: look.line, radius: 14.0, padding: 8.0, gap: 4.0 }) { v =>
@@ -220,18 +455,18 @@ priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.V
                 v.text("loc_note", "No server needed. Add RSS 2.0, Atom, or OPDS catalog URLs directly, or paste OPML subscriptions below.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
                 v.row("add_feed_row", native.Style { gap: 8.0, align: .Center }) { v =>
                     v.field("new_feed_url", s.new_feed_input, native.Field { placeholder: "https://example.com/feed.xml or OPDS URL", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, native.Style { flex: 1.0, ..field_style }) { move t => .SetNewFeedInput(move t) }
-                    v.button("add_feed_btn", "Add", .AddLocalFeed, native.Style { padding_x: 16.0, height: 46.0, radius: 12.0, background: look.ink, color: look.paper, font_size: 14.0, weight: .Semibold })
+                    v.button("add_feed_btn", "Add", .AddLocalFeed, native.Style { padding_x: 16.0, height: 46.0, radius: 12.0, background: look.ink, color: look.paper, font_size: scaled_font(v.env, 14.0), weight: .Semibold })
                 }
                 for i in 0..s.config.local_feeds.len() {
-                    v.row("lf_$i", native.Style { justify: .Between, align: .Center, gap: 8.0, padding_x: 10.0, padding_y: 8.0, radius: 10.0, background: look.surface_alt }) { v =>
+                    v.row("lf_$i", native.Style { min_height: 44.0, justify: .Between, align: .Center, gap: 8.0, padding_x: 12.0, radius: 10.0, background: look.surface_alt }) { v =>
                         v.lines("lu", s.config.local_feeds[i], 1, native.Style { flex: 1.0, font_size: 12.0, color: look.ink })
-                        v.button("lrm", "Remove", .RemoveLocalFeed(i), native.Style { font_size: 12.0, weight: .Semibold, color: look.read })
+                        v.button("lrm", "Remove", .RemoveLocalFeed(i), native.Style { min_height: 44.0, padding_x: 8.0, font_size: 12.0, weight: .Semibold, color: look.read })
                     }
                 }
-                v.button("starter_feeds", "Add Starter OPDS & RSS Feeds", .AddStarterFeeds, native.Style { padding_y: 11.0, radius: 11.0, background: look.reader.fade(0.14), color: look.reader, font_size: 13.0, weight: .Semibold })
+                v.button("starter_feeds", "Add Starter OPDS & RSS Feeds", .AddStarterFeeds, native.Style { min_height: 44.0, radius: 11.0, background: look.reader.fade(0.14), color: look.reader, font_size: scaled_font(v.env, 13.0), weight: .Semibold })
                 v.text("opml_lbl", "Paste OPML XML (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                 v.field("opml_in", s.opml_input, native.Field { placeholder: "<outline xmlUrl=\"https://...\"/>", multiline: true, capitalize: .None, autocorrect: false, tint: look.reader }, native.Style { height: 74.0, padding: 10.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 12.0, border_width: 1.0, border_color: look.line }) { move t => .SetOpmlInput(move t) }
-                v.button("import_opml", "Import OPML URLs", .ImportOpml, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+                v.button("import_opml", "Import OPML URLs", .ImportOpml, native.Style { min_height: 44.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 13.0), weight: .Semibold })
             }
         }
         if s.config.source_ready() {
@@ -242,32 +477,21 @@ priv fn draw_source_section(s: State, field_style: native.Style, mut v: native.V
             }
             let mf_lbl = if sub_cnt > 0 { "Manage Feeds ($sub_cnt)" } else { "Manage Feeds" }
             v.button("open_manage_feeds", mf_lbl, .OpenManageFeeds, native.Style {
-                padding_y: 12.0
+                min_height: 44.0
                 radius: 12.0
                 background: look.reader.fade(0.14)
                 color: look.reader
-                font_size: 14.0
+                font_size: scaled_font(v.env, 14.0)
                 weight: .Semibold
                 press_scale: 0.97
             })
-        }
-        v.col("sort_sec", native.Style { gap: 8.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
-            v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
-            v.row("sort_row", native.Style { gap: 6.0 }) { v =>
-                v.button("sort_new", "Newest", .SetSortOrder(.Newest), seg_style(s.config.sort_order is .Newest, look))
-                v.button("sort_old", "Oldest", .SetSortOrder(.Oldest), seg_style(s.config.sort_order is .Oldest, look))
-                v.button("sort_fy", "For You", .SetSortOrder(.ForYou), seg_style(s.config.sort_order is .ForYou, look))
-            }
-            if s.config.sort_order is .ForYou {
-                v.text("sort_fy_hint", "Ranks unread cards by feed affinity, topic keywords, reading length, and freshness.", native.Style { font_size: 11.0, line_height: 16.0, color: look.muted })
-            }
         }
     }
 }
 
 priv fn draw_save_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
     v.col("sec_kk", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("kk_title", "Save For Later (Swipe Right)", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.text("kk_title", "Save For Later (Swipe Right)", native.Style { font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
         draw_picker_trigger("save_picker_btn", save_label(s.config.save_mode), save_tier(s.config.save_mode), s.save_picker_open, false, mut v, look)
         if s.save_picker_open {
             v.col("save_dropdown", native.Style { background: look.surface_alt, border_width: 1.0, border_color: look.line, radius: 14.0, padding: 8.0, gap: 4.0 }) { v =>
@@ -327,10 +551,10 @@ priv fn draw_save_section(s: State, field_style: native.Style, mut v: native.Vie
                 v.field("lw_key", s.config.linkwarden_api_key, native.Field { placeholder: "Bearer access token", secure: true, capitalize: .None, autocorrect: false, tint: look.save }, field_style) { move t => .SetLinkwardenKey(move t) }
             }
             .MinifluxIntegration => {
-                v.text("mf_int_note", "Calls POST /v1/entries/{id}/save on your Miniflux server (works with Karakeep, Wallabag, Readeck, Linkwarden, etc. configured in Miniflux → Settings → Integrations).", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                v.text("mf_int_note", "Calls POST /v1/entries/{id}/save on your Miniflux server (works with Karakeep, Wallabag, Readeck, Linkwarden, etc. configured in Miniflux → Settings → Integrations).", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted })
             }
             .LocalShare => {
-                v.text("sh_note", "No server needed. Swiping right opens the native iOS Share Sheet so you can save articles to Apple Reading List, Raindrop, Obsidian, or Notes.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                v.text("sh_note", "No server needed. Swiping right opens the native iOS Share Sheet so you can save articles to Apple Reading List, Raindrop, Obsidian, or Notes.", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted })
             }
         }
     }
@@ -350,25 +574,27 @@ priv fn draw_picker_trigger(key: str, label: str, tier: str, open: bool, is_feed
         press_opacity: 0.7
     }) { v =>
         v.on_press(if is_feed { .ToggleFeedPicker } else { .ToggleSavePicker })
+        v.label(if is_feed { "Feed source: $label ($tier)" } else { "Save target: $label ($tier)" })
+        v.role(.Button)
         v.row("lbl_grp", native.Style { flex: 1.0, align: .Center, gap: 8.0 }) { v =>
-            v.text("name", label, native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+            v.text("name", label, native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
             v.col("tier_pill", native.Style { padding_x: 7.0, padding_y: 2.0, radius: 6.0, background: look.surface }) { v =>
-                v.text("tp", tier, native.Style { font_size: 9.0, weight: .Bold, color: look.muted, letter_spacing: 0.5 })
+                v.text("tp", tier, native.Style { font_size: 11.0, weight: .Bold, color: look.muted, letter_spacing: 0.4 })
             }
         }
-        v.text("chev", if open { "▴" } else { "▾" }, native.Style { font_size: 14.0, weight: .Bold, color: look.muted })
+        draw_sf_icon("chev", if open { "chevron.up" } else { "chevron.down" }, 14.0, look.muted, mut v)
     }
 }
 
 priv fn draw_group_hdr(key: str, title: str, mut v: native.View<Msg>, look: Look) {
-    v.text(key, title, native.Style { font_size: 10.0, weight: .Bold, color: look.muted, letter_spacing: 0.7, padding_x: 10.0, padding_top: 8.0, padding_bottom: 2.0 })
+    v.text(key, title, native.Style { font_size: 11.0, weight: .Bold, color: look.muted, letter_spacing: 0.6, padding_x: 10.0, padding_top: 8.0, padding_bottom: 2.0 })
 }
 
 priv fn draw_source_opt(key: str, src: FeedSource, active: FeedSource, mut v: native.View<Msg>, look: Look) {
     let selected = src == active
     v.row(key, native.Style {
+        min_height: 44.0
         padding_x: 12.0
-        padding_y: 10.0
         radius: 10.0
         background: if selected { look.ink } else { native.CLEAR }
         justify: .Between
@@ -376,9 +602,11 @@ priv fn draw_source_opt(key: str, src: FeedSource, active: FeedSource, mut v: na
         press_opacity: 0.7
     }) { v =>
         v.on_press(.SetFeedSource(src))
-        v.text("lbl", source_label(src), native.Style { font_size: 14.0, weight: if selected { .Bold } else { .Medium }, color: if selected { look.paper } else { look.ink } })
+        v.label(source_label(src))
+        v.role(.Button)
+        v.text("lbl", source_label(src), native.Style { font_size: scaled_font(v.env, 14.0), weight: if selected { .Bold } else { .Medium }, color: if selected { look.paper } else { look.ink } })
         if selected {
-            v.text("ck", "✓", native.Style { font_size: 13.0, weight: .Bold, color: look.paper })
+            draw_sf_icon("ck", "checkmark", 14.0, look.paper, mut v)
         }
     }
 }
@@ -386,8 +614,8 @@ priv fn draw_source_opt(key: str, src: FeedSource, active: FeedSource, mut v: na
 priv fn draw_save_opt(key: str, mode: SaveMode, active: SaveMode, mut v: native.View<Msg>, look: Look) {
     let selected = mode == active
     v.row(key, native.Style {
+        min_height: 44.0
         padding_x: 12.0
-        padding_y: 10.0
         radius: 10.0
         background: if selected { look.ink } else { native.CLEAR }
         justify: .Between
@@ -395,35 +623,37 @@ priv fn draw_save_opt(key: str, mode: SaveMode, active: SaveMode, mut v: native.
         press_opacity: 0.7
     }) { v =>
         v.on_press(.SetSaveMode(mode))
-        v.text("lbl", save_label(mode), native.Style { font_size: 14.0, weight: if selected { .Bold } else { .Medium }, color: if selected { look.paper } else { look.ink } })
+        v.label(save_label(mode))
+        v.role(.Button)
+        v.text("lbl", save_label(mode), native.Style { font_size: scaled_font(v.env, 14.0), weight: if selected { .Bold } else { .Medium }, color: if selected { look.paper } else { look.ink } })
         if selected {
-            v.text("ck", "✓", native.Style { font_size: 13.0, weight: .Bold, color: look.paper })
+            draw_sf_icon("ck", "checkmark", 14.0, look.paper, mut v)
         }
     }
 }
 
-priv fn draw_pro_card(s: State, mut v: native.View<Msg>, look: Look) {
-    v.col("sec_pro", native.Style { background: look.surface, border_width: 1.0, border_color: if s.pro_unlocked { look.save.fade(0.45) } else { look.read.fade(0.4) }, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
-        v.row("pro_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("pro_title", "Bleedr AI", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
+priv fn draw_ai_and_mcp_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
+    v.col("sec_tel", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: if s.pro_unlocked { look.save.fade(0.4) } else { look.pro.fade(0.35) }
+        radius: 20.0
+        padding: 18.0
+        gap: 12.0
+    }) { v =>
+        v.row("tel_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.lines("tel_title", "Bleedr AI & MCP Sync", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
             let badge_txt = if s.pro_unlocked { "UNLOCKED" } else { s.pro_price }
-            let badge_tint = if s.pro_unlocked { look.save } else { look.read }
-            v.col("pro_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 9.0, background: badge_tint.fade(0.16) }) { v =>
+            let badge_tint = if s.pro_unlocked { look.save } else { look.pro }
+            v.col("pro_pill", native.Style { shrink: 0.0, padding_x: 9.0, padding_y: 4.0, radius: 9.0, background: badge_tint.fade(0.14) }) { v =>
                 v.text("pp", badge_txt, native.Style { font_size: 11.0, weight: .Bold, color: badge_tint })
             }
         }
-        v.text("pro_desc", if s.pro_unlocked { "Bleedr Cloud MCP, Markdown/JSONL exports, and alternate app icons are unlocked on this device." } else { "One-time purchase unlocks 24/7 Bleedr Cloud MCP, Markdown/JSONL exports, and alternate app icons. Self-hosted MCP stays free." }, native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
-        if !s.pro_unlocked {
-            v.button("pro_unlock", "Unlock Bleedr AI · ${s.pro_price}", .OpenPaywall, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
-        }
-        v.button("pro_restore", if s.iap_restoring { "Restoring…" } else { "Restore Purchases" }, .StartRestore, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
-    }
-}
-
-priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: native.View<Msg>, look: Look) {
-    v.col("sec_tel", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.row("tel_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("tel_title", "Usage Data Stack", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
+        v.row("tel_sw_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
+            v.col("ts_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                v.text("ts_lbl", "Send Reading Signals", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
+                v.text("ts_sub", "Sync skips, verified ≥25% reads, and saves to your MCP endpoint.", native.Style { font_size: 12.0, color: look.muted })
+            }
             v.switch("tel_on", s.config.telemetry_enabled, look.save) { on => .ToggleTelemetry(on) }
         }
         v.row("mcp_mode_row", native.Style { gap: 6.0 }) { v =>
@@ -433,10 +663,10 @@ priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: nativ
         match s.config.mcp_mode {
             .BleedrCloud => {
                 if !s.pro_unlocked {
-                    v.text("cl_lock_hint", "Instant 24/7 HTTPS MCP URL provisioned from your App Store receipt — no server to run or maintain. Or switch to Self-Hosted for free.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
-                    v.button("cl_unlock", "Unlock Bleedr AI · ${s.pro_price}", .OpenPaywall, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
+                    v.text("cl_lock_hint", "One-time purchase unlocks 24/7 Bleedr Cloud MCP, Markdown/JSONL exports, and alternate app icons. Self-hosted MCP stays free forever.", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted })
+                    v.button("pro_unlock", "Unlock Bleedr AI · ${s.pro_price}", .OpenPaywall, native.Style { min_height: 48.0, radius: 13.0, background: look.pro, color: native.WHITE, font_size: scaled_font(v.env, 15.0), weight: .Bold, press_scale: 0.97 })
                 } else {
-                    v.text("cl_hint", "Instant HTTPS MCP link provisioned from your App Store receipt. Works 24/7 with Claude, ChatGPT, Cursor, Claude Code, and Antigravity.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                    v.text("cl_hint", "Instant HTTPS MCP link provisioned from your App Store receipt. Works 24/7 with Claude, ChatGPT, Cursor, Claude Code, and Antigravity.", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted })
                     if !s.cloud_error.is_empty() {
                         v.col("cl_err", native.Style { padding: 11.0, radius: 11.0, background: look.read.fade(0.14) }) { v =>
                             v.text("ce_txt", s.cloud_error, native.Style { font_size: 12.0, line_height: 17.0, color: look.read })
@@ -448,25 +678,26 @@ priv fn draw_telemetry_section(s: State, field_style: native.Style, mut v: nativ
                             v.lines("cu_val", s.config.cloud_mcp_url, 2, native.Style { font_size: 12.0, color: look.ink })
                         }
                         v.row("cl_copy_row", native.Style { gap: 8.0 }) { v =>
-                            v.button("copy_mcp_url", "Copy MCP URL", .CopyMcpUrl, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.ink, color: look.paper, font_size: 13.0, weight: .Semibold })
-                            v.button("copy_mcp_json", "Copy JSON", .CopyMcpJson, native.Style { flex: 1.0, padding_y: 12.0, radius: 11.0, background: look.reader.fade(0.16), color: look.reader, font_size: 13.0, weight: .Semibold })
+                            v.button("copy_mcp_url", "Copy MCP URL", .CopyMcpUrl, native.Style { flex: 1.0, min_height: 44.0, radius: 11.0, background: look.ink, color: look.paper, font_size: scaled_font(v.env, 13.0), weight: .Semibold })
+                            v.button("copy_mcp_json", "Copy JSON", .CopyMcpJson, native.Style { flex: 1.0, min_height: 44.0, radius: 11.0, background: look.reader.fade(0.14), color: look.reader, font_size: scaled_font(v.env, 13.0), weight: .Semibold })
                         }
-                        v.button("rotate_mcp", if s.cloud_provisioning { "Rotating…" } else { "Rotate Secret Link" }, .RotateCloudMcp, native.Style { padding_y: 10.0, radius: 11.0, background: look.surface_alt, color: look.read, font_size: 13.0, weight: .Semibold })
+                        v.button("rotate_mcp", if s.cloud_provisioning { "Rotating…" } else { "Rotate Secret Link" }, .RotateCloudMcp, native.Style { min_height: 44.0, radius: 11.0, background: look.surface_alt, color: look.read, font_size: scaled_font(v.env, 13.0), weight: .Semibold })
                     } else {
-                        v.button("provision_mcp", if s.cloud_provisioning { "Provisioning…" } else { "Create My MCP Link" }, .ProvisionCloudMcp, native.Style { padding_y: 13.0, radius: 12.0, background: look.read, color: native.WHITE, font_size: 14.0, weight: .Bold, press_scale: 0.97 })
+                        v.button("provision_mcp", if s.cloud_provisioning { "Provisioning…" } else { "Create My MCP Link" }, .ProvisionCloudMcp, native.Style { min_height: 46.0, radius: 12.0, background: look.pro, color: native.WHITE, font_size: scaled_font(v.env, 14.0), weight: .Bold, press_scale: 0.97 })
                     }
                     v.text("cl_host_lbl", "Cloud Relay Host", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                     v.field("cl_host", s.config.cloud_mcp_base, native.Field { placeholder: "https://bleedr.drukhal.dev", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetCloudMcpBase(move t) }
                 }
             }
             .SelfHosted => {
-                v.text("tel_hint", "Free on every install. Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
+                v.text("tel_hint", "Free on every install. Auto-sends every swipe & read signal directly to your Bleedr MCP server (calls record_reading_event via Streamable HTTP JSON-RPC) or any plain HTTP webhook.", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted })
                 v.text("tel_u_lbl", "MCP Server or Webhook URL", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                 v.field("tel_url", s.config.telemetry_url, native.Field { placeholder: "https://mcp.example.com/bleedr/mcp", keyboard: .Url, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryUrl(move t) }
                 v.text("tel_k_lbl", "Bearer Token (optional)", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
                 v.field("tel_key", s.config.telemetry_token, native.Field { placeholder: "Gateway API key", secure: true, capitalize: .None, autocorrect: false, tint: look.reader }, field_style) { move t => .SetTelemetryToken(move t) }
             }
         }
+        v.button("pro_restore", if s.iap_restoring { "Restoring…" } else { "Restore Purchases" }, .StartRestore, native.Style { min_height: 44.0, radius: 11.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 13.0), weight: .Semibold })
     }
 }
 
@@ -475,20 +706,20 @@ priv fn draw_connection_actions(s: State, mut v: native.View<Msg>, look: Look) {
         if !s.test_status.is_empty() {
             let tint = if s.test_ok { look.save } else { look.read }
             v.col("test_res", native.Style { padding: 12.0, radius: 12.0, background: tint.fade(0.14), border_width: 1.0, border_color: tint.fade(0.35) }) { v =>
-                v.text("tr_txt", s.test_status, native.Style { font_size: 13.0, line_height: 19.0, color: tint, weight: .Medium })
+                v.text("tr_txt", s.test_status, native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: tint, weight: .Medium })
             }
         }
-        v.button("save_connect", "Save & Load Stack", .SaveSettings, native.Style { padding_y: 15.0, radius: 14.0, background: look.ink, color: look.paper, font_size: 16.0, weight: .Semibold, press_scale: 0.97 })
+        v.button("save_connect", "Save & Load Stack", .SaveSettings, native.Style { min_height: 48.0, radius: 14.0, background: look.ink, color: look.paper, font_size: scaled_font(v.env, 16.0), weight: .Semibold, press_scale: 0.97 })
         let testing = s.testing_miniflux || s.testing_karakeep || s.testing_source || s.testing_save || s.testing_telemetry
-        v.button("test_conn", if testing { "Testing…" } else { "Test Connections" }, .TestConnection, native.Style { padding_y: 14.0, radius: 14.0, background: look.surface, border_width: 1.0, border_color: look.line, color: look.ink, font_size: 15.0, weight: .Semibold, press_scale: 0.97 })
-        v.button("demo_btn", if s.demo_mode { "Reload Demo Stack" } else { "Open Demo Stack" }, .LoadDemo, native.Style { padding_y: 13.0, radius: 14.0, background: look.surface_alt, color: look.muted, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+        v.button("test_conn", if testing { "Testing…" } else { "Test Connections" }, .TestConnection, native.Style { min_height: 46.0, radius: 14.0, background: look.surface, border_width: 1.0, border_color: look.line, color: look.ink, font_size: scaled_font(v.env, 15.0), weight: .Semibold, press_scale: 0.97 })
+        v.button("demo_btn", if s.demo_mode { "Reload Demo Stack" } else { "Open Demo Stack" }, .LoadDemo, native.Style { min_height: 44.0, radius: 14.0, background: look.surface_alt, color: look.muted, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
     }
 }
 
 priv fn draw_icloud_section(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_icloud", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("icloud_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("icloud_title", "iCloud Keychain", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
+            v.lines("icloud_title", "iCloud Keychain", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
             let busy = s.icloud_loading || s.icloud_saving || s.icloud_clearing
             let pill_txt = if !s.icloud_available {
                 "iOS Only"
@@ -514,13 +745,13 @@ priv fn draw_icloud_section(s: State, mut v: native.View<Msg>, look: Look) {
             } else {
                 look.reader
             }
-            v.col("icloud_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: pill_tint.fade(0.16) }) { v =>
+            v.col("icloud_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: pill_tint.fade(0.15) }) { v =>
                 v.text("icp_txt", pill_txt, native.Style { font_size: 11.0, weight: .Bold, color: pill_tint })
             }
         }
         v.row("icloud_sw_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
             v.col("ic_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("ic_lbl", "Sync Credentials", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("ic_lbl", "Sync Credentials", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("ic_sub", "End-to-end encrypted across your iPhone & iPad via Apple iCloud Keychain. Never sent to Bleedr servers.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("icloud_sync_sw", s.config.icloud_sync_enabled, look.save) { on => .ToggleIcloudSync(on) }
@@ -535,8 +766,8 @@ priv fn draw_icloud_section(s: State, mut v: native.View<Msg>, look: Look) {
         if s.config.icloud_sync_enabled && s.icloud_available {
             let sync_busy = s.icloud_loading || s.icloud_saving
             v.row("icloud_act_row", native.Style { gap: 8.0, padding_top: 4.0 }) { v =>
-                v.button("icloud_sync_now", if sync_busy { "Syncing…" } else { "Sync Now" }, .SyncIcloudNow, native.Style { flex: 1.0, padding_y: 12.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
-                v.button("icloud_clear", if s.icloud_clearing { "Clearing…" } else { "Clear iCloud" }, .AskClearIcloudCredentials, native.Style { flex: 1.0, padding_y: 12.0, radius: 12.0, background: look.read.fade(0.12), color: look.read, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+                v.button("icloud_sync_now", if sync_busy { "Syncing…" } else { "Sync Now" }, .SyncIcloudNow, native.Style { flex: 1.0, min_height: 44.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
+                v.button("icloud_clear", if s.icloud_clearing { "Clearing…" } else { "Clear iCloud" }, .AskClearIcloudCredentials, native.Style { flex: 1.0, min_height: 44.0, radius: 12.0, background: look.read.fade(0.12), color: look.read, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
             }
         }
     }
@@ -544,13 +775,24 @@ priv fn draw_icloud_section(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_rd", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("rd_title", "Reader Typography", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
-        v.row("rd_row", native.Style { justify: .Between, align: .Center, gap: 10.0 }) { v =>
+        v.text("rd_title", "Reader & Stack", native.Style { font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
+        v.col("sort_sec", native.Style { gap: 8.0 }) { v =>
+            v.text("sort_lbl", "Stack Order", native.Style { font_size: 12.0, weight: .Semibold, color: look.muted })
+            v.row("sort_row", native.Style { gap: 6.0 }) { v =>
+                v.button("sort_new", "Newest", .SetSortOrder(.Newest), seg_style(s.config.sort_order is .Newest, look))
+                v.button("sort_old", "Oldest", .SetSortOrder(.Oldest), seg_style(s.config.sort_order is .Oldest, look))
+                v.button("sort_fy", "For You", .SetSortOrder(.ForYou), seg_style(s.config.sort_order is .ForYou, look))
+            }
+            if s.config.sort_order is .ForYou {
+                v.text("sort_fy_hint", "Ranks unread cards by feed affinity, topic keywords, reading length, and freshness.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
+            }
+        }
+        v.row("rd_row", native.Style { justify: .Between, align: .Center, gap: 10.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
             let font_lbl = if s.config.reader_font is .Serif { "Font: Serif" } else { "Font: Sans" }
-            v.button("rf_toggle", font_lbl, .ToggleFont, native.Style { flex: 1.0, padding_y: 11.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
-            v.button("rf_sm", "Aa−", .FontSmaller, native.Style { padding_x: 16.0, padding_y: 11.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
-            v.text("rf_sz", "${s.config.reader_size.to_u64()}", native.Style { width: 28.0, text_align: .Center, font_size: 14.0, weight: .Bold, color: look.ink, tabular: true })
-            v.button("rf_lg", "Aa+", .FontLarger, native.Style { padding_x: 16.0, padding_y: 11.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 14.0, weight: .Semibold })
+            v.button("rf_toggle", font_lbl, .ToggleFont, native.Style { flex: 1.0, min_height: 44.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 14.0), weight: .Semibold })
+            v.button("rf_sm", "Aa−", .FontSmaller, native.Style { min_height: 44.0, padding_x: 16.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 14.0), weight: .Semibold })
+            v.text("rf_sz", "${s.config.reader_size.to_u64()}", native.Style { width: 28.0, text_align: .Center, font_size: scaled_font(v.env, 14.0), weight: .Bold, color: look.ink, tabular: true })
+            v.button("rf_lg", "Aa+", .FontLarger, native.Style { min_height: 44.0, padding_x: 16.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 14.0), weight: .Semibold })
         }
         v.row("pace_row", native.Style { justify: .Between, align: .Center, gap: 10.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
             let pace = clamp_reader_wpm(s.config.reader_wpm)
@@ -562,23 +804,23 @@ priv fn draw_reader_prefs(s: State, mut v: native.View<Msg>, look: Look) {
                 "Default · adapts when you tap Mark Read"
             }
             v.col("pace_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("pace_lbl", "Reading Pace · $pace wpm", native.Style { font_size: 14.0, weight: .Semibold, color: look.ink, tabular: true })
+                v.text("pace_lbl", "Reading Pace · $pace wpm", native.Style { font_size: scaled_font(v.env, 14.0), weight: .Semibold, color: look.ink, tabular: true })
                 v.text("pace_sub", pace_sub, native.Style { font_size: 12.0, color: look.muted })
             }
             if s.config.reader_wpm_samples > 0 {
-                v.button("pace_reset", "Reset", .ResetReaderPace, native.Style { padding_x: 12.0, padding_y: 7.0, radius: 10.0, background: look.surface_alt, color: look.muted, font_size: 12.0, weight: .Semibold, press_opacity: 0.65 })
+                v.button("pace_reset", "Reset", .ResetReaderPace, native.Style { min_height: 44.0, padding_x: 14.0, radius: 12.0, background: look.surface_alt, color: look.muted, font_size: 12.0, weight: .Semibold, press_opacity: 0.65 })
             }
         }
         v.row("full_feed_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
             v.col("ff_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("ff_lbl", "Pull Full Articles by Default", native.Style { font_size: 14.0, weight: .Semibold, color: look.ink })
+                v.text("ff_lbl", "Pull Full Articles by Default", native.Style { font_size: scaled_font(v.env, 14.0), weight: .Semibold, color: look.ink })
                 v.text("ff_sub", "Automatically fetch the full webpage when opening an article instead of showing only the feed summary.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("auto_fetch_full_sw", s.config.auto_fetch_full, look.reader) { on => .ToggleAutoFetchFull(on) }
         }
         v.row("disc_tab_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 10.0, border_top: 1.0, border_color: look.line }) { v =>
             v.col("dt_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("dt_lbl", "Discover Tab", native.Style { font_size: 14.0, weight: .Semibold, color: look.ink })
+                v.text("dt_lbl", "Discover Tab", native.Style { font_size: scaled_font(v.env, 14.0), weight: .Semibold, color: look.ink })
                 v.text("dt_sub", "Show Discover in the tab bar (still reachable from Stack & Insights when off).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("show_discover_sw", s.config.show_discover_tab, look.reader) { on => .ToggleShowDiscoverTab(on) }
@@ -590,15 +832,15 @@ priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
     let any_on = s.config.swipe_limit_enabled || s.config.max_age_enabled || s.config.prediction_glow_enabled
     v.col("sec_mindful", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("mf_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("mf_title", "Mindful Reading", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
+            v.lines("mf_title", "Mindful Reading", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
             let tint = if any_on { look.save } else { look.muted }
-            v.col("mf_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
+            v.col("mf_pill", native.Style { padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.15) }) { v =>
                 v.text("mfp_txt", if any_on { "Active" } else { "Off" }, native.Style { font_size: 11.0, weight: .Bold, color: tint })
             }
         }
         v.row("mf_lim_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
             v.col("mfl_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("mfl_lbl", "Pause & Reflect Limit", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("mfl_lbl", "Pause & Reflect Limit", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("mfl_sub", "Gentle nudge to pause after a set stretch of swipes.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("mindful_limit_sw", s.config.swipe_limit_enabled, look.save) { on => .ToggleSwipeLimit(on) }
@@ -615,7 +857,7 @@ priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
         }
         v.row("mf_age_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
             v.col("mfa_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("mfa_lbl", "Freshness Window", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("mfa_lbl", "Freshness Window", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("mfa_sub", "Only surface posts published within this many days (older posts stay unread).", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("mindful_age_sw", s.config.max_age_enabled, look.save) { on => .ToggleMaxAge(on) }
@@ -633,7 +875,7 @@ priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
         if s.config.swipe_limit_enabled || s.config.max_age_enabled {
             v.row("mf_ovr_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
                 v.col("mfo_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                    v.text("mfo_lbl", "Break Rules for High Signals", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                    v.text("mfo_lbl", "Break Rules for High Signals", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                     v.text("mfo_sub", "Let standout posts bypass the age window and hold the pause nudge.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
                 }
                 v.switch("mindful_override_sw", s.config.high_signal_override, look.save) { on => .ToggleHighSignalOverride(on) }
@@ -641,7 +883,7 @@ priv fn draw_mindful_section(s: State, mut v: native.View<Msg>, look: Look) {
         }
         v.row("mf_glow_row", native.Style { justify: .Between, align: .Center, gap: 12.0, padding_top: 8.0, border_top: 1.0, border_color: look.line }) { v =>
             v.col("mfg_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("mfg_lbl", "Confidence Glow", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("mfg_lbl", "Confidence Glow", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("mfg_sub", "Subtle card glow grows brighter with higher taste confidence.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("mindful_glow_sw", s.config.prediction_glow_enabled, look.save) { on => .TogglePredictionGlow(on) }
@@ -660,19 +902,17 @@ priv fn draw_hemo_section(s: State, mut v: native.View<Msg>, look: Look) {
     }) { v =>
         v.row("hemo_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
             v.row("hemo_tl", native.Style { flex: 1.0, shrink: 1.0, align: .Center, gap: 8.0 }) { v =>
-                v.svg("hemo_ico", native.Svg { width: 18.0, height: 18.0, vb_width: 24.0, vb_height: 24.0, color: look.reader }, native.Style {}) { v =>
-                    v.path("d1", "M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z", native.Shape { fill: .None, stroke: .Current, stroke_width: 2.0, stroke_join: .Round })
-                }
-                v.lines("hemo_title", "Hemo Mode", 1, native.Style { shrink: 1.0, font_size: 18.0, weight: .Bold, color: look.ink })
+                draw_sf_icon("hemo_ico", "drop", 18.0, look.reader, mut v)
+                v.lines("hemo_title", "Hemo Mode", 1, native.Style { shrink: 1.0, font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
             }
             let tint = if s.config.hemo_mode { look.reader } else { look.muted }
-            v.col("hemo_pill", native.Style { shrink: 0.0, padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.16) }) { v =>
+            v.col("hemo_pill", native.Style { shrink: 0.0, padding_x: 9.0, padding_y: 4.0, radius: 10.0, background: tint.fade(0.15) }) { v =>
                 v.text("hp_txt", if s.config.hemo_mode { "ACTIVE" } else { "Off" }, native.Style { font_size: 11.0, weight: .Bold, color: tint })
             }
         }
         v.row("hemo_sw_row", native.Style { justify: .Between, align: .Center, gap: 12.0 }) { v =>
             v.col("hm_copy", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                v.text("hm_lbl", "Crimson Tint & Accents", native.Style { font_size: 15.0, weight: .Semibold, color: look.ink })
+                v.text("hm_lbl", "Crimson Tint & Accents", native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
                 v.text("hm_sub", "Subtle blood-red palette, warm rose paper, and droplet accents — keeps all labels clear and readable.", native.Style { font_size: 12.0, line_height: 17.0, color: look.muted })
             }
             v.switch("hemo_mode_sw", s.config.hemo_mode, look.reader) { on => .ToggleHemoMode(on) }
@@ -682,13 +922,13 @@ priv fn draw_hemo_section(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_icon_section(s: State, mut v: native.View<Msg>, look: Look) {
     v.col("sec_icon", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
-        v.text("ico_title", "App Icon", native.Style { font_size: 18.0, weight: .Bold, color: look.ink })
+        v.text("ico_title", "App Icon", native.Style { font_size: scaled_font(v.env, 18.0), weight: .Bold, color: look.ink })
         let desc = if s.pro_unlocked {
             "Choose the home screen icon for Bleedr."
         } else {
             "Choose the home screen icon for Bleedr. Editorial & Bleeding unlock with Bleedr AI."
         }
-        v.text("ico_desc", desc, native.Style { font_size: 13.0, line_height: 18.0, color: look.muted })
+        v.text("ico_desc", desc, native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.4), color: look.muted })
         v.row("ico_row", native.Style { gap: 10.0 }) { v =>
             draw_icon_tile("icon_default", "Classic", "default", "asset:icon-classic.png", s.app_icon, false, mut v, look)
             draw_icon_tile("icon_editorial", "Editorial", "AppIconEditorial", "asset:icon-editorial.png", s.app_icon, !s.pro_unlocked, mut v, look)
@@ -699,8 +939,10 @@ priv fn draw_icon_section(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_icon_tile(key: str, label: str, icon_name: str, asset_url: str, active: str, locked: bool, mut v: native.View<Msg>, look: Look) {
     let selected = active == icon_name
+    let status_lbl = if selected { "active" } else if locked { "locked, requires Bleedr AI" } else { "available" }
     v.col(key, native.Style {
         flex: 1.0
+        min_height: 112.0
         padding_y: 12.0
         padding_x: 6.0
         radius: 16.0
@@ -712,12 +954,14 @@ priv fn draw_icon_tile(key: str, label: str, icon_name: str, asset_url: str, act
         press_scale: 0.96
     }) { v =>
         v.on_press(.SelectAppIcon(icon_name.clone()))
+        v.label("$label app icon, $status_lbl")
+        v.role(.Button)
         v.image("img", asset_url, .Cover, native.Style { width: 64.0, height: 64.0, radius: 15.0, border_width: 0.5, border_color: look.line })
         v.text("lbl", label, native.Style { font_size: 12.0, weight: if selected { .Bold } else { .Medium }, color: if selected { look.ink } else { look.muted } })
         if selected {
-            v.text("ck", "Active", native.Style { font_size: 10.0, weight: .Bold, color: look.reader })
+            v.text("ck", "Active", native.Style { font_size: 11.0, weight: .Bold, color: look.reader })
         } else if locked {
-            v.text("lk", "PRO", native.Style { font_size: 10.0, weight: .Bold, color: look.read })
+            v.text("lk", "PRO", native.Style { font_size: 11.0, weight: .Bold, color: look.pro })
         }
     }
 }
@@ -725,7 +969,7 @@ priv fn draw_icon_tile(key: str, label: str, icon_name: str, asset_url: str, act
 priv fn seg_style(active: bool, look: Look) -> native.Style {
     native.Style {
         flex: 1.0
-        padding_y: 11.0
+        min_height: 44.0
         radius: 11.0
         background: if active { look.ink } else { look.surface_alt }
         color: if active { look.paper } else { look.ink }

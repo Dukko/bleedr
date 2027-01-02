@@ -217,6 +217,19 @@ public final class BleedrStoreModule: Module {
         view.setPayload(payload)
       }
     }
+
+    View(BleedrSymbolView.self) {
+      ViewName("Symbol")
+      Prop("name") { (view: BleedrSymbolView, name: String) in
+        view.setSymbolName(name)
+      }
+      Prop("size") { (view: BleedrSymbolView, size: Double) in
+        view.setSymbolSize(CGFloat(size))
+      }
+      Prop("color") { (view: BleedrSymbolView, argb: UInt32) in
+        view.setSymbolColor(argb)
+      }
+    }
   }
 
   private static func keychainErrorMessage(_ status: OSStatus) -> String {
@@ -285,10 +298,18 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
     textView.dataDetectorTypes = []
     textView.showsVerticalScrollIndicator = false
     textView.showsHorizontalScrollIndicator = false
-    textView.adjustsFontForContentSizeCategory = false
+    textView.adjustsFontForContentSizeCategory = true
     textView.delegate = self
 
     addSubview(textView)
+
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: BleedrSelectableTextView, _: UITraitCollection) in
+      let current = self.lastPayload
+      if !current.isEmpty {
+        self.lastPayload = ""
+        self.setPayload(current)
+      }
+    }
   }
 
   public override func layoutSubviews() {
@@ -324,6 +345,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
       let blockItalic: Bool
       let color: UIColor
       let lineHeight: CGFloat
+      let textStyle: UIFont.TextStyle
       let isBullet = block.kind == "bullet"
       let spacingBefore: CGFloat = (block.kind == "heading" && idx > 0) ? 10.0 : 0.0
       let endSpacing: CGFloat = (idx < blockCount - 1) ? 14.0 : 0.0
@@ -336,6 +358,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockItalic = false
         color = inkColor
         lineHeight = 33.0
+        textStyle = .title2
       case "meta":
         blockFamily = "sans"
         blockSize = 13.0
@@ -343,6 +366,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockItalic = false
         color = mutedColor
         lineHeight = 18.0
+        textStyle = .footnote
       case "heading":
         blockFamily = section.font
         blockSize = baseSize + 4.0
@@ -350,13 +374,15 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockItalic = false
         color = inkColor
         lineHeight = blockSize * 1.32
+        textStyle = .title3
       case "quote":
         blockFamily = section.font
-        blockSize = max(baseSize - 0.5, 10.0)
+        blockSize = max(baseSize - 0.5, 11.0)
         blockBold = false
         blockItalic = true
         color = mutedColor
         lineHeight = blockSize * 1.5
+        textStyle = .body
       case "code":
         blockFamily = "mono"
         blockSize = 13.0
@@ -364,6 +390,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockItalic = false
         color = inkColor
         lineHeight = 20.0
+        textStyle = .footnote
       case "bullet":
         blockFamily = section.font
         blockSize = baseSize
@@ -371,6 +398,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockItalic = false
         color = bodyInkColor
         lineHeight = baseSize * 1.52
+        textStyle = .body
       default:
         blockFamily = section.font
         blockSize = baseSize
@@ -378,13 +406,16 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockItalic = false
         color = bodyInkColor
         lineHeight = baseSize * 1.56
+        textStyle = .body
       }
 
+      let metrics = UIFontMetrics(forTextStyle: textStyle)
+      let scaledLineHeight = metrics.scaledValue(for: lineHeight)
       let blockAttr = NSMutableAttributedString()
 
       if isBullet {
-        let bulletFont = Self.makeFont(family: "sans", size: baseSize, bold: true, italic: false)
-        let bulletBaseline = max(0.0, (lineHeight - bulletFont.lineHeight) / 4.0)
+        let bulletFont = Self.makeFont(family: "sans", size: baseSize, bold: true, italic: false, textStyle: .body)
+        let bulletBaseline = max(0.0, (scaledLineHeight - bulletFont.lineHeight) / 4.0)
         let bulletAttrs: [NSAttributedString.Key: Any] = [
           .font: bulletFont,
           .foregroundColor: linkColor,
@@ -393,7 +424,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         blockAttr.append(NSAttributedString(string: "• ", attributes: bulletAttrs))
       }
 
-      var lastFont = Self.makeFont(family: blockFamily, size: blockSize, bold: blockBold, italic: blockItalic)
+      var lastFont = Self.makeFont(family: blockFamily, size: blockSize, bold: blockBold, italic: blockItalic, textStyle: textStyle)
       for run in block.runs {
         if run.text.isEmpty { continue }
         let isInlineCode = (run.code ?? false) && block.kind != "code"
@@ -401,9 +432,9 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         let runItalic = blockItalic || (run.italic ?? false)
         let runFamily = isInlineCode ? "mono" : blockFamily
         let runSize = isInlineCode ? max(baseSize - 2.0, 12.0) : blockSize
-        let runFont = Self.makeFont(family: runFamily, size: runSize, bold: runBold, italic: runItalic)
+        let runFont = Self.makeFont(family: runFamily, size: runSize, bold: runBold, italic: runItalic, textStyle: textStyle)
         lastFont = runFont
-        let runBaseline = max(0.0, (lineHeight - runFont.lineHeight) / 4.0)
+        let runBaseline = max(0.0, (scaledLineHeight - runFont.lineHeight) / 4.0)
         var attrs: [NSAttributedString.Key: Any] = [
           .font: runFont,
           .foregroundColor: color,
@@ -421,7 +452,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
       }
 
       if idx < blockCount - 1 {
-        let nlBaseline = max(0.0, (lineHeight - lastFont.lineHeight) / 4.0)
+        let nlBaseline = max(0.0, (scaledLineHeight - lastFont.lineHeight) / 4.0)
         blockAttr.append(NSAttributedString(string: "\n", attributes: [
           .font: lastFont,
           .foregroundColor: color,
@@ -444,8 +475,8 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
         let lineCount = lineRanges.count
         for (lineIdx, lineRange) in lineRanges.enumerated() {
           let pStyle = NSMutableParagraphStyle()
-          pStyle.minimumLineHeight = lineHeight
-          pStyle.maximumLineHeight = lineHeight
+          pStyle.minimumLineHeight = scaledLineHeight
+          pStyle.maximumLineHeight = scaledLineHeight
           pStyle.paragraphSpacingBefore = (lineIdx == 0) ? spacingBefore : 0.0
           pStyle.paragraphSpacing = (lineIdx == lineCount - 1) ? endSpacing : 0.0
           if isBullet {
@@ -494,7 +525,7 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
     return defaultAction
   }
 
-  private static func uiColor(argb: UInt32) -> UIColor {
+  fileprivate static func uiColor(argb: UInt32) -> UIColor {
     let a = CGFloat((argb >> 24) & 0xFF) / 255.0
     let r = CGFloat((argb >> 16) & 0xFF) / 255.0
     let g = CGFloat((argb >> 8) & 0xFF) / 255.0
@@ -502,23 +533,76 @@ public final class BleedrSelectableTextView: ExpoView, UITextViewDelegate {
     return UIColor(red: r, green: g, blue: b, alpha: a)
   }
 
-  private static func makeFont(family: String, size: CGFloat, bold: Bool, italic: Bool) -> UIFont {
+  private static func makeFont(family: String, size: CGFloat, bold: Bool, italic: Bool, textStyle: UIFont.TextStyle) -> UIFont {
+    let base: UIFont
     if family == "mono" {
-      return UIFont.monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular)
-    }
-    if family == "serif" {
+      base = UIFont.monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular)
+    } else if family == "serif" {
       let baseDesc = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body).withDesign(.serif)
         ?? UIFont.systemFont(ofSize: size).fontDescriptor
       var traits = baseDesc.symbolicTraits
       if bold { traits.insert(.traitBold) } else { traits.remove(.traitBold) }
       if italic { traits.insert(.traitItalic) } else { traits.remove(.traitItalic) }
       let finalDesc = baseDesc.withSymbolicTraits(traits) ?? baseDesc
-      return UIFont(descriptor: finalDesc, size: size)
+      base = UIFont(descriptor: finalDesc, size: size)
+    } else {
+      let sysFont = UIFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
+      if italic, let desc = sysFont.fontDescriptor.withSymbolicTraits(sysFont.fontDescriptor.symbolicTraits.union(.traitItalic)) {
+        base = UIFont(descriptor: desc, size: size)
+      } else {
+        base = sysFont
+      }
     }
-    let sysFont = UIFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
-    if italic, let desc = sysFont.fontDescriptor.withSymbolicTraits(sysFont.fontDescriptor.symbolicTraits.union(.traitItalic)) {
-      return UIFont(descriptor: desc, size: size)
+    return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: base)
+  }
+}
+
+public final class BleedrSymbolView: ExpoView {
+  private let imageView = UIImageView()
+  private var symbolName: String = ""
+  private var symbolSize: CGFloat = 18.0
+  private var symbolColor: UInt32 = 0xFF18181B
+
+  public required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    backgroundColor = .clear
+    isAccessibilityElement = false
+    imageView.contentMode = .scaleAspectFit
+    imageView.isAccessibilityElement = false
+    addSubview(imageView)
+  }
+
+  public override func layoutSubviews() {
+    super.layoutSubviews()
+    imageView.frame = bounds
+  }
+
+  func setSymbolName(_ name: String) {
+    guard name != symbolName else { return }
+    symbolName = name
+    refreshSymbol()
+  }
+
+  func setSymbolSize(_ size: CGFloat) {
+    let clamped = max(size, 10.0)
+    guard abs(clamped - symbolSize) > 0.1 else { return }
+    symbolSize = clamped
+    refreshSymbol()
+  }
+
+  func setSymbolColor(_ argb: UInt32) {
+    guard argb != symbolColor else { return }
+    symbolColor = argb
+    imageView.tintColor = BleedrSelectableTextView.uiColor(argb: argb)
+  }
+
+  private func refreshSymbol() {
+    guard !symbolName.isEmpty else {
+      imageView.image = nil
+      return
     }
-    return sysFont
+    let config = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold, scale: .medium)
+    imageView.image = UIImage(systemName: symbolName, withConfiguration: config)
+    imageView.tintColor = BleedrSelectableTextView.uiColor(argb: symbolColor)
   }
 }

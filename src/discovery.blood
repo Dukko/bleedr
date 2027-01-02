@@ -589,14 +589,16 @@ pub fn refresh_analytics(mut s: State, now: i64) {
         if is_read_action(ev.action) { read_n += 1 }
         else if is_skip_action(ev.action) { skipped_n += 1 }
     }
+    let sig_n = resolved.len()
     let feed_stats = compute_feed_stats(resolved.clone())
     let tag_stats = compute_tag_stats(resolved.clone())
     let noisy_feeds = compute_noisy_feeds(resolved.clone(), s.discovery.dismissed_hygiene)
     let recs = rank_feed_recommendations_from_resolved(s, resolved.clone(), now, 10)
     let cited = visible_cited_sources_fast(s)
+    let ranked_feeds = rank_managed_feeds_from_resolved(s, resolved)
     s.analytics = CachedAnalytics {
         ready: true
-        signal_count: resolved.len()
+        signal_count: sig_n
         saved_n
         read_n
         skipped_n
@@ -605,6 +607,7 @@ pub fn refresh_analytics(mut s: State, now: i64) {
         noisy_feeds
         recs
         cited
+        ranked_feeds
     }
 }
 

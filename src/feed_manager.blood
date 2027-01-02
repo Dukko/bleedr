@@ -184,6 +184,11 @@ priv fn usage_matches_feed(ev: UsageEvent, feed: ManagedFeed) -> bool {
 }
 
 pub fn rank_managed_feeds(s: State) -> Vec<RankedFeed> {
+    let resolved = resolve_usage_events(s.usage_log)
+    rank_managed_feeds_from_resolved(s, resolved)
+}
+
+pub fn rank_managed_feeds_from_resolved(s: State, resolved: Vec<UsageEvent>) -> Vec<RankedFeed> {
     let base_feeds = if s.config.feed_source is .LocalFeeds {
         collect_local_managed_feeds(s)
     } else if !s.managed_feeds.is_empty() {
@@ -191,7 +196,6 @@ pub fn rank_managed_feeds(s: State) -> Vec<RankedFeed> {
     } else {
         fallback_managed_feeds_from_state(s)
     }
-    let resolved = resolve_usage_events(s.usage_log)
     let out: Vec<RankedFeed> = []
 
     for f in base_feeds {
@@ -266,9 +270,21 @@ priv fn sort_ranked_feeds(mut list: Vec<RankedFeed>) {
 }
 
 pub fn draw_manage_feeds_sheet(s: State, mut v: native.View<Msg>, look: Look) {
-    let ranked = rank_managed_feeds(s)
-    let max_w: f32 = if is_tablet_split(v.env) { 700.0 } else if is_wide_screen(v.env) { 620.0 } else { 600.0 }
+    let ranked = if s.analytics.ready {
+        s.analytics.ranked_feeds.clone()
+    } else {
+        rank_managed_feeds(s)
+    }
+    let filtered: Vec<RankedFeed> = []
+    for r in ranked {
+        if feed_filter_matches(s.manage_feed_filter, r.tier) {
+            filtered.push(r.clone())
+        }
+    }
+    let max_w: f32 = if is_tablet_split(v.env) { 740.0 } else if is_wide_screen(v.env) { 620.0 } else { 600.0 }
     let is_remote = !(s.config.feed_source is .LocalFeeds)
+    let pad_l = page_left(v.env, max_w, 18.0)
+    let pad_r = page_right(v.env, max_w, 18.0)
 
     v.screen("manage_feeds", native.Screen {
         presentation: .Sheet
@@ -280,43 +296,121 @@ pub fn draw_manage_feeds_sheet(s: State, mut v: native.View<Msg>, look: Look) {
     }) { v =>
         v.on_back(.CloseManageFeeds)
         v.on_right(.CloseManageFeeds)
-        v.scroll("mf_scroll", native.Style {
-            padding_left: page_left(v.env, max_w, 18.0)
-            padding_right: page_right(v.env, max_w, 18.0)
-            padding_top: 14.0
-            padding_bottom: v.env.bottom + 36.0
-            gap: 14.0
-        }) { v =>
-            draw_mf_add_card(s, ranked.len(), is_remote, mut v, look)
-            if !ranked.is_empty() {
+        if filtered.len() > 20 {
+            v.col("mf_top_wrap", native.Style {
+                padding_left: pad_l
+                padding_right: pad_r
+                padding_top: 14.0
+                gap: 12.0
+            }) { v =>
+                draw_mf_add_card(s, ranked.len(), is_remote, mut v, look)
                 draw_mf_filter_row(s.manage_feed_filter, ranked.clone(), mut v, look)
-            }
-            if !s.managed_feeds_error.is_empty() {
-                v.col("mf_err", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.35), radius: 16.0, padding: 16.0, gap: 10.0 }) { v =>
-                    v.text("me_t", s.managed_feeds_error, native.Style { font_size: 13.0, line_height: 19.0, color: look.read })
-                    if is_remote {
-                        v.button("mf_retry", "Retry", .RefreshManagedFeeds, native.Style { padding_y: 10.0, radius: 10.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+                if !s.managed_feeds_error.is_empty() {
+                    v.col("mf_err", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.35), radius: 16.0, padding: 16.0, gap: 10.0 }) { v =>
+                        v.text("me_t", s.managed_feeds_error, native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.read })
+                        if is_remote {
+                            v.button("mf_retry", "Retry", .RefreshManagedFeeds, native.Style { min_height: 44.0, radius: 10.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+                        }
                     }
                 }
             }
-            if s.loading_managed_feeds && ranked.is_empty() {
-                v.row("mf_loading", native.Style { padding: 28.0, justify: .Center, align: .Center, gap: 10.0 }) { v =>
-                    v.spinner("mf_spin", look.reader)
-                    v.text("mf_lt", "Loading subscriptions from ${source_label(s.config.feed_source)}…", native.Style { font_size: 14.0, color: look.muted })
+            v.feed("mf_feed_list", filtered.len(), { _ => 98.0 }, native.Style {
+                flex: 1.0
+                padding_left: pad_l
+                padding_right: pad_r
+                padding_top: 12.0
+                padding_bottom: v.env.bottom + v.env.keyboard + 36.0
+                gap: 10.0
+            }) { v, i =>
+                let item = filtered[i].clone()
+                draw_mf_virtual_row(item, mut v, look)
+            }
+        } else {
+            v.scroll("mf_scroll", native.Style {
+                padding_left: pad_l
+                padding_right: pad_r
+                padding_top: 14.0
+                padding_bottom: v.env.bottom + v.env.keyboard + 36.0
+                gap: 14.0
+            }) { v =>
+                draw_mf_add_card(s, ranked.len(), is_remote, mut v, look)
+                if !ranked.is_empty() {
+                    draw_mf_filter_row(s.manage_feed_filter, ranked.clone(), mut v, look)
                 }
-            } else if ranked.is_empty() {
-                v.col("mf_empty", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 22.0, gap: 8.0, align: .Center }) { v =>
-                    v.text("em_t", "No feeds yet", native.Style { font: .Serif, font_size: 20.0, weight: .Bold, color: look.ink })
-                    v.text("em_d", "Paste any RSS, Atom, or OPDS feed URL above to subscribe, or explore picks in Discover.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted, text_align: .Center })
+                if !s.managed_feeds_error.is_empty() {
+                    v.col("mf_err", native.Style { background: look.surface, border_width: 1.0, border_color: look.read.fade(0.35), radius: 16.0, padding: 16.0, gap: 10.0 }) { v =>
+                        v.text("me_t", s.managed_feeds_error, native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.read })
+                        if is_remote {
+                            v.button("mf_retry", "Retry", .RefreshManagedFeeds, native.Style { min_height: 44.0, radius: 10.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold })
+                        }
+                    }
                 }
-            } else {
-                draw_mf_tier_group("tier_ready", .ReadyToGo, s.manage_feed_filter, ranked.clone(), mut v, look)
-                draw_mf_tier_group("tier_keep", .MustKeep, s.manage_feed_filter, ranked.clone(), mut v, look)
-                draw_mf_tier_group("tier_fence", .OnTheFence, s.manage_feed_filter, ranked.clone(), mut v, look)
-                draw_mf_tier_group("tier_worth", .WorthKeeping, s.manage_feed_filter, ranked.clone(), mut v, look)
-                draw_mf_tier_group("tier_new", .NewOrQuiet, s.manage_feed_filter, ranked.clone(), mut v, look)
+                if s.loading_managed_feeds && ranked.is_empty() {
+                    v.row("mf_loading", native.Style { padding: 28.0, justify: .Center, align: .Center, gap: 10.0 }) { v =>
+                        v.spinner("mf_spin", look.reader)
+                        v.text("mf_lt", "Loading subscriptions from ${source_label(s.config.feed_source)}…", native.Style { font_size: scaled_font(v.env, 14.0), color: look.muted })
+                    }
+                } else if ranked.is_empty() {
+                    v.col("mf_empty", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 22.0, gap: 8.0, align: .Center }) { v =>
+                        v.text("em_t", "No feeds yet", native.Style { font: .Serif, font_size: scaled_font(v.env, 20.0), weight: .Bold, color: look.ink })
+                        v.text("em_d", "Paste any RSS, Atom, or OPDS feed URL above to subscribe, or explore picks in Discover.", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted, text_align: .Center })
+                    }
+                } else {
+                    draw_mf_tier_group("tier_ready", .ReadyToGo, s.manage_feed_filter, ranked.clone(), mut v, look)
+                    draw_mf_tier_group("tier_keep", .MustKeep, s.manage_feed_filter, ranked.clone(), mut v, look)
+                    draw_mf_tier_group("tier_fence", .OnTheFence, s.manage_feed_filter, ranked.clone(), mut v, look)
+                    draw_mf_tier_group("tier_worth", .WorthKeeping, s.manage_feed_filter, ranked.clone(), mut v, look)
+                    draw_mf_tier_group("tier_new", .NewOrQuiet, s.manage_feed_filter, ranked.clone(), mut v, look)
+                }
             }
         }
+    }
+}
+
+priv fn draw_mf_virtual_row(item: RankedFeed, mut v: native.View<Msg>, look: Look) {
+    let f = item.feed.clone()
+    let tint = feed_tier_tint(item.tier, look)
+    let triaged = item.liked + item.read + item.skipped
+    let sign = if item.score > 0 { "+" } else { "" }
+    let sc_txt = if triaged == 0 { "New" } else { "$sign${item.score}" }
+    let sc_tint = if item.score > 0 { look.save } else if item.score < 0 { look.read } else { look.muted }
+    let dom = if !f.feed_url.is_empty() { norm_domain(domain_of(f.feed_url)) } else { norm_domain(domain_of(f.site_url)) }
+    v.col("vrow", native.Style {
+        background: look.surface
+        border_width: 1.0
+        border_color: look.line
+        radius: 16.0
+        padding: 14.0
+        gap: 6.0
+    }) { v =>
+        v.row("rt", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
+            v.col("info", native.Style { flex: 1.0, shrink: 1.0, gap: 2.0 }) { v =>
+                v.lines("name", f.title, 1, native.Style { font_size: scaled_font(v.env, 15.0), weight: .Semibold, color: look.ink })
+                if !dom.is_empty() {
+                    v.lines("dom", "$dom · ${feed_tier_short_display(item.tier, look.hemo)}", 1, native.Style { font_size: 11.0, color: look.muted })
+                }
+            }
+            v.col("sc_pill", native.Style { shrink: 0.0, padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: sc_tint.fade(0.14) }) { v =>
+                v.text("sc", sc_txt, native.Style { font_size: 12.0, weight: .Bold, color: sc_tint, tabular: true })
+            }
+            v.button("rm", "Remove", .AskRemoveManagedFeed(f.id, f.remote_id.clone(), f.feed_url.clone(), f.title.clone()), native.Style {
+                shrink: 0.0
+                min_height: 44.0
+                padding_x: 12.0
+                radius: 10.0
+                background: look.read.fade(0.12)
+                color: look.read
+                font_size: 12.0
+                weight: .Semibold
+                press_opacity: 0.65
+            })
+        }
+        if triaged > 0 {
+            v.row("bar_bg", native.Style { height: 5.0, width_pct: 100.0, radius: 3.0, background: look.surface_alt, overflow: .Hidden }) { v =>
+                v.space("bar_fill", native.Style { height: 5.0, width_pct: item.engage_pct.to_f32(), radius: 3.0, background: tint })
+            }
+        }
+        v.text("why", item.reason, native.Style { font_size: 11.0, color: look.muted })
     }
 }
 
@@ -333,8 +427,10 @@ priv fn draw_mf_add_card(s: State, count: u64, is_remote: bool, mut v: native.Vi
             let src = source_label(s.config.feed_source)
             v.lines("mah_t", "$count feeds · $src", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 13.0, weight: .Semibold, color: look.muted, tabular: true })
             if is_remote {
-                v.row("mah_ref", native.Style { shrink: 0.0, padding_x: 10.0, padding_y: 5.0, radius: 9.0, background: look.surface_alt, align: .Center, gap: 6.0, press_opacity: 0.65 }) { v =>
+                v.row("mah_ref", native.Style { shrink: 0.0, min_height: 44.0, padding_x: 12.0, radius: 10.0, background: look.surface_alt, align: .Center, justify: .Center, gap: 6.0, press_opacity: 0.65 }) { v =>
                     v.on_press(.RefreshManagedFeeds)
+                    v.label("Refresh feed subscriptions")
+                    v.role(.Button)
                     if s.loading_managed_feeds {
                         v.spinner("mr_sp", look.muted)
                     } else {
@@ -399,15 +495,19 @@ priv fn draw_mf_filter_pill(key: str, label: str, target: FeedFilter, active: Fe
     let fg = if selected { if tint == look.ink { look.paper } else { native.WHITE } } else { tint }
     let border_c = if selected { tint } else { look.line }
     v.col(key, native.Style {
-        padding_x: 11.0
-        padding_y: 7.0
-        radius: 10.0
+        min_height: 44.0
+        padding_x: 14.0
+        justify: .Center
+        align: .Center
+        radius: 12.0
         background: bg
         border_width: 1.0
         border_color: border_c
         press_opacity: 0.7
     }) { v =>
         v.on_press(.SetManageFeedFilter(target))
+        v.label("Filter: $label")
+        v.role(.Button)
         v.text("lbl", label, native.Style { font_size: 12.0, weight: .Semibold, color: fg, tabular: true })
     }
 }
@@ -458,9 +558,9 @@ priv fn draw_mf_tier_group(key: str, tier: FeedTier, filter: FeedFilter, ranked:
                     }
                     v.button("rm", "Remove", .AskRemoveManagedFeed(f.id, f.remote_id.clone(), f.feed_url.clone(), f.title.clone()), native.Style {
                         shrink: 0.0
-                        padding_x: 10.0
-                        padding_y: 6.0
-                        radius: 9.0
+                        min_height: 44.0
+                        padding_x: 12.0
+                        radius: 10.0
                         background: look.read.fade(0.12)
                         color: look.read
                         font_size: 12.0

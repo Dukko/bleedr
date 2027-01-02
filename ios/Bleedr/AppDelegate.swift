@@ -14,8 +14,9 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
     var commands: [UIKeyCommand] = [
       makeKeyCommand(title: "Refresh Stack", input: "r", modifiers: .command, actionName: "refresh"),
       makeKeyCommand(title: "Stack", input: "1", modifiers: .command, actionName: "tab_stack"),
-      makeKeyCommand(title: "Insights", input: "2", modifiers: .command, actionName: "tab_insights"),
-      makeKeyCommand(title: "Settings", input: "3", modifiers: .command, actionName: "tab_settings")
+      makeKeyCommand(title: "Discover", input: "2", modifiers: .command, actionName: "tab_discover"),
+      makeKeyCommand(title: "Insights", input: "3", modifiers: .command, actionName: "tab_insights"),
+      makeKeyCommand(title: "Settings", input: "4", modifiers: .command, actionName: "tab_settings")
     ]
     if !Self.isEditingText() {
       commands.append(contentsOf: [
@@ -23,6 +24,7 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
         makeKeyCommand(title: "", input: "j", modifiers: [], actionName: "skip"),
         makeKeyCommand(title: "Save Article", input: UIKeyCommand.inputRightArrow, modifiers: [], actionName: "save"),
         makeKeyCommand(title: "", input: "k", modifiers: [], actionName: "save"),
+        makeKeyCommand(title: "Mark Read", input: "m", modifiers: [], actionName: "mark_read"),
         makeKeyCommand(title: "Expand Reader", input: "o", modifiers: [], actionName: "reader"),
         makeKeyCommand(title: "Close", input: UIKeyCommand.inputEscape, modifiers: [], actionName: "close"),
         makeKeyCommand(title: "Undo Swipe", input: "z", modifiers: .command, actionName: "undo")

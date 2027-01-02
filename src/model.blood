@@ -22,6 +22,9 @@ pub enum ReaderFont { Serif, Sans }
 pub enum TabPlace { Stack, Discover, Insights, Settings }
 
 @derive(Copy, Eq, std.Json)
+pub enum SettingsCategory { Connections, Reading, Notifications, Mindful, AiSync, Appearance }
+
+@derive(Copy, Eq, std.Json)
 pub enum FeedTier { ReadyToGo, MustKeep, OnTheFence, WorthKeeping, NewOrQuiet }
 
 @derive(Copy, Eq, std.Json)
@@ -830,12 +833,24 @@ pub struct Deck {
     pub throw_side: f32 = 1.0
 }
 
-@derive(std.Json)
+pub struct CachedSelectableGroup {
+    pub start_idx: u64 = 0
+    pub kind: str = ""
+    pub props_light: str = ""
+    pub props_dark: str = ""
+}
+
 pub struct CachedBlocks {
     pub entry_id: u64 = 0
     pub content_len: u64 = 0
     pub has_img: bool = false
     pub blocks: Vec<Block> = []
+    pub sel_key: str = ""
+    pub title_props_light: str = ""
+    pub title_props_dark: str = ""
+    pub meta_props_light: str = ""
+    pub meta_props_dark: str = ""
+    pub sel_groups: Vec<CachedSelectableGroup> = []
 }
 
 pub struct CachedAnalytics {
@@ -849,6 +864,7 @@ pub struct CachedAnalytics {
     pub noisy_feeds: Vec<NoisyFeed> = []
     pub recs: Vec<FeedRec> = []
     pub cited: Vec<CitedSource> = []
+    pub ranked_feeds: Vec<RankedFeed> = []
 }
 
 pub struct State {
@@ -1011,6 +1027,9 @@ pub struct State {
     pub mindful_session_reads: Vec<str> = []
     pub changelog_open: bool = false
     pub whats_new_open: bool = false
+    pub settings_cat: SettingsCategory = .Connections
+    pub settings_detail_open: bool = false
+    pub reader_aa_open: bool = false
 }
 
 @derive(Eq)
@@ -1214,6 +1233,12 @@ pub enum Msg {
     OpenWhatsNew
     DismissWhatsNew
     OpenChangelogFromSplash
+    SelectSettingsCategory(SettingsCategory)
+    CloseSettingsDetail
+    ToggleReaderAa
+    JumpToQueueEntry(u64)
+    AutoEngageInline(u64)
+    MarkReadTop
 }
 
 pub fn trim_slash(raw: str) -> str {

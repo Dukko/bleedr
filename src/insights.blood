@@ -31,7 +31,7 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
     let unsent = unreported_count(s.usage_log)
 
     let split = is_tablet_split(v.env)
-    let max_w: f32 = if split { 1040.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
+    let max_w: f32 = if split { 1080.0 } else if is_wide_screen(v.env) { 640.0 } else { 600.0 }
     v.stack("insights_nav") { v =>
         v.screen("insights_home", native.Screen { title: "Insights", large_title: true, background: look.paper }) { v =>
             v.scroll("insights_scroll", native.Style { padding_left: page_left(v.env, max_w, 18.0), padding_right: page_right(v.env, max_w, 18.0), padding_top: 12.0, padding_bottom: v.env.bottom + 88.0, gap: 14.0 }) { v =>
@@ -39,8 +39,10 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
                 if split {
                     v.row("ins_cols", native.Style { gap: 16.0, align: .Start }) { v =>
                         v.col("ins_left", native.Style { flex: 1.0, gap: 14.0 }) { v =>
-                            draw_export_card(s, unsent, mut v, look)
-                            draw_discover_cta_card(mut v, look)
+                            draw_export_card(s, unsent, feeds.clone(), mut v, look)
+                            if !s.config.show_discover_tab {
+                                draw_discover_cta_card(mut v, look)
+                            }
                             if !noisy.is_empty() {
                                 draw_noisy_feeds_card("ins_hygiene", s, noisy.clone(), mut v, look)
                             }
@@ -56,8 +58,10 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
                         }
                     }
                 } else {
-                    draw_export_card(s, unsent, mut v, look)
-                    draw_discover_cta_card(mut v, look)
+                    draw_export_card(s, unsent, feeds.clone(), mut v, look)
+                    if !s.config.show_discover_tab {
+                        draw_discover_cta_card(mut v, look)
+                    }
                     if !noisy.is_empty() {
                         draw_noisy_feeds_card("ins_hygiene", s, noisy.clone(), mut v, look)
                     }
@@ -76,9 +80,9 @@ pub fn draw_insights_screen(s: State, mut v: native.View<Msg>, look: Look) {
 
 priv fn draw_discover_cta_card(mut v: native.View<Msg>, look: Look) {
     v.col("disc_cta", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
-        v.text("dc_t", "Discover From Your Taste", native.Style { font_size: 16.0, weight: .Bold, color: look.ink })
-        v.text("dc_d", "Explore recommended blogs, indie feeds cited in articles you read, and picks from your AI agents.", native.Style { font_size: 13.0, line_height: 19.0, color: look.muted })
-        v.button("open_disc_btn", "Explore Recommended Feeds", .OpenDiscover, native.Style { padding_y: 12.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: 14.0, weight: .Semibold, press_scale: 0.97 })
+        v.text("dc_t", "Discover From Your Taste", native.Style { font_size: scaled_font(v.env, 16.0), weight: .Bold, color: look.ink })
+        v.text("dc_d", "Explore recommended blogs, indie feeds cited in articles you read, and picks from your AI agents.", native.Style { font_size: scaled_font(v.env, 13.0), line_height: scaled_lh(v.env, 13.0, 1.46), color: look.muted })
+        v.button("open_disc_btn", "Explore Recommended Feeds", .OpenDiscover, native.Style { min_height: 44.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
     }
 }
 
@@ -92,33 +96,48 @@ priv fn draw_summary_grid(total: u64, saved_n: u64, read_n: u64, skipped_n: u64,
 }
 
 priv fn kpi_box(key: str, label: str, value: str, tint: native.Color, mut v: native.View<Msg>, look: Look) {
-    v.col(key, native.Style { flex: 1.0, background: look.surface, border_width: 1.0, border_color: look.line, radius: 16.0, padding_y: 14.0, align: .Center, gap: 4.0 }) { v =>
-        v.text("val", value, native.Style { font_size: 22.0, weight: .Bold, color: tint, tabular: true })
-        v.lines("lbl", label, 1, native.Style { font_size: 10.0, weight: .Medium, color: look.muted })
+    v.col(key, native.Style { flex: 1.0, background: look.surface, border_width: 1.0, border_color: look.line, radius: 16.0, padding_y: 14.0, padding_x: 6.0, align: .Center, gap: 4.0 }) { v =>
+        v.text("val", value, native.Style { font_size: scaled_font(v.env, 22.0), weight: .Bold, color: tint, tabular: true })
+        v.lines("lbl", label, 1, native.Style { font_size: 12.0, weight: .Medium, color: look.muted })
     }
 }
 
-priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: Look) {
+priv fn draw_export_card(s: State, unsent: u64, feeds: Vec<FeedStat>, mut v: native.View<Msg>, look: Look) {
     v.col("export_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("ex_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("ex_title", "AI Agent Taste Profile", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 17.0, weight: .Bold, color: look.ink })
+            v.lines("ex_title", "AI Agent Taste Profile", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 17.0), weight: .Bold, color: look.ink })
             if !s.pro_unlocked {
-                v.col("pro_badge", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.read.fade(0.16) }) { v =>
-                    v.text("pb", "PRO · ${s.pro_price}", native.Style { font_size: 11.0, weight: .Bold, color: look.read })
+                v.col("pro_badge", native.Style { shrink: 0.0, padding_x: 8.0, padding_y: 3.0, radius: 8.0, background: look.pro.fade(0.14) }) { v =>
+                    v.text("pb", "Bleedr AI · ${s.pro_price}", native.Style { font_size: 11.0, weight: .Bold, color: look.pro })
                 }
             }
         }
-        v.text("ex_desc", "Export your swipe & reading signals (skips, verified ≥25% reads, and saves) as Markdown or raw JSONL.", native.Style { font_size: 14.0, line_height: 20.0, color: look.muted })
+        v.text("ex_desc", "Export your swipe & reading signals (skips, verified ≥25% reads, and saves) as Markdown or raw JSONL.", native.Style { font_size: scaled_font(v.env, 14.0), line_height: scaled_lh(v.env, 14.0, 1.44), color: look.muted })
+        v.col("ex_preview", native.Style { padding: 12.0, radius: 12.0, background: look.surface_alt, border_width: 1.0, border_color: look.line, gap: 3.0 }) { v =>
+            v.text("ep_hdr", if feeds.is_empty() { "# Sample Taste Export" } else { "# Top Feed Affinity" }, native.Style { font: .Mono, font_size: 11.0, weight: .Bold, color: look.muted })
+            if feeds.is_empty() {
+                v.text("ep_l1", "+9  Systems Weekly (3 saved)", native.Style { font: .Mono, font_size: 11.0, color: look.ink })
+                v.text("ep_l2", "+5  Interconnected (2 read)", native.Style { font: .Mono, font_size: 11.0, color: look.ink })
+                v.text("ep_l3", "-2  Noisy Digest (skipped)", native.Style { font: .Mono, font_size: 11.0, color: look.muted })
+            } else {
+                let lim: u64 = if feeds.len() < 3 { feeds.len() } else { 3 }
+                for pi in 0..lim {
+                    let pf = feeds[pi].clone()
+                    let sign = if pf.score > 0 { "+" } else { "" }
+                    v.lines("ep_f_$pi", "$sign${pf.score}  ${pf.feed_title} (${pf.liked} saved, ${pf.read} read)", 1, native.Style { font: .Mono, font_size: 11.0, color: look.ink })
+                }
+            }
+        }
         v.row("ex_btns", native.Style { gap: 10.0, align: .Stretch }) { v =>
             let md_lbl = if s.pro_unlocked { "Share Markdown" } else { "Unlock Markdown" }
             let jl_lbl = if s.pro_unlocked { "Share JSONL" } else { "Unlock JSONL" }
-            v.button("exp_md", md_lbl, .ExportTasteMarkdown, native.Style { flex: 1.0, padding_x: 8.0, padding_y: 13.0, radius: 12.0, background: if s.pro_unlocked { look.reader } else { look.read }, color: native.WHITE, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
-            v.button("exp_jl", jl_lbl, .ExportUsageJson, native.Style { flex: 1.0, padding_x: 8.0, padding_y: 13.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: 13.0, weight: .Semibold, press_scale: 0.97 })
+            v.button("exp_md", md_lbl, .ExportTasteMarkdown, native.Style { flex: 1.0, min_height: 44.0, padding_x: 10.0, radius: 12.0, background: if s.pro_unlocked { look.reader } else { look.pro }, color: native.WHITE, font_size: scaled_font(v.env, 13.0), weight: .Semibold, press_scale: 0.97 })
+            v.button("exp_jl", jl_lbl, .ExportUsageJson, native.Style { flex: 1.0, min_height: 44.0, padding_x: 10.0, radius: 12.0, background: look.surface_alt, color: look.ink, font_size: scaled_font(v.env, 13.0), weight: .Semibold, press_scale: 0.97 })
         }
         v.row("sync_row", native.Style { justify: .Between, align: .Center, padding_top: 8.0, border_top: 1.0, border_color: look.line, gap: 8.0 }) { v =>
             let mcp_allowed = s.config.telemetry_allowed(s.pro_unlocked)
             let status_txt = if !mcp_allowed {
-                "Unlock Bleedr Cloud MCP, or use Self-Hosted free in Settings"
+                "Self-hosted MCP stays free in Settings"
             } else if s.config.telemetry_ready() {
                 if unsent == 0 { "All events synced to MCP" } else { "$unsent events queued to send" }
             } else {
@@ -126,12 +145,12 @@ priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: L
             }
             v.text("syn_lbl", status_txt, native.Style { flex: 1.0, shrink: 1.0, font_size: 12.0, color: look.muted })
             if !mcp_allowed {
-                v.button("unlock_btn", "Unlock", .OpenPaywall, native.Style { shrink: 0.0, padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.read.fade(0.16), color: look.read, font_size: 12.0, weight: .Bold })
+                v.button("unlock_btn", "Unlock", .OpenPaywall, native.Style { shrink: 0.0, min_height: 44.0, padding_x: 14.0, radius: 12.0, background: look.pro.fade(0.14), color: look.pro, font_size: scaled_font(v.env, 13.0), weight: .Bold })
             } else if s.config.telemetry_ready() {
                 v.row("syn_btns", native.Style { gap: 6.0, shrink: 0.0 }) { v =>
-                    v.button("copy_mcp_btn", "Copy MCP", .CopyMcpUrl, native.Style { padding_x: 10.0, padding_y: 6.0, radius: 10.0, background: look.reader.fade(0.16), color: look.reader, font_size: 12.0, weight: .Bold })
+                    v.button("copy_mcp_btn", "Copy MCP", .CopyMcpUrl, native.Style { min_height: 44.0, padding_x: 12.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: 12.0, weight: .Bold })
                     if unsent > 0 {
-                        v.button("flush_btn", "Sync Now", .FlushUsage, native.Style { padding_x: 12.0, padding_y: 6.0, radius: 10.0, background: look.save.fade(0.16), color: look.save, font_size: 12.0, weight: .Bold })
+                        v.button("flush_btn", "Sync Now", .FlushUsage, native.Style { min_height: 44.0, padding_x: 12.0, radius: 12.0, background: look.save.fade(0.14), color: look.save, font_size: 12.0, weight: .Bold })
                     }
                 }
             }
@@ -142,8 +161,8 @@ priv fn draw_export_card(s: State, unsent: u64, mut v: native.View<Msg>, look: L
 priv fn draw_feed_affinity(feeds: Vec<FeedStat>, mut v: native.View<Msg>, look: Look) {
     v.col("feeds_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("fc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("fc_title", "Feed Affinity", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 17.0, weight: .Bold, color: look.ink })
-            v.button("ins_manage_feeds", "Manage", .OpenManageFeeds, native.Style { shrink: 0.0, padding_x: 11.0, padding_y: 6.0, radius: 9.0, background: look.reader.fade(0.14), color: look.reader, font_size: 12.0, weight: .Semibold, press_opacity: 0.65 })
+            v.lines("fc_title", "Feed Affinity", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 17.0), weight: .Bold, color: look.ink })
+            v.button("ins_manage_feeds", "Manage", .OpenManageFeeds, native.Style { shrink: 0.0, min_height: 44.0, padding_x: 14.0, radius: 12.0, background: look.reader.fade(0.14), color: look.reader, font_size: scaled_font(v.env, 13.0), weight: .Semibold, press_opacity: 0.65 })
         }
         let limit: u64 = if feeds.len() < 8 { feeds.len() } else { 8 }
         for i in 0..limit {
@@ -154,8 +173,8 @@ priv fn draw_feed_affinity(feeds: Vec<FeedStat>, mut v: native.View<Msg>, look: 
             let sign = if f.score > 0 { "+" } else { "" }
             v.col("fd_$i", native.Style { gap: 5.0 }) { v =>
                 v.row("fd_top", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-                    v.lines("fd_name", f.feed_title, 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 14.0, weight: .Semibold, color: look.ink })
-                    v.text("fd_sc", "$sign${f.score}", native.Style { shrink: 0.0, font_size: 13.0, weight: .Bold, color: tint, tabular: true })
+                    v.lines("fd_name", f.feed_title, 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 14.0), weight: .Semibold, color: look.ink })
+                    v.text("fd_sc", "$sign${f.score}", native.Style { shrink: 0.0, font_size: scaled_font(v.env, 13.0), weight: .Bold, color: tint, tabular: true })
                 }
                 v.row("bar_bg", native.Style { height: 7.0, width_pct: 100.0, radius: 4.0, background: look.surface_alt, overflow: .Hidden }) { v =>
                     v.space("bar_fill", native.Style { height: 7.0, width_pct: pos_pct, radius: 4.0, background: tint })
@@ -172,7 +191,7 @@ priv fn draw_feed_affinity(feeds: Vec<FeedStat>, mut v: native.View<Msg>, look: 
 
 priv fn draw_tag_signals(tags: Vec<(str, i64)>, mut v: native.View<Msg>, look: Look) {
     v.col("tags_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 10.0 }) { v =>
-        v.text("tg_title", "Topic Signals", native.Style { font_size: 17.0, weight: .Bold, color: look.ink })
+        v.text("tg_title", "Topic Signals", native.Style { font_size: scaled_font(v.env, 17.0), weight: .Bold, color: look.ink })
         v.row("tg_wrap", native.Style { gap: 8.0, wrap: true }) { v =>
             let limit: u64 = if tags.len() < 16 { tags.len() } else { 16 }
             for i in 0..limit {
@@ -180,7 +199,7 @@ priv fn draw_tag_signals(tags: Vec<(str, i64)>, mut v: native.View<Msg>, look: L
                 let tint = if score > 0 { look.save } else if score < 0 { look.read } else { look.muted }
                 let sign = if score > 0 { "+" } else { "" }
                 v.col("tg_$i", native.Style { padding_x: 10.0, padding_y: 6.0, radius: 10.0, background: tint.fade(0.14) }) { v =>
-                    v.text("tl", "#${tags[i].0} $sign$score", native.Style { font_size: 12.0, weight: .Semibold, color: tint })
+                    v.text("tl", "#${tags[i].0} $sign$score", native.Style { font_size: 12.0, weight: .Semibold, color: tint, tabular: true })
                 }
             }
         }
@@ -190,13 +209,14 @@ priv fn draw_tag_signals(tags: Vec<(str, i64)>, mut v: native.View<Msg>, look: L
 priv fn draw_recent_events(events: Vec<UsageEvent>, mut v: native.View<Msg>, look: Look) {
     v.col("recent_card", native.Style { background: look.surface, border_width: 1.0, border_color: look.line, radius: 20.0, padding: 18.0, gap: 12.0 }) { v =>
         v.row("rc_head", native.Style { justify: .Between, align: .Center, gap: 8.0 }) { v =>
-            v.lines("rc_title", "Recent Activity", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: 17.0, weight: .Bold, color: look.ink })
+            v.lines("rc_title", "Recent Activity", 1, native.Style { flex: 1.0, shrink: 1.0, font_size: scaled_font(v.env, 17.0), weight: .Bold, color: look.ink })
             if !events.is_empty() {
-                v.button("clear_log", "Clear", .AskClearUsage, native.Style { shrink: 0.0, font_size: 13.0, weight: .Semibold, color: look.read })
+                v.button("clear_log", "Clear", .AskClearUsage, native.Style { shrink: 0.0, min_height: 44.0, padding_x: 12.0, font_size: scaled_font(v.env, 13.0), weight: .Semibold, color: look.read })
             }
         }
         if events.is_empty() {
-            v.text("rc_empty", "Connect Miniflux and swipe real articles to build your taste profile (demo swipes aren't logged).", native.Style { font_size: 14.0, color: look.muted })
+            v.text("rc_empty", "Connect a feed source and swipe real articles to build your taste profile (demo swipes aren't logged).", native.Style { font_size: scaled_font(v.env, 14.0), line_height: scaled_lh(v.env, 14.0, 1.44), color: look.muted })
+            v.button("ins_setup_feeds", "Set Up Feeds", .ShowTab(.Settings), native.Style { min_height: 44.0, radius: 12.0, background: look.ink, color: look.paper, font_size: scaled_font(v.env, 14.0), weight: .Semibold, press_scale: 0.97 })
         } else {
             let shown: u64 = 0
             let i = events.len()
@@ -205,11 +225,11 @@ priv fn draw_recent_events(events: Vec<UsageEvent>, mut v: native.View<Msg>, loo
                 let ev = events[i].clone()
                 let tint = if is_save_action(ev.action) { look.save } else if is_read_action(ev.action) { look.reader } else if is_skip_action(ev.action) { look.read } else { look.muted }
                 v.row("ev_$i", native.Style { gap: 10.0, align: .Center, padding_y: 4.0 }) { v =>
-                    v.col("ev_pill", native.Style { width: 82.0, padding_y: 4.0, radius: 8.0, background: tint.fade(0.14), align: .Center }) { v =>
-                        v.text("ev_act", action_display(ev.action, look.hemo), native.Style { font_size: 10.0, weight: .Bold, color: tint })
+                    v.col("ev_pill", native.Style { width: 88.0, padding_y: 5.0, radius: 8.0, background: tint.fade(0.14), align: .Center }) { v =>
+                        v.text("ev_act", action_display(ev.action, look.hemo), native.Style { font_size: 11.0, weight: .Bold, color: tint })
                     }
                     v.col("ev_info", native.Style { flex: 1.0, gap: 2.0 }) { v =>
-                        v.lines("ev_t", ev.title, 1, native.Style { font_size: 13.0, weight: .Semibold, color: look.ink })
+                        v.lines("ev_t", ev.title, 1, native.Style { font_size: scaled_font(v.env, 13.0), weight: .Semibold, color: look.ink })
                         let pct_s = if ev.read_pct > 0 { " · ${ev.read_pct}%" } else { "" }
                         let dur = if ev.dwell_ms > 0 && ev.read_pct > 0 { " (${format_duration_short(ev.dwell_ms)})" } else { "" }
                         v.text("ev_f", "${ev.feed_title}$pct_s$dur", native.Style { font_size: 11.0, color: look.muted })

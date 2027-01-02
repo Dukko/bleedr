@@ -4,6 +4,19 @@ All notable changes to Bleedr (iOS/iPadOS app, Blood source, Cloudflare Worker M
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with SemVer lockstep versioning across the app and MCP server (`1.0.x` patch bumps during TestFlight pre-launch, with monotonically increasing iOS build numbers).
 
+## [1.0.14] - 2027-01-01 (Build 24)
+
+### Changed
+- **iPad Stack & Split-View Redesign:** Replaced the duplicate side-by-side article & 7-button dual dock on iPad with a compact active card, single unified 4-button triage dock (`Undo`, `Skip`, `Read`, `Save`), and scrollable **Up Next** queue. Raised the split-view threshold to `960pt` (`340–380pt` queue rail) so 11" portrait iPads no longer squeeze the reader, auto-engaged inline dwell tracking after 1.5s, centered inline prose at `640pt`, and moved iPad toasts below the screen away from the top floating tab bar.
+- **Settings Redesign (iPhone & iPad):** Replaced the 11-card Settings wall with an iOS Inset-Grouped navigation list on iPhone (with inline `Save & Load Stack` and `Test Connections` right inside **Feed & Save**) and a native split-view sidebar on iPad. Consolidated the duplicate stacked `$1.99` buttons into a single calm **Bleedr AI & MCP Sync** card.
+- **Reader Chrome Cleanup:** Collapsed 4 stacked chrome bands into 1 native nav bar (`Aa` button opens a collapsible toolbar drawer), a whisper-thin 3pt hairline progress bar, and a non-overlapping bottom action bar so prose never bleeds underneath buttons.
+- **Discover & Insights Balance:** Upgraded iPad **Discover** to a balanced 2-column editorial grid with a compact horizontal topic-chip strip, inline match text, and a slim single-row empty **Cited Sources** bar. Added a live Markdown taste-profile preview snippet and guided **Set Up Feeds** empty state in **Insights**, hiding the redundant Discover CTA when the Discover tab is enabled.
+- **Brand/Pro Accent & AA Contrast:** Separated Bleedr AI/Pro CTAs (`#E55A1F` light / `#FF6B2B` dark) from destructive red (`#DC2626`), darkened light-mode amber (`#B45309`) and muted ink (`#575D69`) for AA contrast, removed the paywall eyebrow pill, and balanced hero-less iPhone deck cards with richer serif excerpts.
+
+### Added
+- **Dynamic Type, Reduce Motion & Accessibility:** Wired `font_scale` across UI views and enabled `adjustsFontForContentSizeCategory` + `UIFontMetrics` in native `BleedrSelectableTextView`; lifted all 9–10pt labels to ≥11pt; honored `reduce_motion` across card spring drags, rotation, depth scale, and throws; raised interactive touch targets to ≥44×44pt; added VoiceOver labels and roles on custom controls; added `+ v.env.keyboard` scroll padding on all form screens; and added native SF Symbols (`BleedrStore.Symbol`).
+- **Keyboard Shortcuts & Caching:** Aligned iPad Magic Keyboard shortcuts (`⌘1` Stack, `⌘2` Discover, `⌘3` Insights, `⌘4` Settings, `M` Mark Read) and extended `Esc` to dismiss all sheets, previews, and the `Aa` drawer. Cached `rank_managed_feeds` in analytics, virtualized >20-feed lists in **Manage Feeds** with `v.feed`, and pre-encoded/cached `SelectableText` JSON payloads so 1s reader ticks stay zero-allocation.
+
 ## [1.0.13] - 2027-01-01 (Build 23)
 
 ### Changed

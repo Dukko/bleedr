@@ -661,7 +661,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if new_reading_time > 0 { s.reader_entry.reading_time = new_reading_time }
                 prepare_entry(mut s.reader_entry, proxy_base)
                 s.reader_est_ms = estimate_read_ms_with_wpm(s.reader_entry, s.config.reader_wpm)
-                sync_cached_blocks(mut s.reader_cache, s.reader_entry, proxy_base)
+                sync_cached_blocks(mut s.reader_cache, s.reader_entry, s.config)
             }
             for i in 0..s.entries.len() {
                 if s.entries[i].id == id {
@@ -686,6 +686,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if s.config.reader_size > 14.0 {
                 s.config.reader_size -= 1.0
                 cmds.save("bleedr_config", std.json.encode(s.config))
+                if s.reader_open { sync_selectable_cache(mut s.reader_cache, s.reader_entry, s.config) }
+                if s.deck.top < s.entries.len() { sync_selectable_cache(mut s.inline_cache, s.entries[s.deck.top].clone(), s.config) }
             }
             if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() {
                 engage_inline_for_top(mut s, cmds.time())
@@ -695,6 +697,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             if s.config.reader_size < 26.0 {
                 s.config.reader_size += 1.0
                 cmds.save("bleedr_config", std.json.encode(s.config))
+                if s.reader_open { sync_selectable_cache(mut s.reader_cache, s.reader_entry, s.config) }
+                if s.deck.top < s.entries.len() { sync_selectable_cache(mut s.inline_cache, s.entries[s.deck.top].clone(), s.config) }
             }
             if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() {
                 engage_inline_for_top(mut s, cmds.time())
@@ -703,6 +707,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .ToggleFont => {
             s.config.reader_font = if s.config.reader_font is .Serif { .Sans } else { .Serif }
             cmds.save("bleedr_config", std.json.encode(s.config))
+            if s.reader_open { sync_selectable_cache(mut s.reader_cache, s.reader_entry, s.config) }
+            if s.deck.top < s.entries.len() { sync_selectable_cache(mut s.inline_cache, s.entries[s.deck.top].clone(), s.config) }
             if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() {
                 engage_inline_for_top(mut s, cmds.time())
             }
@@ -747,6 +753,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if !s.config.local_feeds.contains(url) {
                     s.config.local_feeds.push(url)
                     save_credentials_config(mut s, mut cmds)
+                    refresh_analytics(mut s, cmds.time())
                 }
                 s.new_feed_input = ""
                 show_toast(mut s, "Feed added")
@@ -762,6 +769,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 }
                 s.config.local_feeds = move next
                 save_credentials_config(mut s, mut cmds)
+                refresh_analytics(mut s, cmds.time())
             }
         }
         .SetOpmlInput(text) => { s.opml_input = move text }
@@ -776,6 +784,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             }
             s.opml_input = ""
             save_credentials_config(mut s, mut cmds)
+            refresh_analytics(mut s, cmds.time())
             show_toast(mut s, if added > 0 { "Imported $added OPML feeds" } else { "No new xmlUrl entries found" })
         }
         .AddStarterFeeds => {
@@ -784,6 +793,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 if !s.config.local_feeds.contains(u) { s.config.local_feeds.push(u.clone()) }
             }
             save_credentials_config(mut s, mut cmds)
+            refresh_analytics(mut s, cmds.time())
             show_toast(mut s, "Added starter OPDS & RSS feeds")
         }
         .SetSaveMode(mode) => {
@@ -1554,6 +1564,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         }
         .OpenManageFeeds => {
             pause_inline_reader(mut s, cmds.time())
+            refresh_analytics(mut s, cmds.time())
             open_manage_feeds(mut s)
         }
         .CloseManageFeeds => {
@@ -1587,6 +1598,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.managed_feeds = move parsed
             s.managed_feeds_loaded = true
             s.managed_feeds_error = ""
+            refresh_analytics(mut s, cmds.time())
         }
         .SetManageFeedInput(text) => {
             s.manage_feed_input = move text
@@ -1627,6 +1639,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                     })
                 }
             }
+            refresh_analytics(mut s, cmds.time())
         }
         .SetManageFeedFilter(filter) => {
             s.manage_feed_filter = filter
@@ -1654,6 +1667,7 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
             s.pending_remove_feed = ManagedFeed {}
             if target.title.is_empty() && target.feed_url.is_empty() && target.id == 0 { return }
             handle_unsubscribe_feed(mut s, mut cmds, target)
+            refresh_analytics(mut s, cmds.time())
         }
         .ToggleIcloudSync(on) => {
             s.config.icloud_sync_enabled = on
@@ -1784,6 +1798,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
         .ToggleHemoMode(on) => {
             s.config.hemo_mode = on
             cmds.save("bleedr_config", std.json.encode(s.config))
+            if s.reader_open { sync_selectable_cache(mut s.reader_cache, s.reader_entry, s.config) }
+            if s.deck.top < s.entries.len() { sync_selectable_cache(mut s.inline_cache, s.entries[s.deck.top].clone(), s.config) }
             show_toast(mut s, if on { "Hemo Mode enabled" } else { "Classic Paper restored" })
             cmds.haptic(.Success)
         }
@@ -1813,6 +1829,60 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
                 s.config.last_seen_version = APP_VERSION
                 cmds.save("bleedr_config", std.json.encode(s.config))
             }
+        }
+        .SelectSettingsCategory(cat) => {
+            s.settings_cat = cat
+            s.settings_detail_open = true
+            s.feed_picker_open = false
+            s.save_picker_open = false
+        }
+        .CloseSettingsDetail => {
+            s.settings_detail_open = false
+            s.feed_picker_open = false
+            s.save_picker_open = false
+        }
+        .ToggleReaderAa => {
+            s.reader_aa_open = !s.reader_aa_open
+            cmds.animate()
+        }
+        .AutoEngageInline(id) => {
+            if !s.reader_open && s.place is .Stack && s.deck.top < s.entries.len() && s.entries[s.deck.top].id == id && !s.inline_engaged {
+                engage_inline_for_top(mut s, cmds.time())
+            }
+        }
+        .JumpToQueueEntry(idx) => {
+            if idx > s.deck.top && idx < s.entries.len() {
+                let picked = s.entries[idx].clone()
+                let k = idx
+                while k > s.deck.top {
+                    s.entries[k] = s.entries[k - 1].clone()
+                    k -= 1
+                }
+                s.entries[s.deck.top] = move picked
+                s.deck.x = native.Hand {}
+                s.deck.y = native.Hand {}
+                s.deck.drag_x = 0.0
+                s.deck.drag_y = 0.0
+                s.deck.dragging = false
+                s.deck.has_thrown = false
+                reset_inline_reader(mut s)
+                sync_inline_blocks(mut s)
+                s.card_shown_at = cmds.time()
+                cmds.haptic(.Select)
+            }
+        }
+        .MarkReadTop => {
+            if s.deck.top >= s.entries.len() { return }
+            let top_id = s.entries[s.deck.top].id
+            if s.inline_engaged && s.inline_entry_id == top_id {
+                let read_ms = active_inline_read_ms(s, cmds.time())
+                let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+                if pct >= 25 {
+                    inline_mark_read(mut s, mut cmds)
+                    return
+                }
+            }
+            inline_confirm_read(mut s, mut cmds)
         }
     }
 }
@@ -1850,29 +1920,120 @@ priv fn rebuild_deck_entries(mut s: State, now: i64, reset_deck: bool) {
     sync_inline_blocks(mut s)
 }
 
-priv fn sync_cached_blocks(mut cache: CachedBlocks, entry: Entry, proxy_base: str) {
-    if cache.entry_id == entry.id && cache.content_len == entry.content.len() && (!cache.blocks.is_empty() || entry.content.trim().is_empty()) {
-        return
+priv fn sync_cached_blocks(mut cache: CachedBlocks, entry: Entry, cfg: Config) {
+    let proxy_base = media_proxy_base(cfg)
+    if cache.entry_id != entry.id || cache.content_len != entry.content.len() || (cache.blocks.is_empty() && !entry.content.trim().is_empty()) {
+        let blocks = parse_blocks_for_entry(entry.content, entry.url, proxy_base)
+        let has_img = false
+        for b in blocks {
+            if b.kind is .Image {
+                has_img = true
+                break
+            }
+        }
+        cache.entry_id = entry.id
+        cache.content_len = entry.content.len()
+        cache.has_img = has_img
+        cache.blocks = move blocks
+        cache.sel_key = ""
     }
-    let blocks = parse_blocks_for_entry(entry.content, entry.url, proxy_base)
-    let has_img = false
-    for b in blocks {
-        if b.kind is .Image {
-            has_img = true
-            break
+    sync_selectable_cache(mut cache, entry, cfg)
+}
+
+priv fn sync_selectable_cache(mut cache: CachedBlocks, entry: Entry, cfg: Config) {
+    let font_name: str = if cfg.reader_font is .Serif { "serif" } else { "sans" }
+    let key = "$font_name:${cfg.reader_size.to_u64()}:${cfg.hemo_mode}"
+    if cache.sel_key == key && !cache.title_props_light.is_empty() { return }
+    let light = Look.of_mode(false, cfg.hemo_mode)
+    let dark = Look.of_mode(true, cfg.hemo_mode)
+    let title_blk: Vec<SelectableBlockDto> = [SelectableBlockDto { kind: "title", runs: [SelectableRunDto { text: entry.title.clone(), url: "" }] }]
+    cache.title_props_light = encode_selectable_props("serif", 26.0, light.ink, light.muted, light.reader, title_blk.clone())
+    cache.title_props_dark = encode_selectable_props("serif", 26.0, dark.ink, dark.muted, dark.reader, title_blk)
+    let meta = reader_meta(entry, cfg.reader_wpm)
+    if !meta.is_empty() {
+        let meta_blk: Vec<SelectableBlockDto> = [SelectableBlockDto { kind: "meta", runs: [SelectableRunDto { text: meta, url: "" }] }]
+        cache.meta_props_light = encode_selectable_props("sans", 13.0, light.ink, light.muted, light.reader, meta_blk.clone())
+        cache.meta_props_dark = encode_selectable_props("sans", 13.0, dark.ink, dark.muted, dark.reader, meta_blk)
+    } else {
+        cache.meta_props_light = ""
+        cache.meta_props_dark = ""
+    }
+    let groups: Vec<CachedSelectableGroup> = []
+    let grouped: Vec<SelectableBlockDto> = []
+    let group_start: u64 = 0
+    for bi in 0..cache.blocks.len() {
+        let b = cache.blocks[bi].clone()
+        match b.kind {
+            .Heading | .Paragraph | .Bullet => {
+                if grouped.is_empty() { group_start = bi }
+                grouped.push(block_to_dto(b))
+            }
+            .Quote => {
+                if !grouped.is_empty() {
+                    groups.push(CachedSelectableGroup {
+                        start_idx: group_start
+                        kind: "group"
+                        props_light: encode_selectable_props(font_name, cfg.reader_size, light.ink, light.muted, light.reader, grouped.clone())
+                        props_dark: encode_selectable_props(font_name, cfg.reader_size, dark.ink, dark.muted, dark.reader, grouped)
+                    })
+                    grouped = []
+                }
+                let q_dto: Vec<SelectableBlockDto> = [block_to_dto(b)]
+                groups.push(CachedSelectableGroup {
+                    start_idx: bi
+                    kind: "quote"
+                    props_light: encode_selectable_props(font_name, cfg.reader_size, light.ink, light.muted, light.reader, q_dto.clone())
+                    props_dark: encode_selectable_props(font_name, cfg.reader_size, dark.ink, dark.muted, dark.reader, q_dto)
+                })
+            }
+            .Code => {
+                if !grouped.is_empty() {
+                    groups.push(CachedSelectableGroup {
+                        start_idx: group_start
+                        kind: "group"
+                        props_light: encode_selectable_props(font_name, cfg.reader_size, light.ink, light.muted, light.reader, grouped.clone())
+                        props_dark: encode_selectable_props(font_name, cfg.reader_size, dark.ink, dark.muted, dark.reader, grouped)
+                    })
+                    grouped = []
+                }
+                let c_dto: Vec<SelectableBlockDto> = [block_to_dto(b)]
+                groups.push(CachedSelectableGroup {
+                    start_idx: bi
+                    kind: "code"
+                    props_light: encode_selectable_props("mono", 13.0, light.ink, light.muted, light.reader, c_dto.clone())
+                    props_dark: encode_selectable_props("mono", 13.0, dark.ink, dark.muted, dark.reader, c_dto)
+                })
+            }
+            .Image | .Rule => {
+                if !grouped.is_empty() {
+                    groups.push(CachedSelectableGroup {
+                        start_idx: group_start
+                        kind: "group"
+                        props_light: encode_selectable_props(font_name, cfg.reader_size, light.ink, light.muted, light.reader, grouped.clone())
+                        props_dark: encode_selectable_props(font_name, cfg.reader_size, dark.ink, dark.muted, dark.reader, grouped)
+                    })
+                    grouped = []
+                }
+                groups.push(CachedSelectableGroup { start_idx: bi, kind: "raw" })
+            }
         }
     }
-    cache.entry_id = entry.id
-    cache.content_len = entry.content.len()
-    cache.has_img = has_img
-    cache.blocks = move blocks
+    if !grouped.is_empty() {
+        groups.push(CachedSelectableGroup {
+            start_idx: group_start
+            kind: "group"
+            props_light: encode_selectable_props(font_name, cfg.reader_size, light.ink, light.muted, light.reader, grouped.clone())
+            props_dark: encode_selectable_props(font_name, cfg.reader_size, dark.ink, dark.muted, dark.reader, grouped)
+        })
+    }
+    cache.sel_groups = move groups
+    cache.sel_key = move key
 }
 
 priv fn sync_inline_blocks(mut s: State) {
     if s.deck.top < s.entries.len() {
         let entry = s.entries[s.deck.top].clone()
-        let proxy_base = media_proxy_base(s.config)
-        sync_cached_blocks(mut s.inline_cache, entry, proxy_base)
+        sync_cached_blocks(mut s.inline_cache, entry, s.config)
     } else {
         s.inline_cache = CachedBlocks {}
     }
@@ -2319,6 +2480,7 @@ priv fn extract_touch_xy(body: str) -> (bool, f32, f32) {
 
 priv fn reset_reader(mut s: State) {
     s.reader_open = false
+    s.reader_aa_open = false
     s.reader_accum_ms = 0
     s.reader_resumed_at = 0
     s.fetching_full_id = 0
@@ -2553,8 +2715,20 @@ priv fn handle_key_command(mut s: State, mut cmds: native.Cmds<Msg>, ok: bool, b
             s.paywall_open = false
             s.iap_error = ""
             s.iap_notice = ""
+        } else if s.preview_open {
+            s.preview_open = false
+            s.preview_loading = false
+            s.preview_probing_domain = ""
+        } else if s.discover_sheet_open {
+            s.discover_sheet_open = false
+        } else if s.manage_feeds_open {
+            s.manage_feeds_open = false
+        } else if s.reader_aa_open {
+            s.reader_aa_open = false
         } else if s.reader_open {
             close_reader(mut s, mut cmds)
+        } else if s.settings_detail_open {
+            s.settings_detail_open = false
         }
         return
     }
@@ -2612,6 +2786,25 @@ priv fn handle_key_command(mut s: State, mut cmds: native.Cmds<Msg>, ok: bool, b
         }
         return
     }
+    if act == "mark_read" {
+        if s.reader_open {
+            let read_ms = active_read_ms(s, cmds.time())
+            let pct = calc_read_pct(read_ms, s.reader_est_ms)
+            if pct >= 25 { reader_mark_read(mut s, mut cmds) } else { reader_confirm_read(mut s, mut cmds) }
+        } else if s.place is .Stack && s.deck.top < s.entries.len() {
+            let top_id = s.entries[s.deck.top].id
+            if s.inline_engaged && s.inline_entry_id == top_id {
+                let read_ms = active_inline_read_ms(s, cmds.time())
+                let pct = calc_read_pct(read_ms, s.inline_read_est_ms)
+                if pct >= 25 {
+                    inline_mark_read(mut s, mut cmds)
+                    return
+                }
+            }
+            inline_confirm_read(mut s, mut cmds)
+        }
+        return
+    }
     if act == "reader" {
         if s.place is .Stack && !s.reader_open && s.deck.top < s.entries.len() {
             open_top_reader(mut s, mut cmds)
@@ -2664,7 +2857,7 @@ priv fn open_top_reader(mut s: State, mut cmds: native.Cmds<Msg>) {
     s.reader_resumed_at = now
     s.reader_now = now
     s.reader_est_ms = estimate_read_ms_with_wpm(entry, s.config.reader_wpm)
-    sync_cached_blocks(mut s.reader_cache, s.reader_entry, media_proxy_base(s.config))
+    sync_cached_blocks(mut s.reader_cache, s.reader_entry, s.config)
     s.full_error = ""
     maybe_auto_fetch_full(mut s, entry)
     cmds.haptic(.Select)
@@ -3062,8 +3255,15 @@ pub fn draw(s: State, mut v: native.View<Msg>) {
     if !s.toast.is_empty() {
         let tl = page_left(v.env, 440.0, 32.0)
         let tr = page_right(v.env, 440.0, 32.0)
-        v.col("toast", native.Style { position: .Absolute, top: v.env.top + 56.0, left: tl, right: tr, padding_x: 16.0, padding_y: 10.0, radius: 14.0, background: look.ink.fade(0.92), align: .Center }) { v =>
-            v.text("t_txt", s.toast, native.Style { font_size: 13.0, weight: .Semibold, color: look.paper })
+        let wide = is_tablet_split(v.env) || is_wide_screen(v.env)
+        let toast_style = if wide {
+            native.Style { position: .Absolute, bottom: v.env.bottom + 24.0, left: tl, right: tr, padding_x: 16.0, padding_y: 11.0, radius: 14.0, background: look.ink.fade(0.94), align: .Center }
+        } else {
+            native.Style { position: .Absolute, top: v.env.top + 56.0, left: tl, right: tr, padding_x: 16.0, padding_y: 11.0, radius: 14.0, background: look.ink.fade(0.94), align: .Center }
+        }
+        v.col("toast", toast_style) { v =>
+            v.label(s.toast)
+            v.text("t_txt", s.toast, native.Style { font_size: scaled_font(v.env, 13.0), weight: .Semibold, color: look.paper })
         }
         v.after("toast_${s.toast_seq}", 2400.0, .HideToast)
     }
